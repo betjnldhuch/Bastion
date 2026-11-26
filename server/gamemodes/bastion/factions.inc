@@ -485,12 +485,12 @@ stock Faction_FindOnline(dbid)
 }
 
 // Стоит ли игрок на базе своей фракции (у раздевалки)
-stock bool:Faction_AtBase(playerid)
+stock bool:Faction_AtBase(playerid, Float:range = FACTION_BASE_RANGE)
 {
 	new f = Player[playerid][pFaction];
 	if (!Faction_IsValid(f)) return false;
 	if (GetPlayerVirtualWorld(playerid) != Faction[f][fDutyWorld] || GetPlayerInterior(playerid) != Faction[f][fDutyInt]) return false;
-	return IsPlayerInRangeOfPoint(playerid, FACTION_BASE_RANGE, Faction[f][fDutyX], Faction[f][fDutyY], Faction[f][fDutyZ]);
+	return IsPlayerInRangeOfPoint(playerid, range, Faction[f][fDutyX], Faction[f][fDutyY], Faction[f][fDutyZ]);
 }
 
 // ---------------------------------------------------------------------
@@ -1387,6 +1387,7 @@ stock Jail_Release(playerid)
 stock Factions_OnSpawn(playerid)
 {
 	Player[playerid][pDuty] = false;
+	Fbi_ResetDisguise(playerid);
 	Faction_Uncuff(playerid);
 	Faction_UpdateColor(playerid);
 	SetPlayerWantedLevel(playerid, Player[playerid][pWanted]);
@@ -1534,7 +1535,7 @@ stock bool:Cmd_Duty(playerid, bool:plain = false)
 	new f = Player[playerid][pFaction];
 	if (!Faction_IsValid(f)) return SendClientMessage(playerid, COLOR_GREY, "Ты не состоишь во фракции.");
 	if (Player[playerid][pJail] > 0) return SendClientMessage(playerid, COLOR_GREY, "Ты в тюрьме.");
-	if (!IsPlayerInRangeOfPoint(playerid, FACTION_DUTY_RANGE, Faction[f][fDutyX], Faction[f][fDutyY], Faction[f][fDutyZ]))
+	if (!Faction_AtBase(playerid, FACTION_DUTY_RANGE))
 		return SendClientMessage(playerid, COLOR_GREY, "Подойди к раздевалке своей фракции (значок футболки на базе).");
 
 	new msg[144];
@@ -1549,20 +1550,21 @@ stock bool:Cmd_Duty(playerid, bool:plain = false)
 	new rank = Player[playerid][pRank];
 	if (rank < 1 || rank > MAX_RANK) rank = 1;
 	if (plain && !Faction_IsFbi(f)) plain = false;
+	new skin = plain ? Player[playerid][pSkin] : gRankSkin[f][rank - 1];
+	if (skin < 0 || skin > 311 || skin == 74 || (GetPlayerSkin(playerid) != skin && !SetPlayerSkin(playerid, skin)))
+		return SendClientMessage(playerid, COLOR_GREY, "Не удалось надеть одежду. Проверь скин в настройках ранга.");
 	Player[playerid][pDuty] = true;
 	ResetPlayerWeapons(playerid);
 	if (plain)
 	{
 		// ФБР в штатском: своя одежда, ник и точка как у гражданского, все команды фракции работают
 		Fbi_SetPlain(playerid);
-		SetPlayerSkin(playerid, Player[playerid][pSkin]);
 		GivePlayerWeapon(playerid, WEAPON_NITESTICK, 1);
 		Faction_UpdateColor(playerid);
 		SendClientMessage(playerid, Faction_GetColor(f), "Ты на смене в штатском (%s): для всех ты обычный гражданский, команды ФБР работают. Форма: /disguise", Faction_GetRankName(f, rank));
 		SendClientMessage(playerid, COLOR_WHITE, "Оружие и бронежилет лежат на складе фракции: /fstorage. Закончить смену: /duty в раздевалке.");
 		return true;
 	}
-	SetPlayerSkin(playerid, gRankSkin[f][rank - 1]);
 
 	// Оружие и броню на смене не выдаём: их берут со склада фракции (/fstorage).
 	// Силовикам остаётся только дубинка.
@@ -4543,10 +4545,10 @@ stock Factory_OnDialog(playerid, dialogid, response, listitem, const inputtext[]
 		case DIALOG_LOCKER:
 		{
 			if (!response || !Faction_IsValid(f)) return 1;
-			if (!IsPlayerInRangeOfPoint(playerid, FACTION_DUTY_RANGE + 2.0, Faction[f][fDutyX], Faction[f][fDutyY], Faction[f][fDutyZ])) { SendClientMessage(playerid, COLOR_GREY, "Ты отошёл от раздевалки."); return 1; }
+			if (!Faction_AtBase(playerid, FACTION_DUTY_RANGE)) { SendClientMessage(playerid, COLOR_GREY, "Ты отошёл от раздевалки."); return 1; }
 			if (listitem == 0) Cmd_Duty(playerid);
-			else if (listitem == 2) Cmd_Duty(playerid, true);
-			else Cmd_FStorage(playerid);
+			else if (listitem == 1) Cmd_FStorage(playerid);
+			else if (listitem == 2 && Faction_IsFbi(f) && !Player[playerid][pDuty]) Cmd_Duty(playerid, true);
 		}
 		case DIALOG_FMANAGE:
 		{

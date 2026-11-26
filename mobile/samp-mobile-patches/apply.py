@@ -132,19 +132,22 @@ replace_exact(cpp / "game/game.cpp",
               "        iModel = 1239;\n"
               "    }\n    // upstream fallback was 18631:")
 
-# SetPlayerPosFindZ (admin map teleport) crashed the game on arm64: ScriptCommand
-# 'v' refs are uintptr* and RetrieveRefs() writes 8 bytes, but get_ground_z got
-# &fGroundZ (a 4-byte float on the stack) -> stack smash -> abort. Give it an
-# 8-byte slot and take the low 32 bits as the float.
-replace_exact(cpp / "game/game.cpp",
-              "    float fGroundZ;\n    ScriptCommand(&get_ground_z, fX, fY, fZ, &fGroundZ);\n    return fGroundZ;",
-              "    // Bastion: refs are written as uintptr (8 bytes) on arm64, a float is 4.\n"
-              "    uintptr groundRef = 0;\n"
-              "    ScriptCommand(&get_ground_z, fX, fY, fZ, &groundRef);\n"
-              "    uint32_t groundBits = (uint32_t)groundRef;\n"
-              "    float fGroundZ;\n"
-              "    memcpy(&fGroundZ, &groundBits, sizeof(fGroundZ));\n"
-              "    return fGroundZ;")
+# SCM variables contain four bytes, including float results and entity handles.
+# A pointer-sized write also overwrites the next field of map objects on arm64.
+script = cpp / "game/scripting.h"
+replace_exact(script, "uintptr           *Refs[", "void              *Refs[")
+replace_exact(script, "void AddRefParam(uintptr *ref)", "void AddRefParam(void *ref)")
+replace_exact(script, "m_Refs[ref_pos] = *ref;",
+              "memcpy(&m_Refs[ref_pos], ref, sizeof(m_Refs[0]));")
+replace_exact(script, "*Refs[i] = m_Refs[i];",
+              "memcpy(Refs[i], &m_Refs[i], sizeof(m_Refs[0]));")
+replace_exact(cpp / "game/scripting.cpp", "uintptr *v = va_arg(ap, uintptr*);",
+              "void *v = va_arg(ap, void*);")
+replace_exact(cpp / "game/game.cpp", "uintptr hnd;", "uint32_t hnd = 0;")
+replace_exact(cpp / "game/game.cpp", "float fGroundZ;", "float fGroundZ = 0.0f;")
+replace_exact(cpp / "game/vehicle.cpp", "uint32_t dwRet;", "uint32_t dwRet = 0;")
+replace_exact(cpp / "game/actor.cpp", "    ScriptCommand(&create_actor,",
+              "    m_dwGTAId = 0;\n    ScriptCommand(&create_actor,")
 
 # A missing game file makes the engine call OS_FileRead(NULL, ...) and crash
 # with SIGSEGV at 0x10 (seen on device). Record every file NvFOpen could not
@@ -851,20 +854,6 @@ replace_exact(cpp / "game/playerped.cpp", """    if(!pGame->IsAnimationLoaded(sz
 replace_exact(cpp / "game/playerped.cpp", '#include "World.h"\n', '#include "World.h"\n#include "Animation/AnimManager.h"\n')
 
 # ---------------------------------------------------------------------------
-# 12. Same arm64 bug as get_ground_z (section 1): ScriptCommand writes every
-#     'v' (output) parameter back as 8 bytes, but these targets are 4-byte
-#     ints, so the write overwrites the neighbouring field / stack slot.
-#     Make the targets 8 bytes wide.
-# ---------------------------------------------------------------------------
-replace_exact(cpp / "game/playerped.cpp", "    static int iPlayerNum;", "    static uintptr iPlayerNum;")
-replace_exact(cpp / "game/playerped.h", "    uint32_t\tm_dwArrow;", "    uintptr\tm_dwArrow;")
-replace_exact(cpp / "game/playerped.h", "    uint32_t\tm_dwPissParticlesHandle;", "    uintptr\tm_dwPissParticlesHandle;")
-replace_exact(cpp / "game/playerped.h", "        uint32_t dwObject;\n        uint32_t dwDrunkLevel;", "        uintptr dwObject;\n        uint32_t dwDrunkLevel;")
-replace_exact(cpp / "game/vehicle.h", "\tuint32_t m_dwMarkerID;", "\tuintptr m_dwMarkerID;")
-replace_exact(cpp / "game/vehicle.cpp", "\tuint32_t dwRet;", "\tuintptr dwRet = 0;")
-replace_exact(cpp / "game/game.h", "\tuint32_t m_dwRaceCheckpointHandle;", "\tuintptr m_dwRaceCheckpointHandle;")
-
-# ---------------------------------------------------------------------------
 # 13. Keyboard in the Bastion style: dark panel (#0E1013) with an orange top
 #     line, each key a rounded #1B1E23 tile (service keys #2B3440), the pressed
 #     key and accents in Bastion orange #FF7A1A instead of the stock SA-MP look.
@@ -1110,6 +1099,60 @@ replace_exact(cpp / "CMakeLists.txt", """target_link_libraries(samp
 # Spawning and changing uniform both replace the RenderWare object of a live ped.
 # Delete it while its original model index still identifies its streaming reference.
 playerped = cpp / "game/playerped.cpp"
+replace_exact(cpp / "game/playerped.h", "    void RestartIfWastedAt(",
+              "    bool BindLocalPed();\n    void RestartIfWastedAt(")
+replace_exact(playerped, "CPlayerPed::CPlayerPed()\n", """bool CPlayerPed::BindLocalPed()
+{
+    m_pPed = GamePool_FindPlayerPed();
+    m_dwGTAId = GamePool_Ped_GetIndex(m_pPed);
+    SetPlayerPedPtrRecord(0, m_pPed);
+    return m_pPed && GamePool_Ped_GetAt(m_dwGTAId) == m_pPed;
+}
+
+CPlayerPed::CPlayerPed()
+""")
+replace_exact(playerped, """    m_dwGTAId = 1;
+    m_pPed = GamePool_FindPlayerPed();
+    m_bytePlayerNumber = 0;
+    SetPlayerPedPtrRecord(m_bytePlayerNumber, reinterpret_cast<CPedGTA *>(m_pPed));""",
+              """    m_bytePlayerNumber = 0;
+    BindLocalPed();""")
+# Restart may replace the actor. Avoid operating on its old pointer, and
+# finish a requested spawn on the game thread once the local actor is available.
+localplayer = cpp / "net/localplayer.cpp"
+replace_exact(cpp / "net/localplayer.h", "bool\t\t\t\tm_bHasSpawnInfo;",
+              "bool                m_bHasSpawnInfo;\n    bool                m_bPendingActorSpawn = false;")
+replace_exact(localplayer, "m_bHasSpawnInfo = false;",
+              "m_bHasSpawnInfo = false;\n\tm_bPendingActorSpawn = false;")
+replace_exact(localplayer, "bool CLocalPlayer::Process()\n{", """bool CLocalPlayer::Process()
+{
+	if (m_bPendingActorSpawn) {
+		Spawn();
+		return true;
+	}""")
+replace_exact(localplayer, """	if (!m_bHasSpawnInfo) {
+		return false;
+	}""", """	if (!m_bHasSpawnInfo) return false;
+	if (!m_pPlayerPed || !m_pPlayerPed->BindLocalPed()) {
+		m_bPendingActorSpawn = true;
+		return false;
+	}
+	m_bPendingActorSpawn = false;""")
+replace_exact(localplayer,
+              "m_pPlayerPed->RestartIfWastedAt(&m_SpawnInfo.vecPos, m_SpawnInfo.fRotation);",
+              """m_pPlayerPed->RestartIfWastedAt(&m_SpawnInfo.vecPos, m_SpawnInfo.fRotation);
+	if (!m_pPlayerPed->BindLocalPed()) {
+		m_bPendingActorSpawn = true;
+		return false;
+	}
+	Log("[Bastion] spawn: binding skin %d", m_SpawnInfo.iSkin);""")
+replace_exact(localplayer, "m_iDisplayZoneTick = GetTickCount() + 1000;",
+              'Log("[Bastion] spawn: sent to server");\n\tm_iDisplayZoneTick = GetTickCount() + 1000;')
+# The pinned library exports CPed::GiveWeapon(eWeaponType, unsigned int, bool).
+# The previous call left the final argument undefined on the first duty weapon.
+replace_exact(cpp / "game/Entity/CPedGTA.cpp",
+              "CHook::CallFunction<void>(g_libGTASA + 0x58732C, this, iWeaponID, iAmmo);",
+              "CHook::CallFunction<int>(g_libGTASA + 0x58732C, this, iWeaponID, static_cast<unsigned>(iAmmo), true);")
 replace_exact(playerped, """    if(!GamePool_Ped_GetAt(m_dwGTAId)) return;
     if(!IsPedModel(uiModel))""", """    if (!m_pPed || GamePool_Ped_GetAt(m_dwGTAId) != m_pPed) return;
     if(!IsPedModel(uiModel))""")

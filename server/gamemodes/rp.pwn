@@ -364,7 +364,8 @@ public OnPlayerSpawn(playerid)
 	}
 
 	AC_OnSpawn(playerid);               // античит: первым, до выдачи здоровья и оружия
-	SetPlayerSkin(playerid, Player[playerid][pSkin]);
+	if (GetPlayerSkin(playerid) != Player[playerid][pSkin])
+		SetPlayerSkin(playerid, Player[playerid][pSkin]);
 	SetPlayerInterior(playerid, 0);
 	SetPlayerVirtualWorld(playerid, 0);
 	SetPlayerHealth(playerid, 100.0);
