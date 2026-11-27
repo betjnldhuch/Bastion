@@ -7,8 +7,7 @@ pattern is no longer found, the script fails instead of silently skipping.
 
 What it does:
   1. Native client: the hard-coded storage root /storage/emulated/0/GTA/ is
-     replaced by BastionStoragePath(), which reads $BASTION_GTA_STORAGE (set by
-     the Java side) and falls back to the upstream path.
+     replaced by BastionStoragePath(), initialized from GameActivityBase in JNI_OnLoad.
   2. Java client: GameActivityBase sets $BASTION_GTA_STORAGE before the native
      libraries are loaded (from the "bastion.storage" extra, or from
      Android/data/<package>/files/game/ when launched without extras).
@@ -82,30 +81,37 @@ cpp = main / "cpp/samp"
 
 replace_exact(cpp / "main.h", "extern char* g_pszStorage;",
               "extern char* g_pszStorage;\n"
-              "// Bastion: game data root (with trailing '/'), from $BASTION_GTA_STORAGE.\n"
+              "// Bastion: game data root (with trailing '/'), supplied by the launcher.\n"
               "const char* BastionStoragePath();")
 
 replace_exact(cpp / "main.cpp", f"char* g_pszStorage = {UPSTREAM_STORAGE};", """char* g_pszStorage = (char*)"/storage/emulated/0/GTA/";
 
-// Bastion: the launcher installs game files into its own app storage
-// (Android/data/online.bastion.launcher/files/game/) and exports that path in
-// BASTION_GTA_STORAGE before libsamp.so is loaded. No storage permission needed.
+static char s_storage[512] = "/storage/emulated/0/GTA/";
+
 const char* BastionStoragePath()
 {
-	static char s_storage[512] = "/storage/emulated/0/GTA/";
-	static bool s_resolved = false;
-	if (!s_resolved)
-	{
-		const char* env = getenv("BASTION_GTA_STORAGE");
-		if (env != nullptr && env[0] != '\\0')
-		{
-			size_t len = strlen(env);
-			snprintf(s_storage, sizeof(s_storage), "%s%s", env, env[len - 1] == '/' ? "" : "/");
-			s_resolved = true;
-		}
-	}
 	return s_storage;
 }""")
+# The Java runtime and a translated ARM library can see different libc environments.
+# Read the launcher's value once through JNI, before logging or installing file hooks.
+replace_exact(cpp / "main.cpp", "\tjavaVM = vm;", """	javaVM = vm;
+	JNIEnv* env = nullptr;
+	if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+	jclass activity = env->FindClass("com/rockstargames/oswrapper/GameActivityBase");
+	if (!activity) return JNI_ERR;
+	jfieldID field = env->GetStaticFieldID(activity, "bastionStorage", "Ljava/lang/String;");
+	if (!field) return JNI_ERR;
+	auto path = static_cast<jstring>(env->GetStaticObjectField(activity, field));
+	if (env->ExceptionCheck()) return JNI_ERR;
+	if (path) {
+		const char* chars = env->GetStringUTFChars(path, nullptr);
+		if (!chars) return JNI_ERR;
+		size_t length = strlen(chars);
+		if (length < sizeof(s_storage)) memcpy(s_storage, chars, length + 1);
+		env->ReleaseStringUTFChars(path, chars);
+		if (length >= sizeof(s_storage)) return JNI_ERR;
+	}
+	g_pszStorage = s_storage;""")
 replace_exact(cpp / "main.cpp", 'sprintf(buffer, "/storage/emulated/0/GTA/logcat.txt");',
               'snprintf(buffer, sizeof(buffer), "%slogcat.txt", BastionStoragePath());')
 
@@ -319,7 +325,9 @@ replace_exact(base, """        instance = this;
         exportBastionStorage();
 
         Log.i(TAG, "[!!] onCreate");""")
-replace_exact(base, "    public static GameActivityBase getInstance() {", """    /** Bastion: tell libsamp.so where the launcher installed the game files. */
+replace_exact(base, "    public static GameActivityBase getInstance() {", """    private static String bastionStorage;
+
+    /** Bastion: tell libsamp.so where the launcher installed the game files. */
     private void exportBastionStorage() {
         // Java exceptions of the game process -> files/last_crash.txt (shown by the launcher).
         final File crashFile = new File(getFilesDir(), "last_crash.txt");
@@ -344,6 +352,7 @@ replace_exact(base, "    public static GameActivityBase getInstance() {", """   
             }
             if (storage != null) {
                 if (!storage.endsWith("/")) storage = storage + "/";
+                bastionStorage = storage;
                 android.system.Os.setenv("BASTION_GTA_STORAGE", storage, true);
                 Log.i(TAG, "[Bastion] BASTION_GTA_STORAGE = " + storage);
             }
