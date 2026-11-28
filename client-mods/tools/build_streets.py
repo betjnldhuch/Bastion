@@ -17,6 +17,7 @@ RW_VERSION = 0x1803FFFF
 
 # Each PC dictionary needs a patch. Android looks up each material by name.
 DICTIONARIES = {
+    "jeffers4_lae": ("browntin1", "comptwall10", "greenwall2", "shitydoor1_256", "ws_cargoshipdoor"),
     "lanroad": ("crossing_law", "easykerb", "sidelatino1_LAe", "sl_pavebutt1",
                 "snpedtest1", "tarmacplain_bank"),
     "union_las": ("crazypave", "easykerb", "snpedtest1", "tarmacplain_bank",
