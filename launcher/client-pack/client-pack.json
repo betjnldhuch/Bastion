@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "product": "Bastion PC client pack",
   "files": [
     {
@@ -2931,6 +2931,46 @@
       "url": "pack/models/gta3.img/railtracklae.txd/ws_traintrax1.tex",
       "size": 699232,
       "sha256": "19bf84b12a39b83d96f7b3b37e770da0ab854b94649cc4e3b6d25615a7a34555"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "jeffers4_lae.txd",
+      "texture": "browntin1",
+      "url": "pack/models/gta3.img/jeffers4_lae.txd/browntin1.tex",
+      "size": 174940,
+      "sha256": "7fa699475f6542b7110cd9334732dc57a673d7777e66a336091b697cd6524ff0"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "jeffers4_lae.txd",
+      "texture": "comptwall10",
+      "url": "pack/models/gta3.img/jeffers4_lae.txd/comptwall10.tex",
+      "size": 174940,
+      "sha256": "a5ea9a5e533f52f98d0e2c5b4f17300dacc7e0cbe4058dc161e25ecae8fc91b5"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "jeffers4_lae.txd",
+      "texture": "greenwall2",
+      "url": "pack/models/gta3.img/jeffers4_lae.txd/greenwall2.tex",
+      "size": 174940,
+      "sha256": "0e266060847821304e95768f766cecffccb3fed1be84292cea0641f1b488b9a1"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "jeffers4_lae.txd",
+      "texture": "shitydoor1_256",
+      "url": "pack/models/gta3.img/jeffers4_lae.txd/shitydoor1_256.tex",
+      "size": 349712,
+      "sha256": "a1b3b1682e677fb947213b52adfeeb2f6067f34535efd34475ebc341535de4b9"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "jeffers4_lae.txd",
+      "texture": "ws_cargoshipdoor",
+      "url": "pack/models/gta3.img/jeffers4_lae.txd/ws_cargoshipdoor.tex",
+      "size": 174940,
+      "sha256": "561f2e081336b815bcb6a0f27e00f2a5651d682f3ea4b5d74031ad38bd080b2d"
     }
   ]
 }
