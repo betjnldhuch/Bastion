@@ -28,7 +28,7 @@ DICTIONARIES = {
                       "brickred2", "sjmhoodlawn41"),
     "idlewood6_lae": ("reeces_LAe", "barberpole1", "barbershop1", "LoadingDoorClean"),
     "paynspray_lae": ("laspryshpsig1", "bigblue2", "bigblue3"),
-    "laeroads2s": ("snpedtest1", "crossing_law", "sjmhoodlawn41"),
+    "laeroads2s": ("snpedtest1", "crossing_law", "sjmhoodlawn41", "trainground1"),
     "idlewood6_detail": ("snpedtest1", "crossing_law"),
     "lasroads_las2": ("snpedtest1", "sjmhoodlawn41"),
     "contachou1_lae2": ("alleydoor9b", "brickred2", "comptwall26", "comptwall27",
@@ -37,10 +37,16 @@ DICTIONARIES = {
     "landhub": ("grasspatch_64HV", "sidewgrass4", "sidewgrass_fuked", "yardgrass1"),
     "lae2roadshub": ("crossing_law", "dt_road", "dt_road_stoplinea", "kbpavement_test",
                      "plaintarmac1", "sidewgrass1", "sidewgrass2", "sidewgrass3",
-                     "sidewgrass_fuked", "sjmhoodlawn41", "snpedtest1"),
+                     "sidewgrass_fuked", "sjmhoodlawn41", "snpedtest1", "sidewgrass5",
+                     "trainground1", "trainground3"),
     "lae2roads": ("LAroad_offroad1", "crossing_law", "dt_road", "dt_road_stoplinea",
                   "kbpavement_test", "macbrij2_LAe", "sidewgrass1", "sjmhoodlawn41",
                   "snpedtest1", "tarmacplain_bank"),
+    "ganton01_lae2": ("alleydoor4", "alleydoor8", "decoacwallbtmb21_256", "g_256",
+                      "snpdwingrat1", "ws_white_wall1", "yelloplaster1"),
+    "templae2land": ("LAstripmall1", "LAstripmall2", "barberpole1", "bincoslae2_128",
+                     "bincowin", "bluapartwall1_256", "shopdoors1_LAe", "sidewgrass5"),
+    "railtracklae": ("trainground2", "ws_traingravel", "ws_traintrax1"),
 }
 MASK_NAMES = {"pizzasign2LA": "pizzasign2LA_m"}
 NAMES = sorted({name for names in DICTIONARIES.values() for name in names})

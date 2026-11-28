@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "product": "Bastion PC client pack",
   "files": [
     {
@@ -2755,6 +2755,182 @@
       "url": "pack/models/gta3.img/lae2roads.txd/tarmacplain_bank.tex",
       "size": 699232,
       "sha256": "d86821a763bdcd73a4d058f0726d38c83c0cb3b606ba741979f65966d6611bf8"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "laeroads2s.txd",
+      "texture": "trainground1",
+      "url": "pack/models/gta3.img/laeroads2s.txd/trainground1.tex",
+      "size": 174940,
+      "sha256": "54e1d3da2717e59ee1234aea518a9ac082e7c9ac14c9ee1cf595cff36259f12a"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "sidewgrass5",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/sidewgrass5.tex",
+      "size": 174940,
+      "sha256": "7d51099cb104c0d2bf0c14344c9cb8ea2d807125a520d68db63f1e0f6347edb8"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "trainground1",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/trainground1.tex",
+      "size": 174940,
+      "sha256": "54e1d3da2717e59ee1234aea518a9ac082e7c9ac14c9ee1cf595cff36259f12a"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "trainground3",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/trainground3.tex",
+      "size": 174940,
+      "sha256": "f22f023b0be95c8fbf35ff5e65bd445a094f8802b8d4fdbca184a9ff7920d10b"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "ganton01_lae2.txd",
+      "texture": "alleydoor4",
+      "url": "pack/models/gta3.img/ganton01_lae2.txd/alleydoor4.tex",
+      "size": 349712,
+      "sha256": "7080d7ffed9773224f201b0f99ed559c9d1070c80c82b81e6d1de940af873711"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "ganton01_lae2.txd",
+      "texture": "alleydoor8",
+      "url": "pack/models/gta3.img/ganton01_lae2.txd/alleydoor8.tex",
+      "size": 174940,
+      "sha256": "f30febb6aea229c05005b0e035f1e9db27816244655bf920fb7e5778a4b17831"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "ganton01_lae2.txd",
+      "texture": "decoacwallbtmb21_256",
+      "url": "pack/models/gta3.img/ganton01_lae2.txd/decoacwallbtmb21_256.tex",
+      "size": 174940,
+      "sha256": "001e6c2aef5d21c4ded943e4577dec9b318587ed905e86bfa002afc8e4dfd78a"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "ganton01_lae2.txd",
+      "texture": "g_256",
+      "url": "pack/models/gta3.img/ganton01_lae2.txd/g_256.tex",
+      "size": 174940,
+      "sha256": "b4a0752373f58da20d9db8ba333b0fed3bd858a3811662ca39efeff67fe7fef6"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "ganton01_lae2.txd",
+      "texture": "snpdwingrat1",
+      "url": "pack/models/gta3.img/ganton01_lae2.txd/snpdwingrat1.tex",
+      "size": 174940,
+      "sha256": "bd38171728785dae766769f258386aed19b22ae11ab8cb5089e5e02b9774f133"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "ganton01_lae2.txd",
+      "texture": "ws_white_wall1",
+      "url": "pack/models/gta3.img/ganton01_lae2.txd/ws_white_wall1.tex",
+      "size": 174940,
+      "sha256": "f403c1aa391daf42a543d7096fd1a6e7a8e747bd22f016660c66559913993084"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "ganton01_lae2.txd",
+      "texture": "yelloplaster1",
+      "url": "pack/models/gta3.img/ganton01_lae2.txd/yelloplaster1.tex",
+      "size": 174940,
+      "sha256": "8b119091460b3b283b088604ade63918dabee02dabfd5d4dc8ce5a4c101901ee"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "templae2land.txd",
+      "texture": "LAstripmall1",
+      "url": "pack/models/gta3.img/templae2land.txd/LAstripmall1.tex",
+      "size": 174940,
+      "sha256": "fe779c96ecbe94adbdc5128177d0e9454ae897e2d2986e0630dc121689198b19"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "templae2land.txd",
+      "texture": "LAstripmall2",
+      "url": "pack/models/gta3.img/templae2land.txd/LAstripmall2.tex",
+      "size": 174940,
+      "sha256": "b4dffb61fe268853e925597f8d1e8d91c05773dfc44ffb446192937b506544d4"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "templae2land.txd",
+      "texture": "barberpole1",
+      "url": "pack/models/gta3.img/templae2land.txd/barberpole1.tex",
+      "size": 174940,
+      "sha256": "75916425dea8601aa3ff1d83a346dafc59dd20c719eb6179ec1e09dd834b04e8"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "templae2land.txd",
+      "texture": "bincoslae2_128",
+      "url": "pack/models/gta3.img/templae2land.txd/bincoslae2_128.tex",
+      "size": 174960,
+      "sha256": "27f8f03848d94e6589a84905535ed931dcd54381c124b6207f9ea39eef4510dd"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "templae2land.txd",
+      "texture": "bincowin",
+      "url": "pack/models/gta3.img/templae2land.txd/bincowin.tex",
+      "size": 174940,
+      "sha256": "4e043db44f24735445f52d80d418c8694d855da90d82b1420e45467b695a5c6b"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "templae2land.txd",
+      "texture": "bluapartwall1_256",
+      "url": "pack/models/gta3.img/templae2land.txd/bluapartwall1_256.tex",
+      "size": 174940,
+      "sha256": "0c708a8e4275c4de93f09d42e59df447f778ef8b53dd0df4024be8e7e4e640fa"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "templae2land.txd",
+      "texture": "shopdoors1_LAe",
+      "url": "pack/models/gta3.img/templae2land.txd/shopdoors1_LAe.tex",
+      "size": 699232,
+      "sha256": "da85fa204083d68dfdc8e05fd74cbd322a96f2beb4c49c4b238e8a779128b6a3"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "templae2land.txd",
+      "texture": "sidewgrass5",
+      "url": "pack/models/gta3.img/templae2land.txd/sidewgrass5.tex",
+      "size": 174940,
+      "sha256": "7d51099cb104c0d2bf0c14344c9cb8ea2d807125a520d68db63f1e0f6347edb8"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "railtracklae.txd",
+      "texture": "trainground2",
+      "url": "pack/models/gta3.img/railtracklae.txd/trainground2.tex",
+      "size": 174940,
+      "sha256": "319b0c80b040d76d0188ba399fdd666a63bf14d5d96bc85373dbbd809da5a2b4"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "railtracklae.txd",
+      "texture": "ws_traingravel",
+      "url": "pack/models/gta3.img/railtracklae.txd/ws_traingravel.tex",
+      "size": 174940,
+      "sha256": "a3ff62bf3fbe5947fa11df5bd9586ac48491b15f06486789428287172b37a40f"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "railtracklae.txd",
+      "texture": "ws_traintrax1",
+      "url": "pack/models/gta3.img/railtracklae.txd/ws_traintrax1.tex",
+      "size": 699232,
+      "sha256": "19bf84b12a39b83d96f7b3b37e770da0ab854b94649cc4e3b6d25615a7a34555"
     }
   ]
 }
