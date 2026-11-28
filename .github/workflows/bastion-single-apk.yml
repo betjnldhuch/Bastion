@@ -168,7 +168,9 @@ jobs:
             grep -a -q -F "$marker" dex/*.dex || { echo "missing in dex: $marker"; exit 1; }
             echo "ok: $marker"
           done
-          strings so/lib/arm64-v8a/libsamp.so | grep -q BASTION_GTA_STORAGE || { echo "native storage patch missing"; exit 1; }
+          for marker in 'com/rockstargames/oswrapper/GameActivityBase' 'bastionStorage'; do
+            grep -aFq "$marker" so/lib/arm64-v8a/libsamp.so || { echo "native storage marker missing: $marker"; exit 1; }
+          done
           echo "== crash diagnostics: libsamp.so keeps its symbol table"
           readelf -S so/lib/arm64-v8a/libsamp.so | grep -q '\.symtab' || { echo "libsamp.so is stripped"; exit 1; }
           readelf -n so/lib/arm64-v8a/libsamp.so | grep -i "build id" || true

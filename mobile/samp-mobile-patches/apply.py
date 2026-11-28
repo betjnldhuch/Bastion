@@ -7,8 +7,7 @@ pattern is no longer found, the script fails instead of silently skipping.
 
 What it does:
   1. Native client: the hard-coded storage root /storage/emulated/0/GTA/ is
-     replaced by BastionStoragePath(), which reads $BASTION_GTA_STORAGE (set by
-     the Java side) and falls back to the upstream path.
+     replaced by BastionStoragePath(), initialized from GameActivityBase in JNI_OnLoad.
   2. Java client: GameActivityBase sets $BASTION_GTA_STORAGE before the native
      libraries are loaded (from the "bastion.storage" extra, or from
      Android/data/<package>/files/game/ when launched without extras).
@@ -82,30 +81,37 @@ cpp = main / "cpp/samp"
 
 replace_exact(cpp / "main.h", "extern char* g_pszStorage;",
               "extern char* g_pszStorage;\n"
-              "// Bastion: game data root (with trailing '/'), from $BASTION_GTA_STORAGE.\n"
+              "// Bastion: game data root (with trailing '/'), supplied by the launcher.\n"
               "const char* BastionStoragePath();")
 
 replace_exact(cpp / "main.cpp", f"char* g_pszStorage = {UPSTREAM_STORAGE};", """char* g_pszStorage = (char*)"/storage/emulated/0/GTA/";
 
-// Bastion: the launcher installs game files into its own app storage
-// (Android/data/online.bastion.launcher/files/game/) and exports that path in
-// BASTION_GTA_STORAGE before libsamp.so is loaded. No storage permission needed.
+static char s_storage[512] = "/storage/emulated/0/GTA/";
+
 const char* BastionStoragePath()
 {
-	static char s_storage[512] = "/storage/emulated/0/GTA/";
-	static bool s_resolved = false;
-	if (!s_resolved)
-	{
-		const char* env = getenv("BASTION_GTA_STORAGE");
-		if (env != nullptr && env[0] != '\\0')
-		{
-			size_t len = strlen(env);
-			snprintf(s_storage, sizeof(s_storage), "%s%s", env, env[len - 1] == '/' ? "" : "/");
-			s_resolved = true;
-		}
-	}
 	return s_storage;
 }""")
+# The Java runtime and a translated ARM library can see different libc environments.
+# Read the launcher's value once through JNI, before logging or installing file hooks.
+replace_exact(cpp / "main.cpp", "\tjavaVM = vm;", """	javaVM = vm;
+	JNIEnv* env = nullptr;
+	if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+	jclass activity = env->FindClass("com/rockstargames/oswrapper/GameActivityBase");
+	if (!activity) return JNI_ERR;
+	jfieldID field = env->GetStaticFieldID(activity, "bastionStorage", "Ljava/lang/String;");
+	if (!field) return JNI_ERR;
+	auto path = static_cast<jstring>(env->GetStaticObjectField(activity, field));
+	if (env->ExceptionCheck()) return JNI_ERR;
+	if (path) {
+		const char* chars = env->GetStringUTFChars(path, nullptr);
+		if (!chars) return JNI_ERR;
+		size_t length = strlen(chars);
+		if (length < sizeof(s_storage)) memcpy(s_storage, chars, length + 1);
+		env->ReleaseStringUTFChars(path, chars);
+		if (length >= sizeof(s_storage)) return JNI_ERR;
+	}
+	g_pszStorage = s_storage;""")
 replace_exact(cpp / "main.cpp", 'sprintf(buffer, "/storage/emulated/0/GTA/logcat.txt");',
               'snprintf(buffer, sizeof(buffer), "%slogcat.txt", BastionStoragePath());')
 
@@ -132,19 +138,22 @@ replace_exact(cpp / "game/game.cpp",
               "        iModel = 1239;\n"
               "    }\n    // upstream fallback was 18631:")
 
-# SetPlayerPosFindZ (admin map teleport) crashed the game on arm64: ScriptCommand
-# 'v' refs are uintptr* and RetrieveRefs() writes 8 bytes, but get_ground_z got
-# &fGroundZ (a 4-byte float on the stack) -> stack smash -> abort. Give it an
-# 8-byte slot and take the low 32 bits as the float.
-replace_exact(cpp / "game/game.cpp",
-              "    float fGroundZ;\n    ScriptCommand(&get_ground_z, fX, fY, fZ, &fGroundZ);\n    return fGroundZ;",
-              "    // Bastion: refs are written as uintptr (8 bytes) on arm64, a float is 4.\n"
-              "    uintptr groundRef = 0;\n"
-              "    ScriptCommand(&get_ground_z, fX, fY, fZ, &groundRef);\n"
-              "    uint32_t groundBits = (uint32_t)groundRef;\n"
-              "    float fGroundZ;\n"
-              "    memcpy(&fGroundZ, &groundBits, sizeof(fGroundZ));\n"
-              "    return fGroundZ;")
+# SCM variables contain four bytes, including float results and entity handles.
+# A pointer-sized write also overwrites the next field of map objects on arm64.
+script = cpp / "game/scripting.h"
+replace_exact(script, "uintptr           *Refs[", "void              *Refs[")
+replace_exact(script, "void AddRefParam(uintptr *ref)", "void AddRefParam(void *ref)")
+replace_exact(script, "m_Refs[ref_pos] = *ref;",
+              "memcpy(&m_Refs[ref_pos], ref, sizeof(m_Refs[0]));")
+replace_exact(script, "*Refs[i] = m_Refs[i];",
+              "memcpy(Refs[i], &m_Refs[i], sizeof(m_Refs[0]));")
+replace_exact(cpp / "game/scripting.cpp", "uintptr *v = va_arg(ap, uintptr*);",
+              "void *v = va_arg(ap, void*);")
+replace_exact(cpp / "game/game.cpp", "uintptr hnd;", "uint32_t hnd = 0;")
+replace_exact(cpp / "game/game.cpp", "float fGroundZ;", "float fGroundZ = 0.0f;")
+replace_exact(cpp / "game/vehicle.cpp", "uint32_t dwRet;", "uint32_t dwRet = 0;")
+replace_exact(cpp / "game/actor.cpp", "    ScriptCommand(&create_actor,",
+              "    m_dwGTAId = 0;\n    ScriptCommand(&create_actor,")
 
 # A missing game file makes the engine call OS_FileRead(NULL, ...) and crash
 # with SIGSEGV at 0x10 (seen on device). Record every file NvFOpen could not
@@ -316,7 +325,9 @@ replace_exact(base, """        instance = this;
         exportBastionStorage();
 
         Log.i(TAG, "[!!] onCreate");""")
-replace_exact(base, "    public static GameActivityBase getInstance() {", """    /** Bastion: tell libsamp.so where the launcher installed the game files. */
+replace_exact(base, "    public static GameActivityBase getInstance() {", """    private static String bastionStorage;
+
+    /** Bastion: tell libsamp.so where the launcher installed the game files. */
     private void exportBastionStorage() {
         // Java exceptions of the game process -> files/last_crash.txt (shown by the launcher).
         final File crashFile = new File(getFilesDir(), "last_crash.txt");
@@ -341,6 +352,7 @@ replace_exact(base, "    public static GameActivityBase getInstance() {", """   
             }
             if (storage != null) {
                 if (!storage.endsWith("/")) storage = storage + "/";
+                bastionStorage = storage;
                 android.system.Os.setenv("BASTION_GTA_STORAGE", storage, true);
                 Log.i(TAG, "[Bastion] BASTION_GTA_STORAGE = " + storage);
             }
@@ -851,20 +863,6 @@ replace_exact(cpp / "game/playerped.cpp", """    if(!pGame->IsAnimationLoaded(sz
 replace_exact(cpp / "game/playerped.cpp", '#include "World.h"\n', '#include "World.h"\n#include "Animation/AnimManager.h"\n')
 
 # ---------------------------------------------------------------------------
-# 12. Same arm64 bug as get_ground_z (section 1): ScriptCommand writes every
-#     'v' (output) parameter back as 8 bytes, but these targets are 4-byte
-#     ints, so the write overwrites the neighbouring field / stack slot.
-#     Make the targets 8 bytes wide.
-# ---------------------------------------------------------------------------
-replace_exact(cpp / "game/playerped.cpp", "    static int iPlayerNum;", "    static uintptr iPlayerNum;")
-replace_exact(cpp / "game/playerped.h", "    uint32_t\tm_dwArrow;", "    uintptr\tm_dwArrow;")
-replace_exact(cpp / "game/playerped.h", "    uint32_t\tm_dwPissParticlesHandle;", "    uintptr\tm_dwPissParticlesHandle;")
-replace_exact(cpp / "game/playerped.h", "        uint32_t dwObject;\n        uint32_t dwDrunkLevel;", "        uintptr dwObject;\n        uint32_t dwDrunkLevel;")
-replace_exact(cpp / "game/vehicle.h", "\tuint32_t m_dwMarkerID;", "\tuintptr m_dwMarkerID;")
-replace_exact(cpp / "game/vehicle.cpp", "\tuint32_t dwRet;", "\tuintptr dwRet = 0;")
-replace_exact(cpp / "game/game.h", "\tuint32_t m_dwRaceCheckpointHandle;", "\tuintptr m_dwRaceCheckpointHandle;")
-
-# ---------------------------------------------------------------------------
 # 13. Keyboard in the Bastion style: dark panel (#0E1013) with an orange top
 #     line, each key a rounded #1B1E23 tile (service keys #2B3440), the pressed
 #     key and accents in Bastion orange #FF7A1A instead of the stock SA-MP look.
@@ -1110,6 +1108,60 @@ replace_exact(cpp / "CMakeLists.txt", """target_link_libraries(samp
 # Spawning and changing uniform both replace the RenderWare object of a live ped.
 # Delete it while its original model index still identifies its streaming reference.
 playerped = cpp / "game/playerped.cpp"
+replace_exact(cpp / "game/playerped.h", "    void RestartIfWastedAt(",
+              "    bool BindLocalPed();\n    void RestartIfWastedAt(")
+replace_exact(playerped, "CPlayerPed::CPlayerPed()\n", """bool CPlayerPed::BindLocalPed()
+{
+    m_pPed = GamePool_FindPlayerPed();
+    m_dwGTAId = GamePool_Ped_GetIndex(m_pPed);
+    SetPlayerPedPtrRecord(0, m_pPed);
+    return m_pPed && GamePool_Ped_GetAt(m_dwGTAId) == m_pPed;
+}
+
+CPlayerPed::CPlayerPed()
+""")
+replace_exact(playerped, """    m_dwGTAId = 1;
+    m_pPed = GamePool_FindPlayerPed();
+    m_bytePlayerNumber = 0;
+    SetPlayerPedPtrRecord(m_bytePlayerNumber, reinterpret_cast<CPedGTA *>(m_pPed));""",
+              """    m_bytePlayerNumber = 0;
+    BindLocalPed();""")
+# Restart may replace the actor. Avoid operating on its old pointer, and
+# finish a requested spawn on the game thread once the local actor is available.
+localplayer = cpp / "net/localplayer.cpp"
+replace_exact(cpp / "net/localplayer.h", "bool\t\t\t\tm_bHasSpawnInfo;",
+              "bool                m_bHasSpawnInfo;\n    bool                m_bPendingActorSpawn = false;")
+replace_exact(localplayer, "m_bHasSpawnInfo = false;",
+              "m_bHasSpawnInfo = false;\n\tm_bPendingActorSpawn = false;")
+replace_exact(localplayer, "bool CLocalPlayer::Process()\n{", """bool CLocalPlayer::Process()
+{
+	if (m_bPendingActorSpawn) {
+		Spawn();
+		return true;
+	}""")
+replace_exact(localplayer, """	if (!m_bHasSpawnInfo) {
+		return false;
+	}""", """	if (!m_bHasSpawnInfo) return false;
+	if (!m_pPlayerPed || !m_pPlayerPed->BindLocalPed()) {
+		m_bPendingActorSpawn = true;
+		return false;
+	}
+	m_bPendingActorSpawn = false;""")
+replace_exact(localplayer,
+              "m_pPlayerPed->RestartIfWastedAt(&m_SpawnInfo.vecPos, m_SpawnInfo.fRotation);",
+              """m_pPlayerPed->RestartIfWastedAt(&m_SpawnInfo.vecPos, m_SpawnInfo.fRotation);
+	if (!m_pPlayerPed->BindLocalPed()) {
+		m_bPendingActorSpawn = true;
+		return false;
+	}
+	Log("[Bastion] spawn: binding skin %d", m_SpawnInfo.iSkin);""")
+replace_exact(localplayer, "m_iDisplayZoneTick = GetTickCount() + 1000;",
+              'Log("[Bastion] spawn: sent to server");\n\tm_iDisplayZoneTick = GetTickCount() + 1000;')
+# The pinned library exports CPed::GiveWeapon(eWeaponType, unsigned int, bool).
+# The previous call left the final argument undefined on the first duty weapon.
+replace_exact(cpp / "game/Entity/CPedGTA.cpp",
+              "CHook::CallFunction<void>(g_libGTASA + 0x58732C, this, iWeaponID, iAmmo);",
+              "CHook::CallFunction<int>(g_libGTASA + 0x58732C, this, iWeaponID, static_cast<unsigned>(iAmmo), true);")
 replace_exact(playerped, """    if(!GamePool_Ped_GetAt(m_dwGTAId)) return;
     if(!IsPedModel(uiModel))""", """    if (!m_pPed || GamePool_Ped_GetAt(m_dwGTAId) != m_pPed) return;
     if(!IsPedModel(uiModel))""")
@@ -1143,10 +1195,7 @@ replace_exact(cpp / "game/game.cpp", "\telse if (m_dwRaceCheckpointMarker)\n\t{\
 replace_exact(cpp / "game/game.cpp", "    Log(\"DisableRaceCheckpoint\");\n    if (m_dwRaceCheckpointHandle != NULL)",
               "    Log(\"DisableRaceCheckpoint: handle=%u marker=%u\", (unsigned)m_dwRaceCheckpointHandle, (unsigned)m_dwRaceCheckpointMarker);\n    if (m_dwRaceCheckpointHandle != NULL)")
 
-# 19. Spawn crash follow-up: preserve original Android crash context, initialize
-# pickup output, and isolate the failing spawn operation in the client log.
-replace_exact(cpp / "game/game.cpp", "    uintptr hnd;\n\n    auto dwModelArray",
-              "    uintptr hnd = 0;\n\n    auto dwModelArray")
+# 19. Preserve the original Android crash context and trace spawn operations.
 replace_exact(cpp / "main.cpp", "\tsigaction(SIGSEGV, &act, &act_old);",
               "\t// Preserve Android's native SIGSEGV handler and original fault context.\n\t// The upstream handler calls ART's previous handler directly, then unwinds\n\t// the signal handler itself; this can obscure the original crashing frame.\n\t// sigaction(SIGSEGV, &act, &act_old);")
 replace_exact(cpp / "net/localplayer.cpp", "\tpGame->DisableTrainTraffic();\n\n\tm_pPlayerPed->m_pPed->SetPosn(m_SpawnInfo.vecPos.x,\n\t\tm_SpawnInfo.vecPos.y, m_SpawnInfo.vecPos.z + 0.5f);\n\n\tm_pPlayerPed->SetTargetRotation(m_SpawnInfo.fRotation);",

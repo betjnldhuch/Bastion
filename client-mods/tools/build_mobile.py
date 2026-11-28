@@ -7,13 +7,15 @@
 #   version.txt    — хэш содержимого: по нему лаунчер понимает, что пора обновить файлы
 # На телефоне текстуры GTA лежат в texdb, а не в txd, поэтому клиент подменяет их по имени
 # (samp-mobile-patches/cpp/bastion_textures.cpp). Запускать после каждой сборки txd для ПК.
-import hashlib, os, shutil, struct, sys, zlib
+import hashlib, json, os, shutil, struct, sys, zlib
+from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rw, txdpatch
 from PIL import Image
 from build_radar import MAP as RADAR_MAP, HUD_ART
 from build_weapons import WEAPONS, SRC as WEAPON_SRC
 from build_streets import mobile_images as street_images
+from transport_textures import mobile_transport
 
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 PACK = os.path.join(ROOT, 'launcher', 'client-pack', 'pack', 'models')
@@ -60,6 +62,18 @@ def write_version():
     with open(os.path.join(OUT, 'version.txt'), 'w', newline='\n') as stamp:
         stamp.write(h.hexdigest()[:16] + '\n')
 
+def ped_textures(pack):
+    rules = pack.parent.parent / 'ped-textures.json'
+    if not rules.is_file():
+        return
+    for filename, keys in json.loads(rules.read_bytes()).items():
+        images = txdpatch.read_bcn((pack / 'gta3.img' / filename).read_bytes())
+        images = {name.lower(): image for name, image in images.items()}
+        for key in keys:
+            image = images[key].copy()
+            image.thumbnail((256, 256), Image.Resampling.LANCZOS)
+            yield key, image
+
 def main():
     shutil.rmtree(OUT, ignore_errors=True)
     os.makedirs(os.path.join(OUT, 'tex')); os.makedirs(os.path.join(OUT, 'img', 'gta3'))
@@ -73,6 +87,7 @@ def main():
             if not f.endswith('.txd'): continue
             names = ours(p)
             if f == 'hud.txd': names = [n for n in names if n.lower() in radar]
+            if not names: continue
             imgs = txdpatch.read(p)
             for n in names:
                 key = n.lower()
@@ -82,6 +97,14 @@ def main():
     for model in WEAPONS:
         textures.setdefault((model + 'icon').lower(), Image.open(os.path.join(WEAPON_SRC, model + '.png')).convert('RGBA'))
     textures.update(street_images())
+    for additions in (ped_textures(Path(PACK)), mobile_transport(PACK)):
+        for key, image in additions:
+            if key in textures:
+                raise ValueError(f'Texture name is already in use: {key}')
+            textures[key] = image
+    vehicle_models = Path(ROOT) / 'client-mods' / 'transport' / 'android-models'
+    for model in sorted(vehicle_models.glob('*.dff')):
+        shutil.copyfile(model, Path(OUT) / 'img' / 'gta3' / model.name)
     for key in sorted(textures):
         data = btx(textures[key], key)
         open(os.path.join(OUT, 'tex', key + '.btx'), 'wb').write(data)
