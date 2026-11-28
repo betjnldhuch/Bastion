@@ -34,6 +34,7 @@ enum
 	MK_LIFE,        // точки новых систем (places.inc): ref = PLACE_REF + номер, базы новых работ
 	MK_RENTAL,
 	MK_HIDEOUT,     // подвал банды (kidnap.inc): ref = банда * 2, выход внутри Ч банда * 2 + 1      // прокат мопедов: ref = id точки в базе (rental.inc)
+	MK_STATION,
 	MK_TYPES
 }
 
@@ -69,7 +70,7 @@ enum E_MARKER
 	mkDefWorld, mkDefInterior,
 	bool:mkMoved,           // место отличаетс€ от кода
 	Float:mkZOff,           // подн€ть / опустить значок
-	mkIcon,                 // значок на карте (-1 Ч нет)
+	mkIcon, mkDefIcon,      // значок на карте (-1 Ч нет)
 	mkGps, mkDefGps,        // раздел GPS (0 Ч не показывать)
 	mkPickup,
 	Text3D:mkLabel,
@@ -158,6 +159,20 @@ stock Markers_Init()
 // ---------------------------------------------------------------------
 //  —оздание и правка маркера
 // ---------------------------------------------------------------------
+static Marker_DefaultIcon(type, ref)
+{
+	switch (type)
+	{
+		case MK_STATION: return 44;
+		case MK_FUEL: return 13;
+		case MK_GARAGE: return 27;
+		case MK_DEALER: return 55;
+		case MK_SCHOOL: return ref == 0 ? 36 : 8;
+		case MK_RENTAL: return 34;
+	}
+	return -1;
+}
+
 stock Marker_Create(type, ref, const name[], model, &Float:x, &Float:y, &Float:z, world = 0, interior = 0, gps = GPS_NONE, Float:a = 0.0)
 {
 	new m = -1;
@@ -188,7 +203,7 @@ stock Marker_Create(type, ref, const name[], model, &Float:x, &Float:y, &Float:z
 	gMarker[m][mkInterior] = gMarker[m][mkDefInterior] = interior;
 	gMarker[m][mkMoved] = false;
 	gMarker[m][mkZOff] = 0.0;
-	gMarker[m][mkIcon] = -1;
+	gMarker[m][mkIcon] = gMarker[m][mkDefIcon] = Marker_DefaultIcon(type, ref);
 	gMarker[m][mkGps] = gMarker[m][mkDefGps] = gps;
 	gMarker[m][mkPickup] = -1;
 	gMarker[m][mkLabel] = INVALID_3DTEXT_ID;

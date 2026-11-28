@@ -81,7 +81,7 @@ public class BastionWebUi {
 
     private void updateVisibility() {
         if (web == null) return;
-        web.setVisibility(!paused && (shown || hudOn) ? View.VISIBLE : View.GONE);
+        web.setVisibility(hudOn || (shown && !paused) ? View.VISIBLE : View.GONE);
     }
 
     /** Called on the UI thread. A "[ui:NAME]" window with JSON data from ui.inc. */
@@ -122,10 +122,10 @@ public class BastionWebUi {
             Log.e(TAG, "bad window " + name, e);
             return;
         }
-        web.setFocusable(true);
-        web.setFocusableInTouchMode(true);
+        web.setFocusable(!paused);
+        web.setFocusableInTouchMode(!paused);
         updateVisibility();
-        web.requestFocus();
+        if (!paused) web.requestFocus();
         if (pageReady) web.evaluateJavascript(js, null);
         else pendingJs = js;
     }
@@ -141,9 +141,15 @@ public class BastionWebUi {
         if (imm != null) imm.hideSoftInputFromWindow(web.getWindowToken(), 0);
     }
 
-    /** Pause menu hides windows; they come back on resume. */
+    /** Keep the status panel visible over the map and hide interactive windows. */
     public void setPaused(boolean paused) {
         this.paused = paused;
+        if (web != null) {
+            web.setFocusable(shown && !paused);
+            web.setFocusableInTouchMode(shown && !paused);
+            if (paused) web.clearFocus();
+            if (pageReady) web.evaluateJavascript("window.BastionUI && BastionUI.setPaused(" + paused + ")", null);
+        }
         updateVisibility();
     }
 
@@ -154,7 +160,7 @@ public class BastionWebUi {
         web = new WebView(activity) {
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
-                return shown && super.dispatchTouchEvent(ev);
+                return shown && !paused && super.dispatchTouchEvent(ev);
             }
         };
         web.setBackgroundColor(Color.TRANSPARENT);
@@ -170,6 +176,7 @@ public class BastionWebUi {
             @Override
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
+                view.evaluateJavascript("window.BastionUI && BastionUI.setPaused(" + paused + ")", null);
                 if (pendingHud != null) {
                     view.evaluateJavascript(pendingHud, null);
                     pendingHud = null;

@@ -26,7 +26,7 @@
 
 static const gMkTypeNames[MK_TYPES][] =
 {
-	"Своё место", "Вход", "Дом", "Бизнес", "Банкомат", "АЗС", "СТО", "Фракция", "Работа", "Автосалон", "Автошкола", "Точка систем", "Прокат", "Подвал банды"
+	"Своё место", "Вход", "Дом", "Бизнес", "Банкомат", "АЗС", "СТО", "Фракция", "Работа", "Автосалон", "Автошкола", "Точка систем", "Прокат", "Подвал банды", "Вокзал"
 };
 
 static const gGpsCatNames[GPS_CATS][] =
@@ -420,7 +420,7 @@ static Mk_Reset(m)
 	gMarker[m][mkMoved] = false;
 	gMarker[m][mkModel] = -1;
 	gMarker[m][mkZOff] = 0.0;
-	gMarker[m][mkIcon] = -1;
+	gMarker[m][mkIcon] = gMarker[m][mkDefIcon];
 	gMarker[m][mkGps] = gMarker[m][mkDefGps];
 	gMarker[m][mkName][0] = '\0';
 	strcat(gMarker[m][mkName], gMarker[m][mkDefName], 32);

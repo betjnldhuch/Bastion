@@ -362,7 +362,8 @@ button { font: inherit; cursor: pointer; }
   background: linear-gradient(180deg, rgba(27,30,35,.88), rgba(20,22,26,.86)); border: 1px solid var(--line);
   border-radius: 12px; padding: 9px 11px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.45); overflow: hidden; }
 #hud.on { display: block; animation: fade .25s ease-out; }
-#root.on ~ #hud { display: none !important; }   /* окно открыто — панель HUD не лезет поверх */
+body:not(.paused) #root.on ~ #hud { display: none !important; }
+body.paused #root { display: none; }
 #hud::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
   background: linear-gradient(90deg, var(--accent), var(--accent-dark)); }
 #hud .hd { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 7px; }
@@ -1735,6 +1736,7 @@ function vipImg(level, cls) {
   };
 
   window.BastionUI = {
+    setPaused: function (paused) { document.body.classList.toggle('paused', paused); },
     open: function (msg) {
       var data = {};
       try { data = typeof msg.data === 'string' ? JSON.parse(msg.data) : (msg.data || {}); } catch (e) { data = { text: msg.data }; }

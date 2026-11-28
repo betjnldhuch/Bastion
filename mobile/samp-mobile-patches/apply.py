@@ -1105,6 +1105,49 @@ replace_exact(cpp / "CMakeLists.txt", """target_link_libraries(samp
         z
 """)
 
+# Keep the branded Android loading screen over the game until native init has
+# completed. The native splash underneath has no stock SA-MP artwork.
+loading_art = main / "res/drawable-nodpi/bastion_loading.jpg"
+loading_art.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(Path(__file__).resolve().parents[2] / "launcher/source/loadscreens/grove_night.jpg", loading_art)
+loading_layout = main / "res/layout/loadingscreen.xml"
+replace_exact(loading_layout, """        android:layout_width="200dp"
+        android:layout_height="200dp"
+""", """        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:scaleType="centerCrop"
+        android:importantForAccessibility="no"
+""")
+replace_exact(loading_layout, """        app:layout_constraintVertical_bias="0.336"
+        app:srcCompat="@drawable/ic_launcher_foreground" />""",
+              '        app:srcCompat="@drawable/bastion_loading" />')
+replace_exact(loading_layout, '        android:indeterminate="true"\n',
+              '        android:indeterminate="true"\n        android:indeterminateTint="#FF9A40"\n        android:layout_marginBottom="28dp"\n')
+replace_exact(loading_layout, '        app:layout_constraintTop_toBottomOf="@+id/imageView3" />', '        />')
+loading_java = samp_java.parent / "ui/LoadingScreen.java"
+loading_source = read(loading_java)
+replace_exact(loading_java, loading_source[loading_source.index("    private Handler handler;"):loading_source.index("    public LoadingScreen(")], "")
+loading_source = read(loading_java)
+replace_exact(loading_java, loading_source[loading_source.index("        initializeViews();"):loading_source.index("    public void hide()")], "    }\n\n")
+replace_exact(loading_java, """        if (handler != null && progressRunnable != null) {
+            handler.removeCallbacks(progressRunnable);
+        }
+
+""", "")
+replace_exact(loading_java, """            progress = 0;
+            progressBar.setProgress(0);
+            startProgressAnimation();
+""", "")
+replace_exact(loading_java, "        handler = null;\n        progressRunnable = null;\n", "")
+replace_exact(cpp / "main.cpp", "\t\tpGame->SetMaxStats();\n",
+              "\t\tpGame->SetMaxStats();\n\t\tif (pJavaWrapper) pJavaWrapper->HideLoadingScreen();\n")
+native_splash = cpp / "gui/samp_widgets/splashscreen.cpp"
+splash_source = read(native_splash)
+replace_exact(native_splash, splash_source[splash_source.index("\tint x = rand() % 2;"):splash_source.index("\tm_progressBar =")], "")
+replace_exact(native_splash, "\tm_logo->setFixedSize(UISettings::splashscreenLogoSize());\n\tm_logo->setPosition(UISettings::splashscreenLogoPos());\n\n", "")
+replace_exact(native_splash, "\t// logo\n\tm_logo->draw(renderer);\n", "")
+replace_exact(cpp / "gui/samp_widgets/splashscreen.h", "\tImage* m_logo;\n", "")
+
 # Spawning and changing uniform both replace the RenderWare object of a live ped.
 # Delete it while its original model index still identifies its streaming reference.
 playerped = cpp / "game/playerped.cpp"

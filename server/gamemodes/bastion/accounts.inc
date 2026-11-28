@@ -12,6 +12,7 @@
 stock Account_OnConnect(playerid)
 {
 	Player_Reset(playerid);
+	Spawns_ResetSession(playerid);
 
 	new name[MAX_PLAYER_NAME];
 	GetPlayerName(playerid, name, sizeof name);
@@ -296,14 +297,12 @@ stock Account_FinishLogin(playerid)
 	Squad_Load(playerid);               // взвод во фракции (factions.inc)
 	FPerm_OnLogin(playerid);            // личные права во фракции (fmanage.inc)
 	Markers_SyncPlayer(playerid);       // точки, которые видит только своя фракция (markers.inc)
-	Quest_OnLogin(playerid);            // квест новичка (quest.inc)
 	Daily_OnLogin(playerid);            // ежедневные задания (daily.inc)
 	Season_OnLogin(playerid);           // сезонный пропуск (season.inc)
 	Court_OnLogin(playerid);            // адвокат и дела суда (court.inc)
 	PhoneApp_OnLogin(playerid);         // непрочитанные SMS (phoneapp.inc)
 
-	Account_SetNormalSpawn(playerid);
-	TogglePlayerSpectating(playerid, false);  // выход из режима наблюдения = спавн
+	Spawns_BeginLogin(playerid);
 }
 
 // /rec — перезайти на сервер, не закрывая игру.
@@ -340,17 +339,18 @@ stock bool:Cmd_Rec(playerid)
 }
 
 // Где появляется игрок: у своего дома, если он есть, иначе на базе фракции, иначе на обычном спавне
-stock Account_SetNormalSpawn(playerid)
+stock Account_SetNormalSpawn(playerid, mode = SPAWN_AUTO)
 {
 	new Float:x = SPAWN_X, Float:y = SPAWN_Y, Float:z = SPAWN_Z, Float:a = SPAWN_A;
 	// Выбор игрока из /setspawn (spawns.inc). Если выбранного места больше нет — обычный порядок.
 	new chosen = 0;
-	switch (Spawns_GetMode(playerid))
+	if (mode == SPAWN_AUTO) mode = Spawns_GetMode(playerid);
+	switch (mode)
 	{
 		case SPAWN_STATION: chosen = Spawns_GetChosen(playerid, x, y, z, a);
 		case SPAWN_HOUSE:   chosen = Houses_GetSpawn(playerid, x, y, z, a);
 		case SPAWN_FACTION: chosen = Factions_GetSpawn(playerid, x, y, z, a);
-		case SPAWN_ANYSTATION: chosen = Spawns_Get(x, y, z, a);
+		case SPAWN_ANYSTATION: { Spawns_Get(x, y, z, a); chosen = 1; }
 	}
 	if (!chosen)
 	{

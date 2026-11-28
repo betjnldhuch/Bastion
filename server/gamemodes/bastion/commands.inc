@@ -143,7 +143,7 @@ static bool:Commands_IsAction(const cmd[])
 //  (так команда в русской раскладке «.ыефеы» уходит обычным текстом в чат).
 stock Commands_Process(playerid, const input[], bool:quiet = false)
 {
-	if (!Player[playerid][pLogged])
+	if (!Player[playerid][pLogged] || Spawns_LoginPending(playerid))
 	{
 		SendClientMessage(playerid, COLOR_GREY, "Сначала войди в аккаунт.");
 		return 1;

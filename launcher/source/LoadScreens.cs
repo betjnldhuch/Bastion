@@ -59,18 +59,24 @@ namespace BastionLauncher
         // Ставит в игру картинки текущего времени суток. Ошибки не мешают запуску.
         public static void Apply(string gta)
         {
-            string target = Path.Combine(gta, @"models\txd\loadscs.txd");
-            string backup = Path.Combine(gta, @"_bastion_backup\models\txd\loadscs.txd");
+            ApplyTo(gta, @"models\txd\loadscs.txd");
+            ApplyTo(gta, @"SAMP\loadscs.txd");
+        }
+
+        static void ApplyTo(string gta, string relativePath)
+        {
+            string target = Path.Combine(gta, relativePath);
+            if (!File.Exists(target)) return;
+            string backup = Path.Combine(gta, @"_bastion_backup", relativePath);
             if (!File.Exists(backup))
             {
-                if (!File.Exists(target)) return;
                 Directory.CreateDirectory(Path.GetDirectoryName(backup));
                 File.Copy(target, backup);
             }
 
             string period = Period(DateTime.Now);
             byte[] orig = File.ReadAllBytes(backup);
-            string cache = Path.Combine(gta, @"_bastion_backup\loadscreens\" + period + ".txd");
+            string cache = Path.Combine(gta, @"_bastion_backup\loadscreens", Path.GetDirectoryName(relativePath), period + ".txd");
             string stamp = cache + ".ver";
             string want = Version + ":" + orig.Length;
             byte[] data = null;

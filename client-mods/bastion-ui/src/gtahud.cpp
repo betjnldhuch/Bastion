@@ -144,7 +144,8 @@ bool Install() {
 void SetReplaced(bool on) { g_replaced = on && g_installed; }
 
 bool Drawn() {
-    if (!g_installed) return *reinterpret_cast<volatile bool*>(0xBA67A4) == false;  // FrontEndMenuManager.m_bMenuActive
+    if (*reinterpret_cast<volatile bool*>(0xBA67A4)) return true;  // карта в меню паузы
+    if (!g_installed) return true;
     return GetTickCount() - g_lastInfo < 300;
 }
 

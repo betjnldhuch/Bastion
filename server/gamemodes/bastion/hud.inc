@@ -25,8 +25,8 @@
 //  Ќадписи по-английски: стандартный шрифт текстдравов не знает кириллицу.
 // =====================================================================
 
-#define HUD_TICK_MS         250     // как часто обновл€ть (скорость)
-#define HUD_SLOW_TICKS      4       // остальное Ч раз в 4 тика (1 с)
+#define HUD_TICK_MS         150     // как часто обновл€ть (скорость)
+#define HUD_SLOW_TICKS      6       // прочие показани€ Ч раз в 900 мс
 
 #define HUD_COL_BG          0x0E1218D0
 #define HUD_COL_ACCENT      0xFFCC66FF
@@ -69,6 +69,7 @@ static gHudLastFuel[MAX_PLAYERS] = { -1, ... };
 static gHudLastHp[MAX_PLAYERS] = { -1, ... };
 static gHudLastFlags[MAX_PLAYERS] = { -1, ... };
 static gHudLastModel[MAX_PLAYERS] = { -1, ... };
+static gHudVehicle[MAX_PLAYERS];
 static gHudTick;
 
 // HTML-панель (UI_Has): что уже отправлено клиенту
@@ -257,21 +258,21 @@ static Hud_CreateSpeedo(playerid)
 {
 	if (gHudSpeedoOn[playerid]) return;
 	new Float:bx, Float:by;
-	if (IsPlayerMobile[playerid]) { bx = 320.0 - HUD_SPEEDO_W / 2.0; by = 42.0; }
+	if (IsPlayerMobile[playerid]) { bx = 320.0 - HUD_SPEEDO_W / 2.0; by = 59.0; }
 	else { bx = 505.0; by = 346.0; }
 	gHudSpeedoX[playerid] = bx;
 
 	new Float:r = bx + HUD_SPEEDO_W;
 	new Float:barX = r - 5.0 - HUD_SPEEDO_BAR_W;
-	gHudSpeedo[playerid][SP_BG]       = Hud_Box(playerid, bx, by, r, 8.4, HUD_COL_BG);
+	gHudSpeedo[playerid][SP_BG]       = Hud_Box(playerid, bx, by, r, 9.4, HUD_COL_BG);
 	gHudSpeedo[playerid][SP_ACCENT]   = Hud_Box(playerid, bx, by, r, -0.25, HUD_COL_ACCENT);
 	gHudSpeedo[playerid][SP_NAME]     = Hud_Text(playerid, bx + 5.0, by + 3.0, "_", TEXT_DRAW_FONT_2, 0.17, 0.8, HUD_COL_ACCENT);
-	gHudSpeedo[playerid][SP_SPEED]    = Hud_Text(playerid, bx + 72.0, by + 12.0, "0", TEXT_DRAW_FONT_3, 0.6, 2.4, 0xFFFFFFFF, TEXT_DRAW_ALIGN_RIGHT);
-	gHudSpeedo[playerid][SP_KMH]      = Hud_Text(playerid, bx + 76.0, by + 25.0, "KM/H", TEXT_DRAW_FONT_2, 0.17, 0.8, HUD_COL_LABEL);
-	gHudSpeedo[playerid][SP_FUEL_LBL] = Hud_Text(playerid, bx + 5.0, by + 42.0, "FUEL", TEXT_DRAW_FONT_2, 0.14, 0.7, HUD_COL_LABEL);
+	gHudSpeedo[playerid][SP_SPEED]    = Hud_Text(playerid, bx + 70.0, by + 10.0, "000", TEXT_DRAW_FONT_3, 0.65, 2.65, 0xFFFFFFFF, TEXT_DRAW_ALIGN_RIGHT);
+	gHudSpeedo[playerid][SP_KMH]      = Hud_Text(playerid, bx + 76.0, by + 25.0, "km/h", TEXT_DRAW_FONT_2, 0.19, 0.9, HUD_COL_LABEL);
+	gHudSpeedo[playerid][SP_FUEL_LBL] = Hud_Text(playerid, bx + 5.0, by + 42.0, "Fuel", TEXT_DRAW_FONT_2, 0.14, 0.7, HUD_COL_LABEL);
 	gHudSpeedo[playerid][SP_FUEL_BG]  = Hud_Box(playerid, barX, by + 44.0, r - 5.0, 0.3, HUD_COL_BAR_BG);
 	gHudSpeedo[playerid][SP_FUEL_FILL]= Hud_Box(playerid, barX, by + 44.0, r - 5.0, 0.3, HUD_COL_GOOD);
-	gHudSpeedo[playerid][SP_HP_LBL]   = Hud_Text(playerid, bx + 5.0, by + 52.0, "BODY", TEXT_DRAW_FONT_2, 0.14, 0.7, HUD_COL_LABEL);
+	gHudSpeedo[playerid][SP_HP_LBL]   = Hud_Text(playerid, bx + 5.0, by + 52.0, "Body", TEXT_DRAW_FONT_2, 0.14, 0.7, HUD_COL_LABEL);
 	gHudSpeedo[playerid][SP_HP_BG]    = Hud_Box(playerid, barX, by + 54.0, r - 5.0, 0.3, HUD_COL_BAR_BG);
 	gHudSpeedo[playerid][SP_HP_FILL]  = Hud_Box(playerid, barX, by + 54.0, r - 5.0, 0.3, HUD_COL_GOOD);
 	gHudSpeedo[playerid][SP_FLAGS]    = Hud_Text(playerid, bx + 5.0, by + 63.0, "_", TEXT_DRAW_FONT_2, 0.15, 0.75, 0xFFFFFFFF);
@@ -298,15 +299,22 @@ stock Hud_HideSpeedo(playerid)
 static Hud_UpdateSpeedo(playerid, bool:full)
 {
 	new v = GetPlayerVehicleID(playerid);
-	if (v == 0) return;
-	if (!gHudSpeedoOn[playerid]) { Hud_CreateSpeedo(playerid); full = true; }
+	if (v == INVALID_VEHICLE_ID || v == 0) { Hud_HideSpeedo(playerid); return; }
+	if (gHudSpeedoOn[playerid] && gHudVehicle[playerid] != v) Hud_HideSpeedo(playerid);
+	if (!gHudSpeedoOn[playerid])
+	{
+		Hud_CreateSpeedo(playerid);
+		gHudVehicle[playerid] = v;
+		full = true;
+	}
 
 	new text[48];
 	new speed = Fuel_GetSpeed(v);
 	if (speed != gHudLastSpeed[playerid])
 	{
 		gHudLastSpeed[playerid] = speed;
-		format(text, sizeof text, "%d", speed);
+		if (speed < 100) format(text, sizeof text, "%s%d", speed < 10 ? "00" : "0", speed);
+		else format(text, sizeof text, "%d", speed);
 		PlayerTextDrawSetString(playerid, gHudSpeedo[playerid][SP_SPEED], text);
 	}
 	if (!full) return;
@@ -321,10 +329,11 @@ static Hud_UpdateSpeedo(playerid, bool:full)
 
 	new Float:barX = gHudSpeedoX[playerid] + HUD_SPEEDO_W - 5.0 - HUD_SPEEDO_BAR_W;
 	new bool:usesFuel = Fuel_VehicleUsesFuel(v);
-	new fuel = usesFuel ? floatround(Fuel_Get(v) * 100.0 / float(FUEL_TANK)) : 100;
+	new fuel = usesFuel ? floatround(Fuel_Get(v) * 100.0 / float(FUEL_TANK)) : -2;
 	if (fuel != gHudLastFuel[playerid])
 	{
 		gHudLastFuel[playerid] = fuel;
+		PlayerTextDrawSetString(playerid, gHudSpeedo[playerid][SP_FUEL_LBL], usesFuel ? "Fuel" : "N/A");
 		Hud_SetBar(playerid, gHudSpeedo[playerid][SP_FUEL_FILL], barX, HUD_SPEEDO_BAR_W, fuel, Hud_PctColour(fuel));
 	}
 
