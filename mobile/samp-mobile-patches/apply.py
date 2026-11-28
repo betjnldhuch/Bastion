@@ -1195,10 +1195,7 @@ replace_exact(cpp / "game/game.cpp", "\telse if (m_dwRaceCheckpointMarker)\n\t{\
 replace_exact(cpp / "game/game.cpp", "    Log(\"DisableRaceCheckpoint\");\n    if (m_dwRaceCheckpointHandle != NULL)",
               "    Log(\"DisableRaceCheckpoint: handle=%u marker=%u\", (unsigned)m_dwRaceCheckpointHandle, (unsigned)m_dwRaceCheckpointMarker);\n    if (m_dwRaceCheckpointHandle != NULL)")
 
-# 19. Spawn crash follow-up: preserve original Android crash context, initialize
-# pickup output, and isolate the failing spawn operation in the client log.
-replace_exact(cpp / "game/game.cpp", "    uintptr hnd;\n\n    auto dwModelArray",
-              "    uintptr hnd = 0;\n\n    auto dwModelArray")
+# 19. Preserve the original Android crash context and trace spawn operations.
 replace_exact(cpp / "main.cpp", "\tsigaction(SIGSEGV, &act, &act_old);",
               "\t// Preserve Android's native SIGSEGV handler and original fault context.\n\t// The upstream handler calls ART's previous handler directly, then unwinds\n\t// the signal handler itself; this can obscure the original crashing frame.\n\t// sigaction(SIGSEGV, &act, &act_old);")
 replace_exact(cpp / "net/localplayer.cpp", "\tpGame->DisableTrainTraffic();\n\n\tm_pPlayerPed->m_pPed->SetPosn(m_SpawnInfo.vecPos.x,\n\t\tm_SpawnInfo.vecPos.y, m_SpawnInfo.vecPos.z + 0.5f);\n\n\tm_pPlayerPed->SetTargetRotation(m_SpawnInfo.fRotation);",
