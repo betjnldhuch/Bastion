@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "product": "Bastion PC client pack",
   "files": [
     {
@@ -2475,6 +2475,286 @@
       "url": "pack/models/gta3.img/lasroads_las2.txd/sjmhoodlawn41.tex",
       "size": 174940,
       "sha256": "8fcd14d56ef5bc57f35d546d7d16ea4db1303548bb237929379eab395e1b3e2c"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "alleydoor9b",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/alleydoor9b.tex",
+      "size": 699232,
+      "sha256": "cf8e1087f9f8cf9d2539b3910b2af37c427116bb86cc3cdd18cf02ccede32aec"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "brickred2",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/brickred2.tex",
+      "size": 174940,
+      "sha256": "4efbf722d38dd583ee21e1f7cf4eeef323e0f682b04ba6e0c6487e011ace4e95"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "comptwall26",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/comptwall26.tex",
+      "size": 699232,
+      "sha256": "3b2fec99008648951fc3a975b47c993e32fb719a8898ecd435dc7a4f9beaac7c"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "comptwall27",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/comptwall27.tex",
+      "size": 174940,
+      "sha256": "9d9377d383c83c585472f894bc22511a04ed5c6749224abec4e11027dc4ffa7d"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "gangwin1_LAe",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/gangwin1_LAe.tex",
+      "size": 699232,
+      "sha256": "21c4a0378aa8f2b09f69f932cbaa55f874e16e093a68861cb5891519fd589676"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "gangwin5_LAe",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/gangwin5_LAe.tex",
+      "size": 699232,
+      "sha256": "2301fd21df5204becb0d0a06bdf9bc740f3c47e067f91388add5dbda5cc1e92c"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "shingles5",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/shingles5.tex",
+      "size": 174940,
+      "sha256": "b2bfdfeaa3d644c6c8d027e7d4ef238a3dac04855de1f8cb53f67fcc9035131e"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "shingles6",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/shingles6.tex",
+      "size": 174940,
+      "sha256": "a23999c36333149ce79c9f45d5a73239a776ed5879d8de89dece34ccfdf527df"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "woodwarewall1",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/woodwarewall1.tex",
+      "size": 174940,
+      "sha256": "88f1439f0b5ef3de404a82a0c95df21c6878bf66e48f623e0f7f39f3c77e9aca"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "contachou1_lae2.txd",
+      "texture": "ws_garagedoor2_green",
+      "url": "pack/models/gta3.img/contachou1_lae2.txd/ws_garagedoor2_green.tex",
+      "size": 174940,
+      "sha256": "a69ee94c7ab34f94f25f5dc1be5e1b678219a0d02c1fd0ba49274e32e53b3aed"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "landhub.txd",
+      "texture": "grasspatch_64HV",
+      "url": "pack/models/gta3.img/landhub.txd/grasspatch_64HV.tex",
+      "size": 174940,
+      "sha256": "ca113933aecdfec612db8e26650b998b972031e70a66abe179a736ecf3c6de36"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "landhub.txd",
+      "texture": "sidewgrass4",
+      "url": "pack/models/gta3.img/landhub.txd/sidewgrass4.tex",
+      "size": 174940,
+      "sha256": "7da5e139105fc2f9f86e782bbc52909a94c081248f951577490a3a3715fa279b"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "landhub.txd",
+      "texture": "sidewgrass_fuked",
+      "url": "pack/models/gta3.img/landhub.txd/sidewgrass_fuked.tex",
+      "size": 174940,
+      "sha256": "03420b4d45c760ec3472da8ee7200f4d141f9b4b75ba66657a0f85435efa07ca"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "landhub.txd",
+      "texture": "yardgrass1",
+      "url": "pack/models/gta3.img/landhub.txd/yardgrass1.tex",
+      "size": 174940,
+      "sha256": "6d4b90fc6ef4390c3fcfbe3992443cfc1bff4a9c708be488b06b92a4de6af210"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "crossing_law",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/crossing_law.tex",
+      "size": 349712,
+      "sha256": "42393fce0c3621e2df46738e6d865f2b1e1559bf3fe6cf758fb248321ea79557"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "dt_road",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/dt_road.tex",
+      "size": 699232,
+      "sha256": "4189d0de552d0f46d5247a631bc3939bd80f6b39ebca214d194e2dbd7765db08"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "dt_road_stoplinea",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/dt_road_stoplinea.tex",
+      "size": 699232,
+      "sha256": "fa97feea81d5516a051c7165bad537755facf881747fd9c04fc84454202bfd8b"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "kbpavement_test",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/kbpavement_test.tex",
+      "size": 174940,
+      "sha256": "9321413ea13f9051678cc00bfe99ffd8e765d29feead8f47a664156d5e268480"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "plaintarmac1",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/plaintarmac1.tex",
+      "size": 699232,
+      "sha256": "74bf5432c4fa7d6bb659286cb6bf95c33a3c1fd0de49c6dc6e7fc815902104bd"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "sidewgrass1",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/sidewgrass1.tex",
+      "size": 174940,
+      "sha256": "567ccf6346a006a9f8837ff663921476c65918b132d7bd4b7c9cf8838c9fc8b6"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "sidewgrass2",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/sidewgrass2.tex",
+      "size": 174940,
+      "sha256": "69628b9e2f8bcf0ff001b63fb133243639a38061b4c3b4c1774b1a3f74117b8a"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "sidewgrass3",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/sidewgrass3.tex",
+      "size": 174940,
+      "sha256": "320aadb84a71eebe3060f84b3cdbed1ee1bd47c683d2ccdcbf4dfa2e4da0c76b"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "sidewgrass_fuked",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/sidewgrass_fuked.tex",
+      "size": 174940,
+      "sha256": "03420b4d45c760ec3472da8ee7200f4d141f9b4b75ba66657a0f85435efa07ca"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "sjmhoodlawn41",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/sjmhoodlawn41.tex",
+      "size": 174940,
+      "sha256": "8fcd14d56ef5bc57f35d546d7d16ea4db1303548bb237929379eab395e1b3e2c"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roadshub.txd",
+      "texture": "snpedtest1",
+      "url": "pack/models/gta3.img/lae2roadshub.txd/snpedtest1.tex",
+      "size": 699232,
+      "sha256": "c554107e6dd8d51e192dc7b65a4510e54e467c984a8eee99284454fef48622aa"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "LAroad_offroad1",
+      "url": "pack/models/gta3.img/lae2roads.txd/LAroad_offroad1.tex",
+      "size": 174940,
+      "sha256": "09e29417910f53e804b36babaa08ea8fa5bfbc5f762175c695099f89f73e5634"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "crossing_law",
+      "url": "pack/models/gta3.img/lae2roads.txd/crossing_law.tex",
+      "size": 349712,
+      "sha256": "42393fce0c3621e2df46738e6d865f2b1e1559bf3fe6cf758fb248321ea79557"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "dt_road",
+      "url": "pack/models/gta3.img/lae2roads.txd/dt_road.tex",
+      "size": 699232,
+      "sha256": "4189d0de552d0f46d5247a631bc3939bd80f6b39ebca214d194e2dbd7765db08"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "dt_road_stoplinea",
+      "url": "pack/models/gta3.img/lae2roads.txd/dt_road_stoplinea.tex",
+      "size": 699232,
+      "sha256": "fa97feea81d5516a051c7165bad537755facf881747fd9c04fc84454202bfd8b"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "kbpavement_test",
+      "url": "pack/models/gta3.img/lae2roads.txd/kbpavement_test.tex",
+      "size": 174940,
+      "sha256": "9321413ea13f9051678cc00bfe99ffd8e765d29feead8f47a664156d5e268480"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "macbrij2_LAe",
+      "url": "pack/models/gta3.img/lae2roads.txd/macbrij2_LAe.tex",
+      "size": 174940,
+      "sha256": "9296929f03ded1ef9207250759b127e014ea6d21fe4cad85d716506382ca54cd"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "sidewgrass1",
+      "url": "pack/models/gta3.img/lae2roads.txd/sidewgrass1.tex",
+      "size": 174940,
+      "sha256": "567ccf6346a006a9f8837ff663921476c65918b132d7bd4b7c9cf8838c9fc8b6"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "sjmhoodlawn41",
+      "url": "pack/models/gta3.img/lae2roads.txd/sjmhoodlawn41.tex",
+      "size": 174940,
+      "sha256": "8fcd14d56ef5bc57f35d546d7d16ea4db1303548bb237929379eab395e1b3e2c"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "snpedtest1",
+      "url": "pack/models/gta3.img/lae2roads.txd/snpedtest1.tex",
+      "size": 699232,
+      "sha256": "c554107e6dd8d51e192dc7b65a4510e54e467c984a8eee99284454fef48622aa"
+    },
+    {
+      "path": "models/gta3.img",
+      "name": "lae2roads.txd",
+      "texture": "tarmacplain_bank",
+      "url": "pack/models/gta3.img/lae2roads.txd/tarmacplain_bank.tex",
+      "size": 699232,
+      "sha256": "d86821a763bdcd73a4d058f0726d38c83c0cb3b606ba741979f65966d6611bf8"
     }
   ]
 }

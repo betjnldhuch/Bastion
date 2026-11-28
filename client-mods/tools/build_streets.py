@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import struct
+import zlib
 from pathlib import Path
 
 from PIL import Image
@@ -30,6 +31,16 @@ DICTIONARIES = {
     "laeroads2s": ("snpedtest1", "crossing_law", "sjmhoodlawn41"),
     "idlewood6_detail": ("snpedtest1", "crossing_law"),
     "lasroads_las2": ("snpedtest1", "sjmhoodlawn41"),
+    "contachou1_lae2": ("alleydoor9b", "brickred2", "comptwall26", "comptwall27",
+                        "gangwin1_LAe", "gangwin5_LAe", "shingles5", "shingles6",
+                        "woodwarewall1", "ws_garagedoor2_green"),
+    "landhub": ("grasspatch_64HV", "sidewgrass4", "sidewgrass_fuked", "yardgrass1"),
+    "lae2roadshub": ("crossing_law", "dt_road", "dt_road_stoplinea", "kbpavement_test",
+                     "plaintarmac1", "sidewgrass1", "sidewgrass2", "sidewgrass3",
+                     "sidewgrass_fuked", "sjmhoodlawn41", "snpedtest1"),
+    "lae2roads": ("LAroad_offroad1", "crossing_law", "dt_road", "dt_road_stoplinea",
+                  "kbpavement_test", "macbrij2_LAe", "sidewgrass1", "sjmhoodlawn41",
+                  "snpedtest1", "tarmacplain_bank"),
 }
 MASK_NAMES = {"pizzasign2LA": "pizzasign2LA_m"}
 NAMES = sorted({name for names in DICTIONARIES.values() for name in names})
@@ -98,7 +109,17 @@ def main():
         pending.replace(manifest)
 
     for key, image in mobile_images():
-        (Path(OUT) / "tex" / (key + ".btx")).write_bytes(btx(image, key))
+        dest = Path(OUT) / "tex" / (key + ".btx")
+        if dest.exists():
+            previous = dest.read_bytes()
+            header = struct.pack("<4sIII", b"BTX1", *image.size, max(0, len(previous) - 16))
+            if previous[:16] == header:
+                try:
+                    if zlib.decompress(previous[16:]) == image.tobytes():
+                        continue
+                except zlib.error:
+                    pass
+        dest.write_bytes(btx(image, key))
     write_version()
 
 
