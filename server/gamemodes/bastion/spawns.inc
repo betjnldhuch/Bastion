@@ -22,6 +22,7 @@
 enum E_SPAWN
 {
 	spDbId,
+	spMarker,
 	spName[32],
 	Float:spX, Float:spY, Float:spZ, Float:spA
 }
@@ -39,6 +40,12 @@ enum
 }
 static gSpawnMode[MAX_PLAYERS];
 static gSpawnRef[MAX_PLAYERS];
+static bool:gLoginSpawnPending[MAX_PLAYERS];
+static bool:gLoginSpawnLast[MAX_PLAYERS];
+static bool:gSpawnSessionStarted[MAX_PLAYERS];
+static bool:gExitValid[MAX_PLAYERS];
+static Float:gExitX[MAX_PLAYERS], Float:gExitY[MAX_PLAYERS], Float:gExitZ[MAX_PLAYERS], Float:gExitA[MAX_PLAYERS];
+static gLoginSpawnOptions[MAX_PLAYERS][5];
 #define MAX_FSPAWNS         60      // доп. спавнов фракций на весь сервер
 #define FSPAWN_PICK_MAX     8       // сколько своих доп. спавнов показывать в /setspawn
 enum E_FSPAWN
@@ -56,10 +63,18 @@ static gFSpawnCount = 0;
 // строка окна -> { режим, ref }; +3: вокзал, дом, база фракции
 static gSpawnPick[MAX_PLAYERS][MAX_SPAWNS + 3][2];
 
+static Spawns_CreateMarker(s)
+{
+	new Float:x = gSpawn[s][spX], Float:y = gSpawn[s][spY], Float:z = gSpawn[s][spZ];
+	gSpawn[s][spMarker] = Marker_Create(MK_STATION, gSpawn[s][spDbId], gSpawn[s][spName], 0,
+		x, y, z, 0, 0, GPS_TRANSPORT, gSpawn[s][spA]);
+}
+
 stock Spawns_Init()
 {
 	DB_AddColumn("accounts", "spawn_mode", "INTEGER DEFAULT 0");
 	DB_AddColumn("accounts", "spawn_ref", "INTEGER DEFAULT 0");
+	DB_FreeResultSet(DB_ExecuteQuery(gDB, "CREATE TABLE IF NOT EXISTS account_exit (account INTEGER PRIMARY KEY, x REAL, y REAL, z REAL, a REAL)"));
 	DB_FreeResultSet(DB_ExecuteQuery(gDB, "CREATE TABLE IF NOT EXISTS spawns (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, x REAL, y REAL, z REAL, a REAL)"));
 	new DBResult:r = DB_ExecuteQuery(gDB, "SELECT id, name, x, y, z, a FROM spawns ORDER BY id");
 	if (r != DBResult:0)
@@ -74,10 +89,13 @@ stock Spawns_Init()
 			gSpawn[s][spY] = DB_GetFieldFloat(r, 3);
 			gSpawn[s][spZ] = DB_GetFieldFloat(r, 4);
 			gSpawn[s][spA] = DB_GetFieldFloat(r, 5);
+			Spawns_CreateMarker(s);
 			DB_SelectNextRow(r);
 		}
 		DB_FreeResultSet(r);
 	}
+	new Float:x = SPAWN_X, Float:y = SPAWN_Y, Float:z = SPAWN_Z;
+	Marker_Create(MK_STATION, 0, "Вокзал Unity Station", 0, x, y, z, 0, 0, GPS_TRANSPORT, SPAWN_A);
 	printf("[Spawns] Loaded %d spawn points.", gSpawnCount);
 
 	DB_FreeResultSet(DB_ExecuteQuery(gDB, "CREATE TABLE IF NOT EXISTS faction_spawns (id INTEGER PRIMARY KEY AUTOINCREMENT, faction INTEGER, rank INTEGER DEFAULT 1, name TEXT, x REAL, y REAL, z REAL, a REAL, interior INTEGER DEFAULT 0, world INTEGER DEFAULT 0)"));
@@ -163,6 +181,8 @@ stock Cmd_AddSpawn(playerid, const params[])
 	DB_FreeResultSet(DB_ExecuteQuery(gDB, "INSERT INTO spawns (name, x, y, z, a) VALUES ('%q', %f, %f, %f, %f)",
 		name, gSpawn[s][spX], gSpawn[s][spY], gSpawn[s][spZ], gSpawn[s][spA]));
 	gSpawn[s][spDbId] = DB_LastInsertId();
+	Spawns_CreateMarker(s);
+	Markers_RefreshIcons();
 	SendClientMessage(playerid, COLOR_ADMIN, "Точка спавна №%d «%s» создана. Всего точек: %d. Список: /spawns", gSpawn[s][spDbId], name, gSpawnCount);
 	return 1;
 }
@@ -174,6 +194,7 @@ stock Cmd_DelSpawn(playerid, const params[])
 	new s = Spawn_FindByDbId(dbid);
 	if (s == -1) return SendClientMessage(playerid, COLOR_GREY, "Точки с таким номером нет. Список: /spawns");
 	DB_FreeResultSet(DB_ExecuteQuery(gDB, "DELETE FROM spawns WHERE id = %d", dbid));
+	Marker_Destroy(gSpawn[s][spMarker], true);
 	SendClientMessage(playerid, COLOR_ADMIN, "Точка спавна №%d «%s» убрана.", dbid, gSpawn[s][spName]);
 	new last = gSpawnCount - 1;
 	if (s != last) gSpawn[s] = gSpawn[last];
@@ -492,6 +513,135 @@ stock bool:Cmd_FSpawnAccess(playerid, const params[])
 //  /setspawn — игрок выбирает, где появляться
 // ---------------------------------------------------------------------
 
+#define LOGIN_SPAWN_SAVED    0
+#define LOGIN_SPAWN_EXIT     1
+#define LOGIN_SPAWN_STATION  2
+#define LOGIN_SPAWN_HOME     3
+#define LOGIN_SPAWN_FACTION  4
+
+stock Spawns_ResetSession(playerid)
+{
+	gLoginSpawnPending[playerid] = false;
+	gLoginSpawnLast[playerid] = false;
+	gSpawnSessionStarted[playerid] = false;
+	gExitValid[playerid] = false;
+}
+
+stock bool:Spawns_LoginPending(playerid) { return gLoginSpawnPending[playerid]; }
+
+stock bool:Spawns_OnSpawn(playerid)
+{
+	new bool:last = gLoginSpawnLast[playerid];
+	gLoginSpawnLast[playerid] = false;
+	gSpawnSessionStarted[playerid] = true;
+	return last;
+}
+
+stock Spawns_OnUpdate(playerid)
+{
+	if (!gSpawnSessionStarted[playerid]) return;
+	new PLAYER_STATE:playerState = GetPlayerState(playerid);
+	// При наблюдении сохраняем последнюю игровую позицию.
+	if (playerState == PLAYER_STATE_SPECTATING) return;
+	gExitValid[playerid] = false;
+	if (playerState != PLAYER_STATE_ONFOOT && playerState != PLAYER_STATE_DRIVER && playerState != PLAYER_STATE_PASSENGER) return;
+	if (GetPlayerInterior(playerid) != 0 || GetPlayerVirtualWorld(playerid) != 0) return;
+	if (Player[playerid][pJail] > 0 || Player[playerid][pDied] || Player[playerid][pCuffed]
+		|| Admin_IsInAJail(playerid) || Wound_IsWounded(playerid)) return;
+
+	new Float:vx, Float:vy, Float:vz;
+	if (playerState == PLAYER_STATE_ONFOOT) GetPlayerVelocity(playerid, vx, vy, vz);
+	else GetVehicleVelocity(GetPlayerVehicleID(playerid), vx, vy, vz);
+	if (floatabs(vz) > 0.15) return;
+
+	GetPlayerPos(playerid, gExitX[playerid], gExitY[playerid], gExitZ[playerid]);
+	if (playerState == PLAYER_STATE_ONFOOT) GetPlayerFacingAngle(playerid, gExitA[playerid]);
+	else GetVehicleZAngle(GetPlayerVehicleID(playerid), gExitA[playerid]);
+	gExitValid[playerid] = true;
+}
+
+stock Spawns_InvalidateExit(playerid) { gExitValid[playerid] = false; }
+
+stock Spawns_SaveExit(playerid)
+{
+	if (!Player[playerid][pLogged] || !gSpawnSessionStarted[playerid]) return;
+	new account = Player[playerid][pDbId];
+	if (gExitValid[playerid] && Player[playerid][pJail] <= 0 && !Player[playerid][pCuffed]
+		&& !Admin_IsInAJail(playerid) && !Wound_IsWounded(playerid))
+	{
+		DB_FreeResultSet(DB_ExecuteQuery(gDB, "INSERT OR REPLACE INTO account_exit (account, x, y, z, a) VALUES (%d, %f, %f, %f, %f)",
+			account, gExitX[playerid], gExitY[playerid], gExitZ[playerid], gExitA[playerid]));
+	}
+	else DB_FreeResultSet(DB_ExecuteQuery(gDB, "DELETE FROM account_exit WHERE account = %d", account));
+}
+
+stock Spawns_BeginLogin(playerid)
+{
+	if (Player[playerid][pJail] > 0 || Admin_IsInAJail(playerid))
+	{
+		Spawns_FinishLogin(playerid, LOGIN_SPAWN_SAVED);
+		return;
+	}
+	new DBResult:r = DB_ExecuteQuery(gDB, "SELECT x, y, z, a FROM account_exit WHERE account = %d", Player[playerid][pDbId]);
+	if (r != DBResult:0)
+	{
+		if (DB_GetRowCount(r) > 0)
+		{
+			gExitX[playerid] = DB_GetFieldFloat(r, 0);
+			gExitY[playerid] = DB_GetFieldFloat(r, 1);
+			gExitZ[playerid] = DB_GetFieldFloat(r, 2);
+			gExitA[playerid] = DB_GetFieldFloat(r, 3);
+			gExitValid[playerid] = true;
+		}
+		DB_FreeResultSet(r);
+	}
+	new list[256], n;
+	if (gExitValid[playerid])
+	{
+		gLoginSpawnOptions[playerid][n++] = LOGIN_SPAWN_EXIT;
+		strcat(list, "Место выхода\n");
+	}
+	gLoginSpawnOptions[playerid][n++] = LOGIN_SPAWN_SAVED;
+	strcat(list, "Обычное место появления\n");
+	gLoginSpawnOptions[playerid][n++] = LOGIN_SPAWN_STATION;
+	strcat(list, "Вокзал\n");
+	new Float:x, Float:y, Float:z, Float:a;
+	if (Houses_GetSpawn(playerid, x, y, z, a))
+	{
+		gLoginSpawnOptions[playerid][n++] = LOGIN_SPAWN_HOME;
+		strcat(list, "У своего дома\n");
+	}
+	if (Factions_GetSpawn(playerid, x, y, z, a))
+	{
+		gLoginSpawnOptions[playerid][n++] = LOGIN_SPAWN_FACTION;
+		strcat(list, "У своей организации\n");
+	}
+	list[strlen(list) - 1] = '\0';
+	for (; n < sizeof (gLoginSpawnOptions[]); n++) gLoginSpawnOptions[playerid][n] = -1;
+	gLoginSpawnPending[playerid] = true;
+	if (!ShowPlayerDialog(playerid, DIALOG_LOGIN_SPAWN, DIALOG_STYLE_LIST, "Где появиться?", "%s", "Войти", "Обычно", list))
+		Spawns_FinishLogin(playerid, LOGIN_SPAWN_SAVED);
+}
+
+static Spawns_FinishLogin(playerid, option)
+{
+	gLoginSpawnPending[playerid] = false;
+	gLoginSpawnLast[playerid] = option == LOGIN_SPAWN_EXIT && gExitValid[playerid];
+	if (gLoginSpawnLast[playerid])
+		SetSpawnInfo(playerid, NO_TEAM, Player[playerid][pSkin], gExitX[playerid], gExitY[playerid], gExitZ[playerid], gExitA[playerid]);
+	else
+	{
+		new mode = SPAWN_AUTO;
+		if (option == LOGIN_SPAWN_STATION) mode = SPAWN_ANYSTATION;
+		if (option == LOGIN_SPAWN_HOME) mode = SPAWN_HOUSE;
+		if (option == LOGIN_SPAWN_FACTION) mode = SPAWN_FACTION;
+		Account_SetNormalSpawn(playerid, mode);
+	}
+	gExitValid[playerid] = false;
+	Quest_OnLogin(playerid);
+	TogglePlayerSpectating(playerid, false);
+}
+
 // Из Account_FinishLogin: выбор игрока из базы
 stock Spawns_LoadPlayer(playerid)
 {
@@ -598,6 +748,15 @@ static Spawns_Choose(playerid, mode, ref)
 // Из OnDialogResponse
 stock Spawns_OnDialog(playerid, dialogid, response, listitem)
 {
+	if (dialogid == DIALOG_LOGIN_SPAWN)
+	{
+		if (!gLoginSpawnPending[playerid]) return 1;
+		new option = LOGIN_SPAWN_SAVED;
+		if (response && listitem >= 0 && listitem < sizeof (gLoginSpawnOptions[])
+			&& gLoginSpawnOptions[playerid][listitem] >= 0) option = gLoginSpawnOptions[playerid][listitem];
+		Spawns_FinishLogin(playerid, option);
+		return 1;
+	}
 	if (dialogid == DIALOG_FSPAWN_DEL)
 	{
 		if (!response || Player[playerid][pAdmin] < 4) return 1;

@@ -268,26 +268,6 @@ stock Daily_Show(playerid)
 	// серия на сегодня: если вчера всё выполнено — продолжается
 	new next = (gDailyLast[playerid] == gDailyDay[playerid]) ? streak : ((gDailyLast[playerid] == gDailyDay[playerid] - 1) ? streak + 1 : 1);
 	if (gDailyLast[playerid] < gDailyDay[playerid] - 1) streak = 0;
-	if (UI_Has(playerid))
-	{
-		new json[1400], item[300], title[64], hint[160];
-		format(json, sizeof json, "{\"streak\":%d,\"next\":%d,\"max\":%d,\"bonus\":%d,\"got\":%d,\"left\":\"%s\",\"swap\":%d,\"swapPrice\":%d,\"coins\":%d,\"tasks\":[",
-			streak, next, DAILY_STREAK_MAX, Daily_BonusMoney(playerid, next), (gDailyFlags[playerid] & DAILY_F_BONUS) ? 1 : 0, left,
-			(gDailyFlags[playerid] & DAILY_F_SWAP) ? 0 : 1, DAILY_SWAP_PRICE, DAILY_STREAK_COINS);
-		for (new t = 0; t < DAILY_TASKS; t++)
-		{
-			new type = gDailyType[playerid][t];
-			Daily_Title(title, sizeof title, type, gDailyNeed[playerid][t]);
-			UI_JsonEscape(hint, gDailyTypes[type][dtHint]);
-			format(item, sizeof item, "%s[\"%s\",\"%s\",\"%s\",%d,%d,%d,%d]", t ? "," : "", gDailyTypes[type][dtKey], title, hint,
-				gDailyProg[playerid][t], gDailyNeed[playerid][t], Daily_Reward(playerid, gDailyTypes[type][dtReward]), (gDailyFlags[playerid] & (1 << t)) ? 1 : 0);
-			strcat(json, item);
-		}
-		strcat(json, "]}");
-		// Ответ: 1/(10+t) — заменить задание t; 0 — закрыть
-		UI_Show(playerid, DIALOG_DAILY_UI, DIALOG_STYLE_LIST, "daily", json, "Понятно", "Закрыть");
-		return;
-	}
 	new text[1200], line[200], title[64];
 	for (new t = 0; t < DAILY_TASKS; t++)
 	{
@@ -307,6 +287,7 @@ stock Daily_Show(playerid)
 
 static Daily_AskSwap(playerid, t)
 {
+	if (Daily_Check(playerid)) { Daily_Show(playerid); return; }
 	if (t < 0 || t >= DAILY_TASKS) return;
 	if (gDailyFlags[playerid] & (1 << t)) { SendClientMessage(playerid, COLOR_GREY, "Это задание уже выполнено."); return; }
 	if (gDailyFlags[playerid] & DAILY_F_SWAP) { SendClientMessage(playerid, COLOR_GREY, "Сегодня ты уже менял задание. Новые — после полуночи."); return; }
@@ -319,6 +300,7 @@ static Daily_AskSwap(playerid, t)
 
 static Daily_Swap(playerid, t)
 {
+	if (Daily_Check(playerid)) { Daily_Show(playerid); return; }
 	if (t < 0 || t >= DAILY_TASKS || (gDailyFlags[playerid] & (1 << t)) || (gDailyFlags[playerid] & DAILY_F_SWAP)) return;
 	if (GetMoney(playerid) < DAILY_SWAP_PRICE) { SendClientMessage(playerid, COLOR_GREY, "Не хватает денег. Нужно $%d.", DAILY_SWAP_PRICE); return; }
 	GiveMoney(playerid, -DAILY_SWAP_PRICE, "ежедневные задания: замена");

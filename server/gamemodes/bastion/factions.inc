@@ -1384,7 +1384,7 @@ stock Jail_Release(playerid)
 }
 
 // Из OnPlayerSpawn
-stock Factions_OnSpawn(playerid)
+stock Factions_OnSpawn(playerid, bool:restoreInterior = true)
 {
 	Player[playerid][pDuty] = false;
 	Fbi_ResetDisguise(playerid);
@@ -1394,7 +1394,7 @@ stock Factions_OnSpawn(playerid)
 
 	// Спавн фракции может стоять внутри здания (/setfspawn): OnPlayerSpawn уже вернул игрока на улицу
 	new Float:sx, Float:sy, Float:sz, Float:sa, sint, sworld;
-	if (Factions_GetSpawnEx(playerid, sx, sy, sz, sa, sint, sworld) && (sint != 0 || sworld != 0)
+	if (restoreInterior && Factions_GetSpawnEx(playerid, sx, sy, sz, sa, sint, sworld) && (sint != 0 || sworld != 0)
 		&& IsPlayerInRangeOfPoint(playerid, 3.0, sx, sy, sz))
 	{
 		SetPlayerInterior(playerid, sint);

@@ -219,7 +219,9 @@ public OnGameModeExit()
 {
 	for (new i = 0; i < MAX_PLAYERS; i++)
 	{
-		if (IsPlayerConnected(i)) Account_Save(i);
+		if (!IsPlayerConnected(i)) continue;
+		Spawns_SaveExit(i);
+		Account_Save(i);
 	}
 	Fuel_Exit();
 	Log_Exit();
@@ -262,6 +264,7 @@ public OnPlayerDisconnect(playerid, reason)
 	Log_OnDisconnect(playerid, reason);
 	Law_OnDisconnect(playerid, reason); // метка задержани€: вышел из игры Ч деморган (law.inc)
 	Prison_OnDisconnect(playerid);      // до сохранени€: сорванный побег добавл€ет срок
+	Spawns_SaveExit(playerid);
 	Drugs_OnDisconnect(playerid);
 	WorkLife_OnDisconnect(playerid);
 	Casino_OnDisconnect(playerid);
@@ -300,6 +303,7 @@ public OnPlayerDisconnect(playerid, reason)
 public OnPlayerUpdate(playerid)
 {
 	Fps_OnUpdate(playerid);
+	Spawns_OnUpdate(playerid);
 	AC_OnUpdate(playerid);              // античит: отметка Ђклиент на св€зиї
 	AdminTools_OnUpdate(playerid);      // античит: джетпак
 	return 1;
@@ -348,7 +352,7 @@ public OnPlayerRequestClass(playerid, classid)
 public OnPlayerRequestSpawn(playerid)
 {
 	// Ѕез входа в аккаунт спавнитьс€ нельз€
-	if (!Player[playerid][pLogged]) return 0;
+	if (!Player[playerid][pLogged] || Spawns_LoginPending(playerid)) return 0;
 	return 1;
 }
 
@@ -357,7 +361,7 @@ public OnPlayerRequestSpawn(playerid)
 // =====================================================================
 public OnPlayerSpawn(playerid)
 {
-	if (!Player[playerid][pLogged])
+	if (!Player[playerid][pLogged] || Spawns_LoginPending(playerid))
 	{
 		Kick(playerid);
 		return 1;
@@ -380,8 +384,9 @@ public OnPlayerSpawn(playerid)
 	}
 
 	Account_SetNormalSpawn(playerid);   // следующий спавн Ч снова обычный
-	Houses_OnSpawn(playerid);           // дом в общежитии: вернуть интерьер
-	Factions_OnSpawn(playerid);         // цвет ника, розыск, тюрьма
+	new bool:lastExit = Spawns_OnSpawn(playerid);
+	if (!lastExit) Houses_OnSpawn(playerid);           // дом в общежитии: вернуть интерьер
+	Factions_OnSpawn(playerid, !lastExit);         // цвет ника, розыск, тюрьма
 	Admin_OnSpawn(playerid);            // деморган, возврат после /spec
 	Turfs_ShowForPlayer(playerid);      // районы банд на радаре
 	Wound_OnSpawn(playerid);            // после смерти Ч лежит раненым на месте
@@ -412,6 +417,7 @@ public OnPlayerTakeDamage(playerid, issuerid, Float:amount, WEAPON:weaponid, bod
 
 public OnPlayerDeath(playerid, killerid, WEAPON:reason)
 {
+	Spawns_InvalidateExit(playerid);
 	Log_OnDeath(playerid, killerid, reason);
 	AC_OnDeath(playerid);
 	Job_Stop(playerid);
@@ -487,6 +493,7 @@ public OnDialogResponse(playerid, dialogid, response, listitem, inputtext[])
 	if (Hud_IsDialog(dialogid)) return 1;   // скрыта€ панель (hud.inc)
 	if (Account_OnDialog(playerid, dialogid, response, listitem, inputtext)) return 1;
 	if (Spawns_OnDialog(playerid, dialogid, response, listitem)) return 1;
+	if (Spawns_LoginPending(playerid)) return 1;
 	if (Admin_OnDialog(playerid, dialogid, response, listitem, inputtext)) return 1;
 	if (Vehicles_OnDialog(playerid, dialogid, response, listitem)) return 1;
 	if (Props_OnDialog(playerid, dialogid, response, listitem)) return 1;

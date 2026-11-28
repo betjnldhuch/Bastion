@@ -16,6 +16,7 @@ on:
       - "mobile/samp-mobile"
       - "mobile/samp-mobile-patches/**"
       - "mobile/launcher/**"
+      - "launcher/source/loadscreens/grove_night.jpg"
       - ".github/workflows/bastion-single-apk.yml"
   pull_request:
     paths:
@@ -23,6 +24,7 @@ on:
       - "mobile/samp-mobile"
       - "mobile/samp-mobile-patches/**"
       - "mobile/launcher/**"
+      - "launcher/source/loadscreens/grove_night.jpg"
       - ".github/workflows/bastion-single-apk.yml"
 
 permissions:
