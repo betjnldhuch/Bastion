@@ -27,6 +27,11 @@ recipes.update({
     'dry_lawn': ('grassdry_128hv','grass_dry_64hv','desgrassbrn','grassdead1','grassdeadbrn256','grasstype4_staw'),
     'outcrop': ('rocktb128','sfn_rock2','cs_rockdetail2','cw2_mountrock','rocktbrn128','rocktq128','rock_country128','rock1b_128','rock1_128','larock256','sfe_rock1','sfe_rock2','sfe_rock3','tislndrock01_128','tislndrock02_128','greyrockbig','des_yelrock','des_redrock1','des_redrock2','sm_rock2_desert','cst_rock_coast_sfw'),
 })
+from industrial import draw_surface
+surface_specs=json.loads((root/'surface-specs.json').read_bytes())
+for name,(family,_,_) in surface_specs.items():
+    recipes.setdefault(family,[]).append(name)
+
 def make(n,f,w,h):
     seed=int.from_bytes(hashlib.sha256(n.encode()).digest()[:8],'little')
     r=np.random.default_rng(seed); y,x=np.mgrid[:h,:w]
@@ -36,6 +41,8 @@ def make(n,f,w,h):
         a=a*a*(3-2*a);b=b*b*(3-2*b)
         return (grid[j,i]*(1-a)+grid[j,(i+1)%scale]*a)*(1-b)+(grid[(j+1)%scale,i]*(1-a)+grid[(j+1)%scale,(i+1)%scale]*a)*b
     fine=r.normal(0,1,(h,w));broad=noise(4);grain=noise(32)
+    if n in surface_specs:
+        return draw_surface(n, surface_specs[n], x/w, y/h, r, noise, fine)
     base={'brick':[151,87,65],'roof':[86,77,70],'asphalt':[94,94,91],'cement':[154,152,144],'plaster':[188,177,153],
           'sheet':[128,132,130] if 'red' not in n else [150,80,66],'gravel':[123,118,106],
           'timber':[131,105,78],'stone':[191,161,119],'sand':[202,184,146],'soil':[136,108,78],
@@ -117,6 +124,8 @@ with zipfile.ZipFile(root/'Bastion-original-materials.zip','w',zipfile.ZIP_DEFLA
     z.write(repo.parent/'streets/Install-PC.ps1','PC/Install-PC.ps1')
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
+    for dependency in ('industrial.py','surface-specs.json'):
+        z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(root/'Bastion-original-materials.zip') as z:assert z.testzip() is None
 sheet=Image.new('RGB',(3*180,((len(swatches)+2)//3)*177),'#202421');draw=ImageDraw.Draw(sheet)
 for i,(_,n,im) in enumerate(swatches):
