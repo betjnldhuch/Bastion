@@ -1,5 +1,5 @@
 # Replace textures inside an existing RW TXD with A8R8G8B8 rasters (with mipmaps).
-import struct, sys
+import io, struct, sys
 from PIL import Image
 import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import rw
 def hdr(t,data,ver): return struct.pack('<III',t,len(data),ver)+data
@@ -15,7 +15,62 @@ def native(name,mask,img,filt,ver):
     s+=struct.pack('<IIHHBBBB',0x0500|0x8000,21,w,h,32,len(mips),4,1 if hasalpha else 0)
     for m in mips: s+=struct.pack('<I',len(m))+m
     return hdr(0x15,hdr(0x01,s,ver)+hdr(0x03,b'',ver),ver)
-def patch(src,dst,repl):
+def native_bcn(name, mask, img, filt, ver):
+    has_alpha = img.getchannel('A').getextrema()[0] < 255
+    codec = b'DXT5' if has_alpha else b'DXT1'
+    cur = img.convert('RGBA' if has_alpha else 'RGB')
+    mips = []
+    while True:
+        dds = io.BytesIO()
+        cur.save(dds, format='DDS', pixel_format=codec.decode('ascii'))
+        blocks = dds.getvalue()[128:]
+        expected = ((cur.width + 3) // 4) * ((cur.height + 3) // 4) * (16 if has_alpha else 8)
+        if len(blocks) != expected:
+            raise ValueError(f'{name}: invalid {codec!r} mipmap size')
+        mips.append(struct.pack('<I', len(blocks)) + blocks)
+        if cur.size == (1, 1):
+            break
+        cur = cur.resize((max(1, cur.width // 2), max(1, cur.height // 2)), Image.Resampling.LANCZOS)
+    data = struct.pack(
+        '<II32s32sI4sHH4B', 9, filt, name.encode('latin1'), mask.encode('latin1'),
+        0x8300 if has_alpha else 0x8200, codec, *img.size, 16, len(mips), 4, 9 if has_alpha else 8,
+    )
+    return hdr(0x15, hdr(1, data + b''.join(mips), ver) + hdr(3, b'', ver), ver)
+
+
+def read_bcn(data, *, verify_mipmaps=False):
+    images = {}
+    _, start, end = next(rw.chunks(data, 0, len(data)))
+    for kind, start, end in rw.chunks(data, start, end):
+        if kind != 0x15:
+            continue
+        _, at, stop = next(rw.chunks(data, start, end))
+        name = data[at + 8:at + 40].split(b'\0')[0].decode('latin1')
+        codec, width, height, _, mips, _, flags = struct.unpack_from('<4sHH4B', data, at + 76)
+        decoder = {b'DXT1': 1, b'DXT3': 2, b'DXT5': 3}.get(codec)
+        if decoder is None:
+            continue
+        at += 88
+        w, h = width, height
+        for level in range(mips if verify_mipmaps else 1):
+            length, = struct.unpack_from('<I', data, at)
+            at += 4
+            expected = ((w + 3) // 4) * ((h + 3) // 4) * (8 if decoder == 1 else 16)
+            if length != expected or at + length > stop:
+                raise ValueError(f'{name}: invalid mipmap {level}')
+            if level == 0:
+                image = Image.frombytes('RGBA', (w, h), data[at:at + length], 'bcn', decoder)
+                if decoder == 1 and not flags & 1:
+                    image.putalpha(255)
+                images[name] = image
+            at += length
+            w, h = max(1, w // 2), max(1, h // 2)
+        if verify_mipmaps and (mips != max(width, height).bit_length() or at != stop):
+            raise ValueError(f'{name}: incomplete mipmap chain')
+    return images
+
+
+def patch(src,dst,repl,encode=native):
     b=open(src,'rb').read()
     out=b''; done=set()
     for t,s,e in rw.chunks(b,0,len(b)):
@@ -29,7 +84,7 @@ def patch(src,dst,repl):
                 filt=struct.unpack_from('<I',b,ss+4)[0]
                 name=b[ss+8:ss+40].split(b'\0')[0].decode('latin1'); mask=b[ss+40:ss+72].split(b'\0')[0].decode('latin1')
                 if name in repl:
-                    body+=native(name,mask,repl[name],filt,cver); done.add(name); continue
+                    body+=encode(name,mask,repl[name],filt,cver); done.add(name); continue
             body+=b[cs-12:ce]
         out+=hdr(0x16,body,ver)
     missing=set(repl)-done

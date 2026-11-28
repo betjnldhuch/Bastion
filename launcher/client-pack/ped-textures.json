@@ -1,0 +1,697 @@
+{
+  "bfori.txd": [
+    "bfori"
+  ],
+  "bfost.txd": [
+    "bfost"
+  ],
+  "bfybe.txd": [
+    "bfybe"
+  ],
+  "bfybu.txd": [
+    "bfybu"
+  ],
+  "bfypro.txd": [
+    "bfypro"
+  ],
+  "bfyst.txd": [
+    "bfyst"
+  ],
+  "bikera.txd": [
+    "bikera"
+  ],
+  "bikerb.txd": [
+    "bikerb"
+  ],
+  "bmobar.txd": [
+    "bmobar"
+  ],
+  "bmocd.txd": [
+    "bmocd"
+  ],
+  "bmochil.txd": [
+    "bmochil"
+  ],
+  "bmori.txd": [
+    "bmori"
+  ],
+  "bmosec.txd": [
+    "bmosec"
+  ],
+  "bmost.txd": [
+    "bmost"
+  ],
+  "bmotr1.txd": [
+    "bmotr1"
+  ],
+  "bmyap.txd": [
+    "bmyap"
+  ],
+  "bmybar.txd": [
+    "bmybar"
+  ],
+  "bmybe.txd": [
+    "bmybe"
+  ],
+  "bmyboun.txd": [
+    "bmyboun"
+  ],
+  "bmybu.txd": [
+    "bmybu"
+  ],
+  "bmycg.txd": [
+    "bmycg"
+  ],
+  "bmycon.txd": [
+    "bmycon"
+  ],
+  "bmycr.txd": [
+    "bmycr"
+  ],
+  "bmydj.txd": [
+    "bmydj"
+  ],
+  "bmydrug.txd": [
+    "bmydrug"
+  ],
+  "bmymoun.txd": [
+    "mount1"
+  ],
+  "bmypimp.txd": [
+    "bmypimp",
+    "glasses"
+  ],
+  "bmypol1.txd": [
+    "bmypol1"
+  ],
+  "bmypol2.txd": [
+    "bmypol2"
+  ],
+  "bmyri.txd": [
+    "bmyri"
+  ],
+  "bmyst.txd": [
+    "bmyst"
+  ],
+  "bmytatt.txd": [
+    "tattoo"
+  ],
+  "copgrl3.txd": [
+    "copgrl3"
+  ],
+  "crogrl3.txd": [
+    "crogrl3"
+  ],
+  "cwfofr.txd": [
+    "cwfofr"
+  ],
+  "cwfohb.txd": [
+    "cwfohb"
+  ],
+  "cwfyfr1.txd": [
+    "cwfyfr1"
+  ],
+  "cwfyfr2.txd": [
+    "cwfyfr2"
+  ],
+  "cwfyhb.txd": [
+    "cwfyhb"
+  ],
+  "cwmofr.txd": [
+    "cwmofr"
+  ],
+  "cwmohb1.txd": [
+    "cwmohb1"
+  ],
+  "cwmohb2.txd": [
+    "cwmohb2"
+  ],
+  "cwmyfr.txd": [
+    "cwmyfr"
+  ],
+  "cwmyhb1.txd": [
+    "cwmyhb1"
+  ],
+  "cwmyhb2.txd": [
+    "cwmyhb2"
+  ],
+  "dnb1.txd": [
+    "dnb1"
+  ],
+  "dnb2.txd": [
+    "dnb2"
+  ],
+  "dnb3.txd": [
+    "dnb3"
+  ],
+  "dnfolc1.txd": [
+    "dnfolc1"
+  ],
+  "dnfolc2.txd": [
+    "dnfolc2"
+  ],
+  "dnfylc.txd": [
+    "dnfylc1"
+  ],
+  "dnmolc1.txd": [
+    "dnmolc1"
+  ],
+  "dnmolc2.txd": [
+    "dnmolc2"
+  ],
+  "dnmylc.txd": [
+    "dnmylc"
+  ],
+  "dwfolc.txd": [
+    "dwfolc"
+  ],
+  "dwfylc1.txd": [
+    "dwfylc1"
+  ],
+  "dwfylc2.txd": [
+    "dwfylc2"
+  ],
+  "dwmolc1.txd": [
+    "dwmolc1"
+  ],
+  "dwmolc2.txd": [
+    "dwmolc2"
+  ],
+  "dwmylc1.txd": [
+    "dwmylc1"
+  ],
+  "dwmylc2.txd": [
+    "dwmylc2"
+  ],
+  "gangrl3.txd": [
+    "gangirl3"
+  ],
+  "gungrl3.txd": [
+    "gungrl3"
+  ],
+  "heck1.txd": [
+    "heck1"
+  ],
+  "heck2.txd": [
+    "heck2"
+  ],
+  "hfori.txd": [
+    "hfori"
+  ],
+  "hfost.txd": [
+    "hfost"
+  ],
+  "hfybe.txd": [
+    "hfybe"
+  ],
+  "hfypro.txd": [
+    "hfypro"
+  ],
+  "hfyst.txd": [
+    "hfyst"
+  ],
+  "hmogar.txd": [
+    "hmogar"
+  ],
+  "hmori.txd": [
+    "hmori"
+  ],
+  "hmost.txd": [
+    "hmost"
+  ],
+  "hmybe.txd": [
+    "hmybe"
+  ],
+  "hmycm.txd": [
+    "hmycm"
+  ],
+  "hmycr.txd": [
+    "hmycr"
+  ],
+  "hmydrug.txd": [
+    "hmydrug"
+  ],
+  "hmyst.txd": [
+    "hmyst"
+  ],
+  "lafd1.txd": [
+    "lafd1"
+  ],
+  "lapdm1.txd": [
+    "lapdm1"
+  ],
+  "lsv1.txd": [
+    "lsv1"
+  ],
+  "lsv2.txd": [
+    "lsv2"
+  ],
+  "lsv3.txd": [
+    "lsv3"
+  ],
+  "lvfd1.txd": [
+    "lvfd1"
+  ],
+  "mafboss.txd": [
+    "maf_boss"
+  ],
+  "maffa.txd": [
+    "maffa"
+  ],
+  "maffb.txd": [
+    "maffb"
+  ],
+  "mecgrl3.txd": [
+    "mecgrl3"
+  ],
+  "nurgrl3.txd": [
+    "nurgrl3"
+  ],
+  "ofori.txd": [
+    "ofori"
+  ],
+  "ofost.txd": [
+    "ofost"
+  ],
+  "ofyri.txd": [
+    "ofyri"
+  ],
+  "omoboat.txd": [
+    "omoboat"
+  ],
+  "omokung.txd": [
+    "omokung"
+  ],
+  "omonood.txd": [
+    "omonood"
+  ],
+  "omori.txd": [
+    "omori"
+  ],
+  "omost.txd": [
+    "omost"
+  ],
+  "omykara.txd": [
+    "omykart"
+  ],
+  "omyri.txd": [
+    "omyri"
+  ],
+  "sbfori.txd": [
+    "sbfori"
+  ],
+  "sbfost.txd": [
+    "sbfost"
+  ],
+  "sbfypro.txd": [
+    "sbfypro"
+  ],
+  "sbfyri.txd": [
+    "sbfyri"
+  ],
+  "sbfyst.txd": [
+    "sbfyst"
+  ],
+  "sbfystr.txd": [
+    "sbfystr"
+  ],
+  "sbmocd.txd": [
+    "sbmocd"
+  ],
+  "sbmori.txd": [
+    "sbmori"
+  ],
+  "sbmost.txd": [
+    "sbmost"
+  ],
+  "sbmotr2.txd": [
+    "sbmotr2"
+  ],
+  "sbmycr.txd": [
+    "sbmycr"
+  ],
+  "sbmyri.txd": [
+    "sbmyri"
+  ],
+  "sbmyst.txd": [
+    "sbmyst"
+  ],
+  "sbmytr3.txd": [
+    "sbmytr3"
+  ],
+  "sffd1.txd": [
+    "sffd1"
+  ],
+  "sfr1.txd": [
+    "sfr1"
+  ],
+  "sfr2.txd": [
+    "sfr2"
+  ],
+  "sfr3.txd": [
+    "sfr3"
+  ],
+  "sfypro.txd": [
+    "sfypro"
+  ],
+  "shfypro.txd": [
+    "shfypro"
+  ],
+  "shmycr.txd": [
+    "shmycr"
+  ],
+  "smyst.txd": [
+    "smyst"
+  ],
+  "smyst2.txd": [
+    "smyst2"
+  ],
+  "sofori.txd": [
+    "sofori"
+  ],
+  "sofost.txd": [
+    "sofost"
+  ],
+  "sofybu.txd": [
+    "sofybu"
+  ],
+  "sofyri.txd": [
+    "sofyri"
+  ],
+  "sofyst.txd": [
+    "sofyst"
+  ],
+  "somobu.txd": [
+    "somobu"
+  ],
+  "somori.txd": [
+    "somori"
+  ],
+  "somost.txd": [
+    "somost"
+  ],
+  "somybu.txd": [
+    "somybu"
+  ],
+  "somyri.txd": [
+    "somyri"
+  ],
+  "somyst.txd": [
+    "somyst"
+  ],
+  "swat.txd": [
+    "swat"
+  ],
+  "swfopro.txd": [
+    "swfopro"
+  ],
+  "swfori.txd": [
+    "swfori"
+  ],
+  "swfost.txd": [
+    "swfost"
+  ],
+  "swfyri.txd": [
+    "swfyri"
+  ],
+  "swfyst.txd": [
+    "earing",
+    "swfyst"
+  ],
+  "swfystr.txd": [
+    "swfystr"
+  ],
+  "swmocd.txd": [
+    "swmocd"
+  ],
+  "swmori.txd": [
+    "swmori"
+  ],
+  "swmost.txd": [
+    "swmost"
+  ],
+  "swmotr1.txd": [
+    "swmotr1"
+  ],
+  "swmotr2.txd": [
+    "swmotr2"
+  ],
+  "swmotr3.txd": [
+    "sf tramp4"
+  ],
+  "swmotr4.txd": [
+    "swmotr4"
+  ],
+  "swmotr5.txd": [
+    "swmotr5"
+  ],
+  "swmycr.txd": [
+    "swmycr"
+  ],
+  "swmyhp2.txd": [
+    "swmyhp2"
+  ],
+  "swmyri.txd": [
+    "swmyri"
+  ],
+  "swmyst.txd": [
+    "swmyst"
+  ],
+  "triada.txd": [
+    "triada"
+  ],
+  "triadb.txd": [
+    "triadb"
+  ],
+  "triboss.txd": [
+    "triboss"
+  ],
+  "vbfycrp.txd": [
+    "vbfycrp"
+  ],
+  "vbfypro.txd": [
+    "vbfypro"
+  ],
+  "vbfyst2.txd": [
+    "vbfyst2"
+  ],
+  "vbmocd.txd": [
+    "vbmocd"
+  ],
+  "vbmybox.txd": [
+    "vbmybox"
+  ],
+  "vbmycr.txd": [
+    "vbmycr"
+  ],
+  "vbmyelv.txd": [
+    "vbmyelv"
+  ],
+  "vhfypro.txd": [
+    "vhfypro"
+  ],
+  "vhfyst3.txd": [
+    "vhfyst3"
+  ],
+  "vhmycr.txd": [
+    "vhmycrm"
+  ],
+  "vhmyelv.txd": [
+    "vhmyelv"
+  ],
+  "vimyelv.txd": [
+    "vimyelv"
+  ],
+  "vmaff1.txd": [
+    "vmaff1"
+  ],
+  "vmaff2.txd": [
+    "vmaff2"
+  ],
+  "vmaff3.txd": [
+    "vmaff3"
+  ],
+  "vmaff4.txd": [
+    "vmaff4"
+  ],
+  "vwfycrp.txd": [
+    "vwfycrp"
+  ],
+  "vwfypro.txd": [
+    "vwfypro"
+  ],
+  "vwfyst1.txd": [
+    "vwfyst1"
+  ],
+  "vwfywa2.txd": [
+    "vwfywa2"
+  ],
+  "vwfywai.txd": [
+    "vwfywai"
+  ],
+  "vwmotr1.txd": [
+    "v tramp2"
+  ],
+  "vwmotr2.txd": [
+    "vwmotr2"
+  ],
+  "vwmybjd.txd": [
+    "vwmybjd"
+  ],
+  "vwmybox.txd": [
+    "vwmybox"
+  ],
+  "vwmycd.txd": [
+    "vwmycd"
+  ],
+  "vwmycr.txd": [
+    "vwmycr"
+  ],
+  "wbdyg1.txd": [
+    "wbdyg1"
+  ],
+  "wbdyg2.txd": [
+    "wbdyg2"
+  ],
+  "wfori.txd": [
+    "wfori"
+  ],
+  "wfost.txd": [
+    "wfost"
+  ],
+  "wfybe.txd": [
+    "wfybe"
+  ],
+  "wfybu.txd": [
+    "wfybu"
+  ],
+  "wfyburg.txd": [
+    "wfyburg"
+  ],
+  "wfyclot.txd": [
+    "wfyclot"
+  ],
+  "wfycrk.txd": [
+    "bfycrk"
+  ],
+  "wfyjg.txd": [
+    "wfyjg"
+  ],
+  "wfylg.txd": [
+    "wfylg"
+  ],
+  "wfypro.txd": [
+    "wfypro"
+  ],
+  "wfyri.txd": [
+    "wfyri"
+  ],
+  "wfyro.txd": [
+    "wfyro"
+  ],
+  "wfysex.txd": [
+    "wfysex"
+  ],
+  "wfystew.txd": [
+    "wfystew"
+  ],
+  "wmoice.txd": [
+    "wmoice"
+  ],
+  "wmopj.txd": [
+    "wmopj"
+  ],
+  "wmoprea.txd": [
+    "wmoprea"
+  ],
+  "wmori.txd": [
+    "wmori"
+  ],
+  "wmost.txd": [
+    "wmost"
+  ],
+  "wmotr1.txd": [
+    "tramp1"
+  ],
+  "wmyammo.txd": [
+    "wmyammo"
+  ],
+  "wmybar.txd": [
+    "wmybar"
+  ],
+  "wmybe.txd": [
+    "wmybe"
+  ],
+  "wmybell.txd": [
+    "wmybell"
+  ],
+  "wmyboun.txd": [
+    "wmyboun"
+  ],
+  "wmybp.txd": [
+    "wmybp"
+  ],
+  "wmybu.txd": [
+    "wmybu"
+  ],
+  "wmycd1.txd": [
+    "wmycd1"
+  ],
+  "wmych.txd": [
+    "wmych"
+  ],
+  "wmyclot.txd": [
+    "wmyclot"
+  ],
+  "wmycon.txd": [
+    "wmycon"
+  ],
+  "wmyconb.txd": [
+    "wmyconb"
+  ],
+  "wmycr.txd": [
+    "wmycr"
+  ],
+  "wmygol1.txd": [
+    "wmygol1"
+  ],
+  "wmygol2.txd": [
+    "wmygol2"
+  ],
+  "wmyjg.txd": [
+    "wmyjg"
+  ],
+  "wmykara.txd": [
+    "wmykart"
+  ],
+  "wmylg.txd": [
+    "wmylg"
+  ],
+  "wmymech.txd": [
+    "wmymech"
+  ],
+  "wmymoun.txd": [
+    "mount2"
+  ],
+  "wmypizz.txd": [
+    "wmypizz"
+  ],
+  "wmyplt.txd": [
+    "wmyplt"
+  ],
+  "wmyri.txd": [
+    "wmyri"
+  ],
+  "wmyro.txd": [
+    "wmyro"
+  ],
+  "wmyst.txd": [
+    "wmyst"
+  ],
+  "wmyva.txd": [
+    "wmyva"
+  ],
+  "wmyva2.txd": [
+    "wmyva2"
+  ]
+}
