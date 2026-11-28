@@ -21,6 +21,11 @@ recipes.update({
     'gravel': ('gravelkb_128','gravelkb_128b','gravelkb2_128','ws_patchygravel','des_dirtgravel','desertgravel256','ws_traingravel','sw_traingravelb1','gravelground128','hiwaygravel1_256'),
     'timber': ('pierplanks02_128','pierplanks_128','floorboard256128'),
     'stone': ('ws_sandstone1','ws_sandstone2','ws_sandstone2b','ws_sandstone128','sandstone2_128'),
+    'sand': ('sw_sand','ws_wetsand','ws_drysand','sandnew_law','des_ripplsand','sandgrnd128','sand256','whitesand_256'),
+    'soil': ('des_dirt1','des_dirt2','sw_dirt01','bow_church_dirt','ws_rshaul_dirt','ws_baseballdirt','dirtkb_64hv','dirt64b','dirt64b2','sl_sfndirt01','cw2_mountdirt','desmud','ryder_mud','mudyforest256'),
+    'lawn': ('yardgrass1','grassgrn256','desgreengrass','sfn_grass1','grass_128hv','grass_lawn_128hv','sw_grass01','sw_grass01a','bow_church_grass_gen','bow_church_grass_alt','golf_greengrass','golf_heavygrass','grassdeep256','grassdeep1','grassdeep2','grasslong256'),
+    'dry_lawn': ('grassdry_128hv','grass_dry_64hv','desgrassbrn','grassdead1','grassdeadbrn256','grasstype4_staw'),
+    'outcrop': ('rocktb128','sfn_rock2','cs_rockdetail2','cw2_mountrock','rocktbrn128','rocktq128','rock_country128','rock1b_128','rock1_128','larock256','sfe_rock1','sfe_rock2','sfe_rock3','tislndrock01_128','tislndrock02_128','greyrockbig','des_yelrock','des_redrock1','des_redrock2','sm_rock2_desert','cst_rock_coast_sfw'),
 })
 def make(n,f,w,h):
     seed=int.from_bytes(hashlib.sha256(n.encode()).digest()[:8],'little')
@@ -33,10 +38,38 @@ def make(n,f,w,h):
     fine=r.normal(0,1,(h,w));broad=noise(4);grain=noise(32)
     base={'brick':[151,87,65],'roof':[86,77,70],'asphalt':[94,94,91],'cement':[154,152,144],'plaster':[188,177,153],
           'sheet':[128,132,130] if 'red' not in n else [150,80,66],'gravel':[123,118,106],
-          'timber':[131,105,78],'stone':[191,161,119]}[f]
+          'timber':[131,105,78],'stone':[191,161,119],'sand':[202,184,146],'soil':[136,108,78],
+          'lawn':[94,110,61],'dry_lawn':[144,133,83],'outcrop':[132,126,112]}[f]
+    if n=='ws_wetsand':base=[144,131,110]
+    if 'mud' in n:base=[100,83,65]
+    if 'deep' in n or 'heavygrass' in n:base=[73,92,57]
+    if 'redrock' in n:base=[171,96,66]
     for word,col in [('grey',[135,135,130]),('beige',[180,157,123]),('white',[205,201,187]),('pale',[182,158,132]),('blue',[102,142,161]),('yell',[202,172,102]),('stucco_red',[166,97,77]),('brnstucco',[155,125,98])]:
         if word in n:base=col;break
     val=7*broad+4*grain+fine*(5 if f=='asphalt' else 2.8)
+    if f=='sand':
+        phase=2*np.pi*(12*y/h+2*x/w+.22*noise(4))
+        val+=3*fine+(8 if 'rippl' in n else 2)*np.sin(phase)
+    if f=='soil':
+        val+=11*noise(9)+15*noise(75)+np.where(fine>1.85,16,0)
+    if f=='outcrop':
+        phase=2*np.pi*(6*y/h+2*x/w+.62*noise(4)+.08*noise(16))
+        fissures=np.exp(-np.square(np.sin(phase)/.12))
+        val+=13*noise(9)+9*noise(48)+8*np.cos(phase)-20*fissures
+    if f in ('lawn','dry_lawn'):
+        ground=np.asarray(base)+ (val+10*noise(10))[...,None]
+        im=Image.fromarray(np.uint8(np.clip(ground,0,255)))
+        draw=ImageDraw.Draw(im)
+        for _ in range(w*h//11):
+            px=int(r.integers(w));py=int(r.integers(h))
+            length=int(r.integers(2,8 if 'long' in n else 6))
+            dx=int(r.integers(-length,length+1));dy=int(r.integers(-length,length+1))
+            tone=r.normal(2,14)+val[py,px]
+            color=tuple(np.clip(np.asarray(base)+tone+[2,3,-3],0,255).astype(int))
+            for ox in ([0,w] if px+dx<0 else [0,-w] if px+dx>=w else [0]):
+                for oy in ([0,h] if py+dy<0 else [0,-h] if py+dy>=h else [0]):
+                    draw.line((px+ox,py+oy,px+ox+dx,py+oy+dy),fill=color)
+        return im
     if f=='sheet':
         val+=18*np.cos(2*np.pi*16*x/w)+5*np.cos(2*np.pi*32*x/w)+3*noise(65)
     if f=='gravel':
