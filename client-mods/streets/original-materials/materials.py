@@ -1,0 +1,93 @@
+"""Draw original tiling materials from deterministic noise and masonry geometry."""
+from pathlib import Path
+import hashlib,json,re,sys,zipfile,zlib,struct
+import numpy as np
+from PIL import Image,ImageDraw
+root=Path(__file__).resolve().parent
+inventory=json.loads((root/'inventory.json').read_bytes())
+repo=root.parents[1]/'tools'
+sys.path.insert(0,str(repo))
+import build_streets as encoder
+src=root/'png';src.mkdir(exist_ok=True)
+encoder.SOURCE=src
+recipes={
+'brick':('brick','brickred','brickred2','brickgrey','bigbrick','ws_redbrickold','ws_oldredbrick','ws_palebrickwall1','tenwhitebrick64','tenbeigebrick64','ws_mixedbrick','hc_brickwall1','hc_brickwall2','sw_brick03','sw_brick04','sw_brick05','sw_wallbrick_01','sw_wallbrick_02','sw_wallbrick_03','sw_wallbrick_04','sw_wallbrick_06','sw_wallbrick_07'),
+'plaster':('bluestucco1','brnstucco1','tanstucco1_la','ws_stucco_white_2','ws_stucco_red_1','ws_stucco_yello_1','yelloplaster1','ws_plasterwall1','ws_plasterwall2','plaster256i','ws_badplaster'),
+'roof':tuple('shingles'+str(i) for i in range(1,7))+('des_shingles','shinglegrey_la','shingledblue_la'),
+'asphalt':('ws_asphalt','ws_asphalt2','plaintarmac1'),
+'cement':('concretemanky','concretenewb256','concretewall22_256','concrete_rough_256','sf_concrete1','dustyconcrete','sl_concretewall1','ws_rotten_concrete1','concretenew256','concrete_64hv','concrete02_64hv','concretewall21_256')}
+recipes.update({
+    'sheet': ('ws_corrugated1','ws_corrugated2','ws_corrugated3','corrugated2','corrugated5_64hv','bst_corrugated','corrugated02_red'),
+    'gravel': ('gravelkb_128','gravelkb_128b','gravelkb2_128','ws_patchygravel','des_dirtgravel','desertgravel256','ws_traingravel','sw_traingravelb1','gravelground128','hiwaygravel1_256'),
+    'timber': ('pierplanks02_128','pierplanks_128','floorboard256128'),
+    'stone': ('ws_sandstone1','ws_sandstone2','ws_sandstone2b','ws_sandstone128','sandstone2_128'),
+})
+def make(n,f,w,h):
+    seed=int.from_bytes(hashlib.sha256(n.encode()).digest()[:8],'little')
+    r=np.random.default_rng(seed); y,x=np.mgrid[:h,:w]
+    def noise(scale):
+        grid=r.uniform(-1,1,(scale,scale));u=x*scale/w;v=y*scale/h
+        i=u.astype(int);j=v.astype(int);a=u-i;b=v-j
+        a=a*a*(3-2*a);b=b*b*(3-2*b)
+        return (grid[j,i]*(1-a)+grid[j,(i+1)%scale]*a)*(1-b)+(grid[(j+1)%scale,i]*(1-a)+grid[(j+1)%scale,(i+1)%scale]*a)*b
+    fine=r.normal(0,1,(h,w));broad=noise(4);grain=noise(32)
+    base={'brick':[151,87,65],'roof':[86,77,70],'asphalt':[94,94,91],'cement':[154,152,144],'plaster':[188,177,153],
+          'sheet':[128,132,130] if 'red' not in n else [150,80,66],'gravel':[123,118,106],
+          'timber':[131,105,78],'stone':[191,161,119]}[f]
+    for word,col in [('grey',[135,135,130]),('beige',[180,157,123]),('white',[205,201,187]),('pale',[182,158,132]),('blue',[102,142,161]),('yell',[202,172,102]),('stucco_red',[166,97,77]),('brnstucco',[155,125,98])]:
+        if word in n:base=col;break
+    val=7*broad+4*grain+fine*(5 if f=='asphalt' else 2.8)
+    if f=='sheet':
+        val+=18*np.cos(2*np.pi*16*x/w)+5*np.cos(2*np.pi*32*x/w)+3*noise(65)
+    if f=='gravel':
+        val+=22*noise(72)+13*noise(108)+6*fine
+    if f=='timber':
+        row=np.floor(8*y/h).astype(int)
+        val+=r.uniform(-11,11,8)[row]+8*np.sin(2*np.pi*(48*y/h+.55*noise(5))) - 40*np.exp(-((8*y/h-row)/.035)**2)
+    if f=='stone':
+        val+=8*np.sin(2*np.pi*(11*y/h+.35*noise(5)))+7*noise(16)
+    if f in ('brick','roof'):
+        rows=8 if f=='brick' else 10;cols=4 if f=='brick' else 6
+        v=(y/h*rows+.009*grain)%rows;j=v.astype(int)
+        u=(x/w*cols+.5*(j%2)+.007*grain)%cols;i=u.astype(int)
+        dv=np.minimum(v-j,1-v+j);du=np.minimum(u-i,1-u+i)
+        edge=np.minimum(dv,du*2); variation=r.uniform(-13,13,(rows,cols))[j,i]
+        rgb=np.array(base)+ (val+variation)[...,None]
+        joint=np.clip((.057-edge)/.034,0,1)[...,None]
+        mix=np.array([146,137,119] if f=='brick' else [43,41,39])+(.55*val)[...,None]
+        rgb=rgb*(1-joint)+mix*joint
+    else:
+        val+=np.where(fine>1.55,16,0) if f=='asphalt' else 3*noise(12)
+        rgb=np.array(base)+val[...,None]
+    return Image.fromarray(np.uint8(np.clip(rgb,0,255)))
+entries=[];swatches=[]
+with zipfile.ZipFile(root/'Bastion-original-materials.zip','w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+    for family,keys in recipes.items():
+        for key in keys:
+            slots=inventory.get(key,[])
+            if not slots or any(t[4] for t in slots):continue
+            ratios={round(t[2]/t[3],5) for t in slots}
+            if len(ratios)!=1:continue
+            ratio=next(iter(ratios));w=int(512*min(1,ratio));h=int(512*min(1,1/ratio))
+            im=make(key,family,w,h);im.save(src/(key+'.png'));z.write(src/(key+'.png'),'source/'+key+'.png')
+            if len([s for s in swatches if s[0]==family])<3:swatches.append((family,key,im.resize((168,144))))
+            mob=im.convert('RGBA');mob.thumbnail((256,256),Image.Resampling.LANCZOS);raw=mob.tobytes();body=zlib.compress(raw,9)
+            assert zlib.decompress(body)==raw
+            z.writestr('Android/SAMP/bastion/tex/'+key+'.btx',b'BTX1'+struct.pack('<III',*mob.size,len(body))+body)
+            for n in set(t[0] for t in slots):
+                if n!=key and not (src/(n+'.png')).exists():im.save(src/(n+'.png'))
+                payload=encoder.street_native(n)
+                assert payload[32:64].partition(b'\0')[0].decode()==n
+                for _,d,*_ in (t for t in slots if t[0]==n):
+                    z.writestr('PC/pack/models/gta3.img/'+d+'.txd/'+n+'.tex',payload);entries.append([key,d])
+    count=len(set(d for k,d in entries))
+    z.write(repo.parent/'streets/Install-PC.ps1','PC/Install-PC.ps1')
+    z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
+    z.write(__file__,'source/materials.py')
+with zipfile.ZipFile(root/'Bastion-original-materials.zip') as z:assert z.testzip() is None
+sheet=Image.new('RGB',(3*180,((len(swatches)+2)//3)*177),'#202421');draw=ImageDraw.Draw(sheet)
+for i,(_,n,im) in enumerate(swatches):
+    x=(i%3)*180+6;y=(i//3)*177+5;sheet.paste(im,(x,y));draw.text((x,y+146),n,fill='white')
+sheet.save(root/'preview.jpg',quality=92)
+print(len(set(k for k,d in entries)),len(entries),count)
+
