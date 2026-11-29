@@ -568,6 +568,7 @@ stock Business_Init()
 		}
 	}
 
+	CityProperties_Load(false);
 	r = DB_ExecuteQuery(gDB, "SELECT b.id, b.name, b.type, b.owner, IFNULL(a.name, ''), b.price, b.x, b.y, b.z, b.till, b.imode, b.iint, b.ix, b.iy, b.iz, b.ia, b.oa, b.locked, b.oint, b.oworld FROM businesses b LEFT JOIN accounts a ON a.id = b.owner ORDER BY b.id");
 	if (r != DBResult:0)
 	{

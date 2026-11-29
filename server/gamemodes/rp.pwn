@@ -84,6 +84,7 @@
 #include "bastion/bank.inc"
 #include "bastion/phone.inc"
 #include "bastion/fbi.inc"        // ФБР: маскировка, прослушка, слежка, досье
+#include "bastion/city_properties.inc"
 #include "bastion/business.inc"
 #include "bastion/bizstat.inc"    // финансовая выписка бизнеса, /showbiz, /checkbiz
 #include "bastion/bizwork.inc"    // сотрудники бизнеса, налог, улучшения, /sell

@@ -68,8 +68,8 @@ static gMainHouse[MAX_PLAYERS];                         // id (в базе) главного 
 static gHouseGunSlot[MAX_PLAYERS][HOUSE_WEAPON_SLOTS];  // пункты списка "взять оружие"
 
 // Готовые интерьеры для /createhouse (номер интерьера и координаты внутри)
-static const gHouseIntId[] = { 1, 2, 3, 5, 8 };
-static const Float:gHouseIntPos[][3] =
+new const gHouseIntId[] = { 1, 2, 3, 5, 8 };
+new const Float:gHouseIntPos[][3] =
 {
 	{ 223.0731, 1287.0825, 1082.1406 },     // 1: маленький дом
 	{ 2468.8411, -1698.2228, 1013.5078 },   // 2: дом Райдера
@@ -118,6 +118,7 @@ stock Houses_Load()
 		print("[Houses] Default houses created.");
 	}
 
+	CityProperties_Load(true);
 	r = DB_ExecuteQuery(gDB, "SELECT h.id, h.owner, h.price, h.x, h.y, h.z, h.ix, h.iy, h.iz, h.interior, h.locked, IFNULL(a.name, ''), h.rent, h.balance, h.safe, h.oint, h.oworld, h.has_st, h.stx, h.sty, h.stz FROM houses h LEFT JOIN accounts a ON a.id = h.owner ORDER BY h.id");
 	if (r == DBResult:0) return;
 
