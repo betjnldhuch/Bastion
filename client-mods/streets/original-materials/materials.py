@@ -31,6 +31,10 @@ recipes.update({
     'outcrop': ('rocktb128','sfn_rock2','cs_rockdetail2','cw2_mountrock','rocktbrn128','rocktq128','rock_country128','rock1b_128','rock1_128','larock256','sfe_rock1','sfe_rock2','sfe_rock3','tislndrock01_128','tislndrock02_128','greyrockbig','des_yelrock','des_redrock1','des_redrock2','sm_rock2_desert','cst_rock_coast_sfw'),
 })
 from industrial import draw_surface
+from streetscape import draw_street
+street_specs=json.loads((root/'street-specs.json').read_bytes())
+for name,spec in street_specs.items():
+    recipes.setdefault(spec['type'],[]).append(name)
 from roofing import render_roof
 roof_specs=json.loads((root/'roof-specs.json').read_bytes())
 roof_master={}
@@ -53,6 +57,8 @@ def make(n,f,w,h):
         a=a*a*(3-2*a);b=b*b*(3-2*b)
         return (grid[j,i]*(1-a)+grid[j,(i+1)%scale]*a)*(1-b)+(grid[(j+1)%scale,i]*(1-a)+grid[(j+1)%scale,(i+1)%scale]*a)*b
     fine=r.normal(0,1,(h,w));broad=noise(4);grain=noise(32)
+    if n in street_specs:
+        return draw_street(street_specs[n],x/w,y/h,r,noise,fine)
     if n in roof_specs:
         return render_roof(n,roof_specs[n],x/w,y/h,r,noise,fine)
     if n in surface_specs:
@@ -188,7 +194,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json'):
+    for dependency in ('industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None

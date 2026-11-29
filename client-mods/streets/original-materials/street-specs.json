@@ -1,0 +1,768 @@
+{
+  "dt_road": {
+    "type": "street_asphalt",
+    "color": [
+      115,
+      114,
+      107
+    ],
+    "lines": [
+      [
+        "x",
+        0.032,
+        0.026,
+        "yellow"
+      ]
+    ]
+  },
+  "sf_road5": {
+    "type": "street_asphalt",
+    "color": [
+      71,
+      70,
+      65
+    ],
+    "lines": [
+      [
+        "x",
+        0.032,
+        0.027,
+        "yellow"
+      ],
+      [
+        "x",
+        0.945,
+        0.024,
+        "white"
+      ]
+    ]
+  },
+  "tarmacplain_bank": {
+    "type": "street_asphalt",
+    "color": [
+      74,
+      75,
+      74
+    ]
+  },
+  "roadnew4_256": {
+    "type": "street_asphalt",
+    "color": [
+      161,
+      154,
+      148
+    ],
+    "lines": [
+      [
+        "x",
+        0.946,
+        0.025,
+        "joint"
+      ],
+      [
+        "x",
+        0.978,
+        0.027,
+        "curb"
+      ]
+    ]
+  },
+  "dt_road_stoplinea": {
+    "type": "street_asphalt",
+    "color": [
+      145,
+      140,
+      131
+    ],
+    "lines": [
+      [
+        "y",
+        0.062,
+        0.052,
+        "white"
+      ],
+      [
+        "y",
+        0.806,
+        0.048,
+        "white"
+      ]
+    ]
+  },
+  "tarmacplain2_bank": {
+    "type": "street_asphalt",
+    "color": [
+      57,
+      59,
+      66
+    ]
+  },
+  "vegasroad1_256": {
+    "type": "street_asphalt",
+    "color": [
+      131,
+      128,
+      123
+    ],
+    "lines": [
+      [
+        "x",
+        0.035,
+        0.069,
+        "curb"
+      ],
+      [
+        "x",
+        0.984,
+        0.025,
+        "yellow"
+      ]
+    ]
+  },
+  "cuntroad01_law": {
+    "type": "street_asphalt",
+    "color": [
+      148,
+      140,
+      140
+    ],
+    "lines": [
+      [
+        "x",
+        0.026,
+        0.025,
+        "yellow"
+      ],
+      [
+        "x",
+        0.948,
+        0.023,
+        "white"
+      ]
+    ]
+  },
+  "concroadslab_256": {
+    "type": "street_asphalt",
+    "color": [
+      107,
+      101,
+      87
+    ]
+  },
+  "ap_tarmac": {
+    "type": "street_asphalt",
+    "color": [
+      82,
+      87,
+      90
+    ]
+  },
+  "ind_roadskank": {
+    "type": "street_asphalt",
+    "color": [
+      57,
+      56,
+      65
+    ]
+  },
+  "vegasroad3_256": {
+    "type": "street_asphalt",
+    "color": [
+      167,
+      167,
+      165
+    ],
+    "lines": [
+      [
+        "x",
+        0.035,
+        0.07,
+        "curb"
+      ],
+      [
+        "x",
+        0.981,
+        0.024,
+        "white"
+      ]
+    ]
+  },
+  "vegasdirtyroad2_256": {
+    "type": "street_asphalt",
+    "color": [
+      99,
+      95,
+      90
+    ],
+    "lines": [
+      [
+        "x",
+        0.035,
+        0.069,
+        "curb"
+      ],
+      [
+        "x",
+        0.983,
+        0.025,
+        "yellow"
+      ]
+    ]
+  },
+  "vegasdirtyroad1_256": {
+    "type": "street_asphalt",
+    "color": [
+      73,
+      68,
+      65
+    ],
+    "lines": [
+      [
+        "x",
+        0.035,
+        0.069,
+        "curb"
+      ],
+      [
+        "x",
+        0.983,
+        0.025,
+        "yellow"
+      ]
+    ]
+  },
+  "ws_runwaytarmac": {
+    "type": "street_asphalt",
+    "color": [
+      71,
+      74,
+      74
+    ]
+  },
+  "roadnew4_512": {
+    "type": "street_asphalt",
+    "color": [
+      156,
+      146,
+      140
+    ],
+    "lines": [
+      [
+        "x",
+        0.946,
+        0.025,
+        "joint"
+      ],
+      [
+        "x",
+        0.978,
+        0.027,
+        "curb"
+      ]
+    ]
+  },
+  "tarmac_64hv": {
+    "type": "street_asphalt",
+    "color": [
+      101,
+      105,
+      120
+    ]
+  },
+  "lo1road_128": {
+    "type": "street_asphalt",
+    "color": [
+      128,
+      126,
+      120
+    ],
+    "lines": [
+      [
+        "x",
+        0.032,
+        0.064,
+        "curb"
+      ],
+      [
+        "x",
+        0.965,
+        0.068,
+        "curb"
+      ]
+    ]
+  },
+  "vegasroad2_256": {
+    "type": "street_asphalt",
+    "color": [
+      134,
+      131,
+      126
+    ],
+    "lines": [
+      [
+        "x",
+        0.015,
+        0.028,
+        "yellow"
+      ],
+      [
+        "x",
+        0.985,
+        0.026,
+        "yellow"
+      ]
+    ]
+  },
+  "road_blank256hv": {
+    "type": "street_asphalt",
+    "color": [
+      123,
+      121,
+      112
+    ]
+  },
+  "bst_asphalt": {
+    "type": "street_asphalt",
+    "color": [
+      65,
+      62,
+      57
+    ]
+  },
+  "road_yellowline256hv": {
+    "type": "street_asphalt",
+    "color": [
+      126,
+      124,
+      117
+    ],
+    "lines": [
+      [
+        "x",
+        0.034,
+        0.026,
+        "yellow"
+      ]
+    ]
+  },
+  "bow_road_nomark_b": {
+    "type": "street_asphalt",
+    "color": [
+      54,
+      56,
+      65
+    ]
+  },
+  "vegasdirtyroad3_256": {
+    "type": "street_asphalt",
+    "color": [
+      96,
+      94,
+      90
+    ],
+    "lines": [
+      [
+        "y",
+        0.065,
+        0.054,
+        "white"
+      ],
+      [
+        "y",
+        0.808,
+        0.049,
+        "white"
+      ]
+    ]
+  },
+  "pavea256": {
+    "type": "walk_slab",
+    "color": [
+      132,
+      134,
+      137
+    ],
+    "grid": [
+      3,
+      3
+    ]
+  },
+  "dockpave_256": {
+    "type": "walk_slab",
+    "color": [
+      132,
+      132,
+      132
+    ],
+    "lines": [
+      [
+        "y",
+        0.018,
+        0.029,
+        "yellow"
+      ],
+      [
+        "y",
+        0.118,
+        0.017,
+        "joint"
+      ]
+    ],
+    "grid": [
+      1,
+      1
+    ]
+  },
+  "sf_pave2": {
+    "type": "walk_slab",
+    "color": [
+      165,
+      162,
+      162
+    ],
+    "grid": [
+      3,
+      3
+    ]
+  },
+  "pave04_128": {
+    "type": "walk_slab",
+    "color": [
+      165,
+      160,
+      156
+    ],
+    "grid": [
+      3,
+      3
+    ]
+  },
+  "pave02_128": {
+    "type": "walk_slab",
+    "color": [
+      181,
+      174,
+      170
+    ],
+    "grid": [
+      2,
+      2
+    ]
+  },
+  "paveslab1": {
+    "type": "walk_slab",
+    "color": [
+      173,
+      162,
+      151
+    ],
+    "lines": [
+      [
+        "x",
+        0.9,
+        0.018,
+        "joint"
+      ],
+      [
+        "y",
+        0.85,
+        0.017,
+        "joint"
+      ]
+    ],
+    "grid": [
+      0,
+      0
+    ]
+  },
+  "newpavement": {
+    "type": "walk_slab",
+    "color": [
+      189,
+      182,
+      173
+    ],
+    "grid": [
+      2,
+      2
+    ]
+  },
+  "vegasdirtypave2_256": {
+    "type": "walk_slab",
+    "color": [
+      159,
+      159,
+      159
+    ],
+    "grid": [
+      1,
+      1
+    ]
+  },
+  "vegasdirtypave1_256": {
+    "type": "walk_slab",
+    "color": [
+      134,
+      134,
+      134
+    ],
+    "grid": [
+      1,
+      1
+    ]
+  },
+  "pavegrey128": {
+    "type": "walk_slab",
+    "color": [
+      148,
+      151,
+      150
+    ],
+    "grid": [
+      2,
+      1
+    ]
+  },
+  "pave_dirty": {
+    "type": "walk_slab",
+    "color": [
+      123,
+      117,
+      107
+    ],
+    "grid": [
+      2,
+      2
+    ]
+  },
+  "pavedark128": {
+    "type": "walk_slab",
+    "color": [
+      132,
+      132,
+      131
+    ],
+    "grid": [
+      2,
+      2
+    ]
+  },
+  "bow_sidewalk": {
+    "type": "walk_slab",
+    "color": [
+      107,
+      105,
+      107
+    ],
+    "grid": [
+      4,
+      3
+    ]
+  },
+  "paveblank_64hv": {
+    "type": "walk_slab",
+    "color": [
+      170,
+      166,
+      165
+    ],
+    "grid": [
+      3,
+      3
+    ]
+  },
+  "pavetilealley256128": {
+    "type": "setts",
+    "color": [
+      148,
+      150,
+      140
+    ]
+  },
+  "cobbles_kb_256": {
+    "type": "setts",
+    "color": [
+      156,
+      149,
+      137
+    ]
+  },
+  "sl_blokpave1": {
+    "type": "setts",
+    "color": [
+      134,
+      127,
+      121
+    ]
+  },
+  "sl_blokpave2": {
+    "type": "setts",
+    "color": [
+      123,
+      119,
+      107
+    ]
+  },
+  "crazypave": {
+    "type": "flagstone",
+    "color": [
+      134,
+      134,
+      131
+    ]
+  },
+  "sidewgrass1": {
+    "type": "grass_walk",
+    "color": [
+      156,
+      155,
+      156
+    ],
+    "axis": "x",
+    "grass": [
+      [
+        0,
+        0.24
+      ],
+      [
+        0.62,
+        0.9
+      ]
+    ],
+    "crossing": false,
+    "grass_color": [
+      99,
+      105,
+      49
+    ]
+  },
+  "sidewgrass_fuked": {
+    "type": "grass_walk",
+    "color": [
+      151,
+      141,
+      126
+    ],
+    "axis": "x",
+    "grass": [
+      [
+        0,
+        0.25
+      ],
+      [
+        0.62,
+        0.9
+      ]
+    ],
+    "crossing": false,
+    "grass_color": [
+      101,
+      102,
+      46
+    ]
+  },
+  "sidewgrass5": {
+    "type": "grass_walk",
+    "color": [
+      148,
+      137,
+      123
+    ],
+    "axis": "x",
+    "grass": [
+      [
+        0.5,
+        0.88
+      ]
+    ],
+    "crossing": false,
+    "grass_color": [
+      96,
+      99,
+      41
+    ]
+  },
+  "sidewgrass2": {
+    "type": "grass_walk",
+    "color": [
+      165,
+      149,
+      132
+    ],
+    "axis": "x",
+    "grass": [
+      [
+        0,
+        0.18
+      ],
+      [
+        0.53,
+        0.85
+      ]
+    ],
+    "crossing": false,
+    "grass_color": [
+      93,
+      97,
+      40
+    ],
+    "lines": [
+      [
+        "x",
+        0.925,
+        0.15,
+        "red"
+      ]
+    ]
+  },
+  "sidewgrass3": {
+    "type": "grass_walk",
+    "color": [
+      159,
+      148,
+      134
+    ],
+    "axis": "x",
+    "grass": [
+      [
+        0,
+        0.18
+      ],
+      [
+        0.54,
+        0.86
+      ]
+    ],
+    "crossing": true,
+    "grass_color": [
+      95,
+      98,
+      40
+    ]
+  },
+  "sidewgrass4": {
+    "type": "grass_walk",
+    "color": [
+      167,
+      157,
+      140
+    ],
+    "axis": "y",
+    "grass": [
+      [
+        0,
+        0.15
+      ],
+      [
+        0.84,
+        1
+      ]
+    ],
+    "crossing": false,
+    "grass_color": [
+      93,
+      97,
+      40
+    ]
+  }
+}
