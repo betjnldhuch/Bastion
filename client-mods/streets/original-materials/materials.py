@@ -60,6 +60,11 @@ surface_specs=json.loads((root/'surface-specs.json').read_bytes())
 for name,(family,_,_) in surface_specs.items():
     recipes.setdefault(family,[]).append(name)
 
+from plant_surfaces import draw_plant
+plant_specs = json.loads((root/"plant-specs.json").read_bytes())
+for key, spec in plant_specs.items():
+    recipes.setdefault("plant_"+spec["finish"], []).append(key)
+
 from terrain import draw_ground
 terrain_specs = json.loads((root/"terrain-specs.json").read_bytes())
 for key, spec in terrain_specs.items():
@@ -82,6 +87,8 @@ def make(n,f,w,h):
         a=a*a*(3-2*a);b=b*b*(3-2*b)
         return (grid[j,i]*(1-a)+grid[j,(i+1)%scale]*a)*(1-b)+(grid[(j+1)%scale,i]*(1-a)+grid[(j+1)%scale,(i+1)%scale]*a)*b
     fine=r.normal(0,1,(h,w));broad=noise(4);grain=noise(32)
+    if n in plant_specs:
+        return draw_plant(plant_specs[n],w,h,r)
     if n in terrain_specs:
         return draw_ground(terrain_specs[n],x/w,y/h,r,noise,fine)
     if n in prop_slots:
@@ -227,7 +234,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
+    for dependency in ('plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None

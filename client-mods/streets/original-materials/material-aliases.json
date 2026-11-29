@@ -46,5 +46,11 @@
   "grassbrn2rockbrn_lod": "grassbrn2rockbrn",
   "des_scrub1_lod": "des_scrub1",
   "des_scrub1_dirt1_lod": "des_scrub1_dirt1",
-  "vgs_rockbot1a_lod": "vgs_rockbot1a"
+  "vgs_rockbot1a_lod": "vgs_rockbot1a",
+  "hedge2lod": "hedge2",
+  "lodhedge2": "hedge2",
+  "lod_hedge1_256": "veg_hedge1_256",
+  "veg_hedge1_lod": "veg_hedge1_256",
+  "dryhedge_lod": "dryhedge_128",
+  "newhedgea_lod": "newhedgea"
 }
