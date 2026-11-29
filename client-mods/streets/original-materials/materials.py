@@ -33,6 +33,12 @@ recipes.update({
 from industrial import draw_surface
 from streetscape import draw_street
 from facades import draw_facade
+from prop_finish import draw_livery
+prop_slots=json.loads((root/'prop-slots.json').read_bytes())
+if prop_slots.keys() & inventory.keys():
+    raise ValueError('Shared map and prop material requires explicit reconciliation')
+inventory.update(prop_slots)
+recipes['prop_livery']=tuple(prop_slots)
 from flooring import draw_floor
 floor_specs=json.loads((root/'floor-specs.json').read_bytes())
 for name,spec in floor_specs.items():
@@ -65,6 +71,8 @@ def make(n,f,w,h):
         a=a*a*(3-2*a);b=b*b*(3-2*b)
         return (grid[j,i]*(1-a)+grid[j,(i+1)%scale]*a)*(1-b)+(grid[(j+1)%scale,i]*(1-a)+grid[(j+1)%scale,(i+1)%scale]*a)*b
     fine=r.normal(0,1,(h,w));broad=noise(4);grain=noise(32)
+    if n in prop_slots:
+        return draw_livery(x/w,y/h,r,broad,grain,fine)
     if n in facade_specs:
         return draw_facade(facade_specs[n],x/w,y/h,r,noise,fine)
     if n in floor_specs:
@@ -206,7 +214,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json'):
+    for dependency in ('industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
