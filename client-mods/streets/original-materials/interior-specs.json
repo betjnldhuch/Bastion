@@ -1,0 +1,611 @@
+{
+  "ab_ceiling1": {
+    "color": [
+      151,
+      148,
+      132
+    ],
+    "dark": [
+      115,
+      109,
+      99
+    ],
+    "light": [
+      189,
+      195,
+      173
+    ],
+    "finish": "panel",
+    "cols": 2,
+    "rows": 2
+  },
+  "backstageceiling1_128": {
+    "color": [
+      129,
+      120,
+      107
+    ],
+    "dark": [
+      123,
+      113,
+      98
+    ],
+    "light": [
+      140,
+      130,
+      115
+    ],
+    "finish": "coat"
+  },
+  "carshowroomrceiling": {
+    "color": [
+      132,
+      128,
+      132
+    ],
+    "dark": [
+      115,
+      113,
+      115
+    ],
+    "light": [
+      140,
+      138,
+      140
+    ],
+    "finish": "vent",
+    "cols": 3,
+    "rows": 4
+  },
+  "ceiling_256": {
+    "color": [
+      195,
+      192,
+      189
+    ],
+    "dark": [
+      181,
+      178,
+      176
+    ],
+    "light": [
+      206,
+      203,
+      206
+    ],
+    "finish": "coat"
+  },
+  "dt_ceiling1": {
+    "color": [
+      131,
+      129,
+      131
+    ],
+    "dark": [
+      115,
+      113,
+      115
+    ],
+    "light": [
+      140,
+      138,
+      140
+    ],
+    "finish": "vent",
+    "cols": 4,
+    "rows": 4
+  },
+  "est_corridor_ceiling": {
+    "color": [
+      109,
+      111,
+      115
+    ],
+    "dark": [
+      104,
+      106,
+      107
+    ],
+    "light": [
+      115,
+      117,
+      123
+    ],
+    "finish": "coat"
+  },
+  "gun_ceiling1": {
+    "color": [
+      140,
+      138,
+      123
+    ],
+    "dark": [
+      115,
+      113,
+      99
+    ],
+    "light": [
+      140,
+      142,
+      132
+    ],
+    "finish": "coat"
+  },
+  "gun_ceiling3": {
+    "color": [
+      227,
+      224,
+      175
+    ],
+    "dark": [
+      107,
+      105,
+      90
+    ],
+    "light": [
+      247,
+      247,
+      206
+    ],
+    "finish": "panel",
+    "cols": 15,
+    "rows": 19
+  },
+  "law_gazwhitestep": {
+    "color": [
+      168,
+      168,
+      164
+    ],
+    "dark": [
+      148,
+      150,
+      148
+    ],
+    "light": [
+      189,
+      186,
+      184
+    ],
+    "finish": "step",
+    "rows": 1,
+    "offset": 0.72
+  },
+  "luxorceiling01_128": {
+    "color": [
+      206,
+      186,
+      173
+    ],
+    "dark": [
+      203,
+      182,
+      165
+    ],
+    "light": [
+      206,
+      186,
+      173
+    ],
+    "finish": "coat"
+  },
+  "luxorceiling02_128": {
+    "color": [
+      82,
+      121,
+      165
+    ],
+    "dark": [
+      82,
+      119,
+      162
+    ],
+    "light": [
+      87,
+      123,
+      173
+    ],
+    "finish": "coat"
+  },
+  "man_ceiling": {
+    "color": [
+      189,
+      186,
+      173
+    ],
+    "dark": [
+      167,
+      162,
+      148
+    ],
+    "light": [
+      203,
+      199,
+      181
+    ],
+    "finish": "panel",
+    "cols": 4,
+    "rows": 3
+  },
+  "mp_burn_ceiling": {
+    "color": [
+      140,
+      138,
+      139
+    ],
+    "dark": [
+      128,
+      128,
+      128
+    ],
+    "light": [
+      148,
+      149,
+      148
+    ],
+    "finish": "coat"
+  },
+  "mp_diner_ceilingdirt": {
+    "color": [
+      167,
+      162,
+      148
+    ],
+    "dark": [
+      145,
+      138,
+      123
+    ],
+    "light": [
+      181,
+      178,
+      173
+    ],
+    "finish": "panel",
+    "cols": 2,
+    "rows": 2
+  },
+  "sf_ship_ceiling": {
+    "color": [
+      156,
+      154,
+      156
+    ],
+    "dark": [
+      131,
+      129,
+      129
+    ],
+    "light": [
+      165,
+      163,
+      165
+    ],
+    "finish": "coat"
+  },
+  "sf_ship_steps": {
+    "color": [
+      99,
+      99,
+      99
+    ],
+    "dark": [
+      79,
+      79,
+      79
+    ],
+    "light": [
+      115,
+      113,
+      115
+    ],
+    "finish": "perforated"
+  },
+  "shipceiling_sfw": {
+    "color": [
+      140,
+      130,
+      118
+    ],
+    "dark": [
+      107,
+      94,
+      82
+    ],
+    "light": [
+      165,
+      158,
+      148
+    ],
+    "finish": "weave"
+  },
+  "sjmstair": {
+    "color": [
+      131,
+      132,
+      129
+    ],
+    "dark": [
+      115,
+      117,
+      115
+    ],
+    "light": [
+      148,
+      150,
+      145
+    ],
+    "finish": "coat"
+  },
+  "stairstep01_64": {
+    "color": [
+      95,
+      93,
+      87
+    ],
+    "dark": [
+      77,
+      73,
+      68
+    ],
+    "light": [
+      112,
+      106,
+      101
+    ],
+    "finish": "step",
+    "rows": 1,
+    "offset": 0.04
+  },
+  "step_64hv": {
+    "color": [
+      107,
+      113,
+      115
+    ],
+    "dark": [
+      62,
+      77,
+      66
+    ],
+    "light": [
+      148,
+      154,
+      156
+    ],
+    "finish": "panel",
+    "cols": 2,
+    "rows": 1
+  },
+  "stepflat_64hv": {
+    "color": [
+      115,
+      121,
+      123
+    ],
+    "dark": [
+      41,
+      45,
+      44
+    ],
+    "light": [
+      142,
+      147,
+      148
+    ],
+    "finish": "step",
+    "rows": 1,
+    "offset": 0.34
+  },
+  "stonesteps1": {
+    "color": [
+      131,
+      128,
+      121
+    ],
+    "dark": [
+      99,
+      97,
+      90
+    ],
+    "light": [
+      142,
+      142,
+      132
+    ],
+    "finish": "step",
+    "rows": 1,
+    "offset": 0.68
+  },
+  "sw_stairs1": {
+    "color": [
+      144,
+      142,
+      148
+    ],
+    "dark": [
+      101,
+      101,
+      104
+    ],
+    "light": [
+      181,
+      178,
+      181
+    ],
+    "finish": "step",
+    "rows": 4,
+    "offset": 0
+  },
+  "was_scrpyd_baler_stepfront": {
+    "color": [
+      98,
+      93,
+      76
+    ],
+    "dark": [
+      76,
+      75,
+      57
+    ],
+    "light": [
+      117,
+      113,
+      90
+    ],
+    "finish": "panel",
+    "cols": 3,
+    "rows": 1
+  },
+  "was_scrpyd_step": {
+    "color": [
+      132,
+      134,
+      131
+    ],
+    "dark": [
+      115,
+      117,
+      115
+    ],
+    "light": [
+      148,
+      154,
+      151
+    ],
+    "finish": "coat"
+  },
+  "ws_conc_step1": {
+    "color": [
+      131,
+      125,
+      120
+    ],
+    "dark": [
+      90,
+      89,
+      82
+    ],
+    "light": [
+      132,
+      130,
+      123
+    ],
+    "finish": "step",
+    "rows": 1,
+    "offset": 0.9
+  },
+  "ws_concretenew_step": {
+    "color": [
+      145,
+      144,
+      137
+    ],
+    "dark": [
+      112,
+      113,
+      104
+    ],
+    "light": [
+      219,
+      218,
+      206
+    ],
+    "finish": "step",
+    "rows": 1,
+    "offset": 0.7,
+    "stripe": true
+  },
+  "ws_officy_ceiling": {
+    "color": [
+      243,
+      239,
+      238
+    ],
+    "dark": [
+      227,
+      225,
+      222
+    ],
+    "light": [
+      255,
+      251,
+      247
+    ],
+    "finish": "panel",
+    "cols": 2,
+    "rows": 2
+  },
+  "ws_peeling_ceiling1": {
+    "color": [
+      137,
+      142,
+      148
+    ],
+    "dark": [
+      123,
+      125,
+      131
+    ],
+    "light": [
+      154,
+      155,
+      159
+    ],
+    "finish": "peeling"
+  },
+  "ws_peeling_ceiling1_big": {
+    "color": [
+      140,
+      142,
+      148
+    ],
+    "dark": [
+      123,
+      125,
+      132
+    ],
+    "light": [
+      153,
+      156,
+      156
+    ],
+    "finish": "peeling"
+  },
+  "ws_peeling_ceiling2": {
+    "color": [
+      173,
+      158,
+      142
+    ],
+    "dark": [
+      156,
+      143,
+      123
+    ],
+    "light": [
+      206,
+      186,
+      173
+    ],
+    "finish": "peeling"
+  },
+  "ws_peeling_ceiling2_smoked": {
+    "color": [
+      4,
+      4,
+      4
+    ],
+    "dark": [
+      0,
+      0,
+      0
+    ],
+    "light": [
+      8,
+      8,
+      8
+    ],
+    "finish": "peeling"
+  }
+}

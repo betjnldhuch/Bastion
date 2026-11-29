@@ -69,6 +69,11 @@ from glazing import draw_glazing
 window_specs = json.loads((root/"window-specs.json").read_bytes())
 recipes["glazing"] = tuple(window_specs)
 
+from interior_finishes import draw_interior
+interior_specs = json.loads((root/"interior-specs.json").read_bytes())
+for key, spec in interior_specs.items():
+    recipes.setdefault("interior_"+spec["finish"], []).append(key)
+
 from terrain import draw_ground
 terrain_specs = json.loads((root/"terrain-specs.json").read_bytes())
 for key, spec in terrain_specs.items():
@@ -95,6 +100,8 @@ def make(n,f,w,h):
         return draw_plant(plant_specs[n],w,h,r)
     if n in window_specs:
         return draw_glazing(window_specs[n],x/w,y/h,r,noise,fine)
+    if n in interior_specs:
+        return draw_interior(interior_specs[n],x/w,y/h,r,noise,fine)
     if n in terrain_specs:
         return draw_ground(terrain_specs[n],x/w,y/h,r,noise,fine)
     if n in prop_slots:
@@ -240,7 +247,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
+    for dependency in ('interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
