@@ -32,7 +32,7 @@ static const gMkTypeNames[MK_TYPES][] =
 static const gGpsCatNames[GPS_CATS][] =
 {
 	"Не показывать", "Госучреждения", "Работы", "Магазины и бизнесы", "Транспорт",
-	"Заправки", "Банкоматы", "Фракции", "Развлечения", "Другое"
+	"Заправки", "Банкоматы", "Фракции", "Развлечения", "Другое", "Дома"
 };
 
 // Значки на карте (номер значка SA-MP и название).
@@ -98,6 +98,7 @@ static gGpsMenu[MAX_PLAYERS][GPS_CATS + 3];
 static gGpsMenuCount[MAX_PLAYERS];
 static gGpsList[MAX_PLAYERS][GPS_LIST_MAX];
 static gGpsListCount[MAX_PLAYERS];
+static Float:gIconsX[MAX_PLAYERS], Float:gIconsY[MAX_PLAYERS];
 static bool:gGpsOn[MAX_PLAYERS];
 static Float:gGpsX[MAX_PLAYERS], Float:gGpsY[MAX_PLAYERS], Float:gGpsZ[MAX_PLAYERS];
 static PlayerText:gGpsTD[MAX_PLAYERS] = { INVALID_PLAYER_TEXT_DRAW, ... };
@@ -132,13 +133,33 @@ stock Gps_OnDisconnect(playerid)
 stock Markers_ShowIcons(playerid)
 {
 	for (new s = 0; s < MARKER_ICON_SLOTS; s++) RemovePlayerMapIcon(playerid, s);
-	new slot = 0;
-	for (new m = 0; m < MAX_MARKERS && slot < MARKER_ICON_SLOTS; m++)
+	new ids[MARKER_ICON_SLOTS], Float:dist[MARKER_ICON_SLOTS], n;
+	new Float:x, Float:y, Float:z;
+	GetPlayerPos(playerid, x, y, z);
+	gIconsX[playerid] = x;
+	gIconsY[playerid] = y;
+	for (new m = 0; m < MAX_MARKERS; m++)
 	{
 		if (!gMarker[m][mkUsed] || gMarker[m][mkIcon] < 0) continue;
 		if (gMarker[m][mkWorld] != 0 || gMarker[m][mkInterior] != 0) continue;
 		if (!Marker_VisibleTo(playerid, m)) continue;   // точка только для своей фракции
-		SetPlayerMapIcon(playerid, slot++, gMarker[m][mkX], gMarker[m][mkY], gMarker[m][mkZ], gMarker[m][mkIcon], 0, MAPICON_LOCAL);
+		new Float:d = (x-gMarker[m][mkX])*(x-gMarker[m][mkX]) + (y-gMarker[m][mkY])*(y-gMarker[m][mkY]);
+		if (n == MARKER_ICON_SLOTS && d >= dist[n-1]) continue;
+		if (n < MARKER_ICON_SLOTS) n++;
+		new j = n-1;
+		while (j > 0 && d < dist[j-1])
+		{
+			ids[j] = ids[j-1];
+			dist[j] = dist[j-1];
+			j--;
+		}
+		ids[j] = m;
+		dist[j] = d;
+	}
+	for (new slot = 0; slot < n; slot++)
+	{
+		new m = ids[slot];
+		SetPlayerMapIcon(playerid, slot, gMarker[m][mkX], gMarker[m][mkY], gMarker[m][mkZ], gMarker[m][mkIcon], 0, MAPICON_LOCAL);
 	}
 }
 
@@ -559,12 +580,14 @@ static Gps_FillCat(playerid, cat, Float:dist[GPS_LIST_MAX])
 	new Float:px, Float:py, Float:pz;
 	GetPlayerPos(playerid, px, py, pz);
 	new n = 0;
-	for (new m = 0; m < MAX_MARKERS && n < GPS_LIST_MAX; m++)
+	for (new m = 0; m < MAX_MARKERS; m++)
 	{
 		if (!gMarker[m][mkUsed] || gMarker[m][mkGps] != cat || !Marker_VisibleTo(playerid, m)) continue;
 		new Float:d = VectorSize(px - gMarker[m][mkX], py - gMarker[m][mkY], pz - gMarker[m][mkZ]);
 		// вставка по возрастанию расстояния
-		new j = n;
+		if (n == GPS_LIST_MAX && d >= dist[n-1]) continue;
+		if (n < GPS_LIST_MAX) n++;
+		new j = n-1;
 		while (j > 0 && dist[j - 1] > d)
 		{
 			dist[j] = dist[j - 1];
@@ -573,7 +596,6 @@ static Gps_FillCat(playerid, cat, Float:dist[GPS_LIST_MAX])
 		}
 		dist[j] = d;
 		gGpsList[playerid][j] = m;
-		n++;
 	}
 	gGpsListCount[playerid] = n;
 	return n;
@@ -657,7 +679,11 @@ public Gps_OnSecond()
 {
 	for (new i = 0; i < MAX_PLAYERS; i++)
 	{
-		if (gGpsOn[i] && IsPlayerConnected(i)) Gps_Update(i);
+		if (!IsPlayerConnected(i)) continue;
+		if (gGpsOn[i]) Gps_Update(i);
+		new Float:x, Float:y, Float:z;
+		GetPlayerPos(i, x, y, z);
+		if (floatabs(x-gIconsX[i]) > 100.0 || floatabs(y-gIconsY[i]) > 100.0) Markers_ShowIcons(i);
 	}
 	return 1;
 }
