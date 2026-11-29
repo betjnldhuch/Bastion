@@ -768,5 +768,122 @@
    138,
    142
   ]
+ },
+ "forestfloor256_blenddirt": {
+  "finish": "ground_transition",
+  "base": [
+   107,
+   97,
+   52
+  ],
+  "second": [
+   123,
+   108,
+   90
+  ]
+ },
+ "forestfloorblendded": {
+  "finish": "ground_transition",
+  "base": [
+   127,
+   110,
+   71
+  ],
+  "second": [
+   109,
+   99,
+   57
+  ]
+ },
+ "forestfloorblendb": {
+  "finish": "ground_transition",
+  "base": [
+   159,
+   143,
+   101
+  ],
+  "second": [
+   112,
+   101,
+   57
+  ]
+ },
+ "forestfloor256mudblend": {
+  "finish": "ground_transition",
+  "base": [
+   115,
+   101,
+   90
+  ],
+  "second": [
+   107,
+   97,
+   57
+  ]
+ },
+ "desmud2forstfloor": {
+  "finish": "ground_transition",
+  "base": [
+   131,
+   113,
+   98
+  ],
+  "second": [
+   153,
+   126,
+   101
+  ]
+ },
+ "forestfloorblend": {
+  "finish": "ground_transition",
+  "base": [
+   110,
+   99,
+   57
+  ],
+  "second": [
+   156,
+   131,
+   98
+  ]
+ },
+ "scumtiles2_lae": {
+  "finish": "garden_path",
+  "base": [
+   159,
+   130,
+   101
+  ],
+  "second": [
+   140,
+   146,
+   140
+  ]
+ },
+ "scumtiles3_lae": {
+  "finish": "garden_path",
+  "base": [
+   134,
+   116,
+   79
+  ],
+  "second": [
+   140,
+   146,
+   140
+  ]
+ },
+ "luxorfloor01_256": {
+  "finish": "inlay",
+  "base": [
+   170,
+   134,
+   90
+  ],
+  "second": [
+   123,
+   130,
+   140
+  ]
  }
 }

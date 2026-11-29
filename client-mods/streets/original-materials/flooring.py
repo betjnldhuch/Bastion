@@ -17,6 +17,21 @@ def draw_floor(name, spec, u, v, rng, noise, fine):
     col,row = x.astype(int),y.astype(int)
     grit,weather = noise(75),noise(6)
     value = 2*fine+3*grit+4*weather
+    if finish in ('ground_transition','garden_path','inlay'):
+        other = np.asarray(spec['second'],dtype=float)
+        if finish=='ground_transition':
+            mix = np.clip((v-.23+.13*weather+.05*grit)/.55,0,1)
+            value += 8*fine + 10*noise(28) + 7*grit
+        elif finish=='garden_path':
+            mix = (np.abs(u-.5)<.17+.005*weather).astype(float)
+            value += (1-mix)*(8*fine+9*grit)
+            value -= mix*30*joint(3*v+.025*weather,.04)
+            value -= 22*np.exp(-((np.abs(u-.5)-.17)/.009)**2)
+        else:
+            mix = (u>.13+1.90*np.abs(v-.5)).astype(float)
+            value += mix*8*noise(12)
+        base = base+(other-base)*mix[...,None]
+        return Image.fromarray(np.uint8(np.clip(base+value[...,None],0,255)))
     if finish in ('ceramic','checker','octagon','tessera'):
         variation = rng.normal(0,5,(ny,nx))[row,col]
         edges = np.maximum(joint(x,.042),joint(y,.042))
