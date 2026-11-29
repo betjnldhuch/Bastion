@@ -1,7 +1,17 @@
 {
+  "a51_labwall1lod": "a51_labwall1",
+  "alleywall5_lod": "alleywall5",
+  "ballywall01_lod": "ballywall01_64",
+  "chatwall03_lawlod": "chatwall03_law",
+  "comptwall15_lod": "comptwall15",
+  "lightwallbalod": "lightwallba256",
   "lod_bluemetal03": "bluemetal03",
+  "lod_hilcouwall2": "hilcouwall2",
   "lod_shingles1": "shingles1",
   "pierplanks02_lod": "pierplanks02_128",
+  "trail_wall1lod": "trail_wall1",
+  "ws_blackmarblelod": "ws_blackmarble",
   "ws_chipboard_lod": "ws_chipboard",
-  "ws_rooftarmaclod": "ws_rooftarmac1lod"
+  "ws_rooftarmaclod": "ws_rooftarmac1lod",
+  "wslodairpt_concrete": "ws_airpt_concrete"
 }
