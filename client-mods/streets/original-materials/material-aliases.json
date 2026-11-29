@@ -52,5 +52,10 @@
   "lod_hedge1_256": "veg_hedge1_256",
   "veg_hedge1_lod": "veg_hedge1_256",
   "dryhedge_lod": "dryhedge_128",
-  "newhedgea_lod": "newhedgea"
+  "newhedgea_lod": "newhedgea",
+  "airportwindow02_lod": "airportwindow02_128",
+  "glasswindow3_lod": "glasswindow3_256",
+  "marinawindow1_lod": "marinawindow1_256",
+  "shopwindowlow2_lod": "shopwindowlow2_256",
+  "luxorwindow01_lod": "luxorwindow01_128"
 }
