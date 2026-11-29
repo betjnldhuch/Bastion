@@ -28,11 +28,20 @@ recipes.update({
     'outcrop': ('rocktb128','sfn_rock2','cs_rockdetail2','cw2_mountrock','rocktbrn128','rocktq128','rock_country128','rock1b_128','rock1_128','larock256','sfe_rock1','sfe_rock2','sfe_rock3','tislndrock01_128','tislndrock02_128','greyrockbig','des_yelrock','des_redrock1','des_redrock2','sm_rock2_desert','cst_rock_coast_sfw'),
 })
 from industrial import draw_surface
+from roofing import render_roof
+roof_specs=json.loads((root/'roof-specs.json').read_bytes())
+roof_master={}
+for name,spec in roof_specs.items():
+    for key in [name,*spec['lod']]:
+        roof_master[key]=name
+        recipes.setdefault(spec['type'],[]).append(key)
 surface_specs=json.loads((root/'surface-specs.json').read_bytes())
 for name,(family,_,_) in surface_specs.items():
     recipes.setdefault(family,[]).append(name)
 
 def make(n,f,w,h):
+    if n in roof_master:
+        n=roof_master[n]
     seed=int.from_bytes(hashlib.sha256(n.encode()).digest()[:8],'little')
     r=np.random.default_rng(seed); y,x=np.mgrid[:h,:w]
     def noise(scale):
@@ -41,6 +50,8 @@ def make(n,f,w,h):
         a=a*a*(3-2*a);b=b*b*(3-2*b)
         return (grid[j,i]*(1-a)+grid[j,(i+1)%scale]*a)*(1-b)+(grid[(j+1)%scale,i]*(1-a)+grid[(j+1)%scale,(i+1)%scale]*a)*b
     fine=r.normal(0,1,(h,w));broad=noise(4);grain=noise(32)
+    if n in roof_specs:
+        return render_roof(n,roof_specs[n],x/w,y/h,r,noise,fine)
     if n in surface_specs:
         return draw_surface(n, surface_specs[n], x/w, y/h, r, noise, fine)
     base={'brick':[151,87,65],'roof':[86,77,70],'asphalt':[94,94,91],'cement':[154,152,144],'plaster':[188,177,153],
@@ -101,7 +112,9 @@ def make(n,f,w,h):
         rgb=np.array(base)+val[...,None]
     return Image.fromarray(np.uint8(np.clip(rgb,0,255)))
 entries=[];swatches=[]
-with zipfile.ZipFile(root/'Bastion-original-materials.zip','w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+archive=root/'Bastion-original-materials.zip'
+pending=archive.with_suffix('.zip.pending')
+with zipfile.ZipFile(pending,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
     for family,keys in recipes.items():
         for key in keys:
             slots=inventory.get(key,[])
@@ -109,7 +122,10 @@ with zipfile.ZipFile(root/'Bastion-original-materials.zip','w',zipfile.ZIP_DEFLA
             ratios={round(t[2]/t[3],5) for t in slots}
             if len(ratios)!=1:continue
             ratio=next(iter(ratios));w=int(512*min(1,ratio));h=int(512*min(1,1/ratio))
-            im=make(key,family,w,h);im.save(src/(key+'.png'));z.write(src/(key+'.png'),'source/'+key+'.png')
+            im=make(key,family,w,h)
+            if key in roof_master and key!=roof_master[key]:
+                im.thumbnail((128,128),Image.Resampling.LANCZOS)
+            im.save(src/(key+'.png'));z.write(src/(key+'.png'),'source/'+key+'.png')
             if len([s for s in swatches if s[0]==family])<3:swatches.append((family,key,im.resize((168,144))))
             mob=im.convert('RGBA');mob.thumbnail((256,256),Image.Resampling.LANCZOS);raw=mob.tobytes();body=zlib.compress(raw,9)
             assert zlib.decompress(body)==raw
@@ -124,9 +140,11 @@ with zipfile.ZipFile(root/'Bastion-original-materials.zip','w',zipfile.ZIP_DEFLA
     z.write(repo.parent/'streets/Install-PC.ps1','PC/Install-PC.ps1')
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
-    for dependency in ('industrial.py','surface-specs.json'):
+    for dependency in ('industrial.py','surface-specs.json','roofing.py','roof-specs.json'):
         z.write(root/dependency,'source/'+dependency)
-with zipfile.ZipFile(root/'Bastion-original-materials.zip') as z:assert z.testzip() is None
+with zipfile.ZipFile(pending) as z:
+    assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
+pending.replace(archive)
 sheet=Image.new('RGB',(3*180,((len(swatches)+2)//3)*177),'#202421');draw=ImageDraw.Draw(sheet)
 for i,(_,n,im) in enumerate(swatches):
     x=(i%3)*180+6;y=(i//3)*177+5;sheet.paste(im,(x,y));draw.text((x,y+146),n,fill='white')

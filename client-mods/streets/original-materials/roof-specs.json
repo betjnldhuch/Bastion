@@ -1,0 +1,349 @@
+{
+  "ws_rooftarmac1": {
+    "type": "membrane",
+    "color": [
+      93,
+      89,
+      74
+    ],
+    "lod": [
+      "ws_rooftarmac1lod",
+      "ws_rooftarmac1_lod"
+    ]
+  },
+  "ws_rooftarmac2": {
+    "type": "membrane",
+    "color": [
+      24,
+      29,
+      33
+    ],
+    "lod": [
+      "ws_rooftarmac2lod"
+    ]
+  },
+  "rooftop_gz3": {
+    "type": "membrane",
+    "color": [
+      129,
+      129,
+      132
+    ],
+    "lod": []
+  },
+  "sw_flatroof01": {
+    "type": "membrane",
+    "color": [
+      164,
+      164,
+      140
+    ],
+    "lod": [
+      "sw_flatroof01_lod"
+    ]
+  },
+  "rooftop_gz1": {
+    "type": "membrane",
+    "color": [
+      189,
+      168,
+      144
+    ],
+    "lod": []
+  },
+  "rooftop_gz2": {
+    "type": "membrane",
+    "color": [
+      134,
+      121,
+      104
+    ],
+    "lod": []
+  },
+  "gry_roof": {
+    "type": "membrane",
+    "color": [
+      53,
+      48,
+      49
+    ],
+    "lod": []
+  },
+  "garage_roof": {
+    "type": "membrane",
+    "color": [
+      95,
+      95,
+      82
+    ],
+    "lod": []
+  },
+  "rooftop_gz4": {
+    "type": "membrane",
+    "color": [
+      115,
+      126,
+      142
+    ],
+    "lod": []
+  },
+  "corrroof_64hv": {
+    "type": "corrugated",
+    "color": [
+      131,
+      124,
+      129
+    ],
+    "lod": []
+  },
+  "corr_roof1": {
+    "type": "corrugated",
+    "color": [
+      112,
+      105,
+      99
+    ],
+    "lod": [
+      "corr_roof1_lod"
+    ]
+  },
+  "comptroof3": {
+    "type": "corrugated",
+    "color": [
+      142,
+      134,
+      132
+    ],
+    "lod": []
+  },
+  "acrooftop1256": {
+    "type": "standing_seam",
+    "color": [
+      126,
+      109,
+      107
+    ],
+    "lod": [
+      "acrooftop1256lod"
+    ]
+  },
+  "vgspawnroof02_128": {
+    "type": "standing_seam",
+    "color": [
+      129,
+      95,
+      90
+    ],
+    "lod": [
+      "vgspawnroof02_lod"
+    ]
+  },
+  "vgspawnroof01_128": {
+    "type": "standing_seam",
+    "color": [
+      170,
+      132,
+      107
+    ],
+    "lod": []
+  },
+  "vgschurchroof01_128": {
+    "type": "standing_seam",
+    "color": [
+      115,
+      109,
+      103
+    ],
+    "lod": []
+  },
+  "woodroof01_128": {
+    "type": "slate",
+    "color": [
+      137,
+      121,
+      99
+    ],
+    "lod": [
+      "woodroof01_lod"
+    ]
+  },
+  "rooftiles2": {
+    "type": "slate",
+    "color": [
+      112,
+      128,
+      132
+    ],
+    "lod": []
+  },
+  "studioroof": {
+    "type": "slate",
+    "color": [
+      142,
+      89,
+      74
+    ],
+    "lod": []
+  },
+  "comptroof1": {
+    "type": "slate",
+    "color": [
+      167,
+      153,
+      139
+    ],
+    "lod": [
+      "comptroof1lod"
+    ]
+  },
+  "hc_roofslates": {
+    "type": "slate",
+    "color": [
+      189,
+      186,
+      183
+    ],
+    "lod": []
+  },
+  "sw_cabinroof": {
+    "type": "slate",
+    "color": [
+      123,
+      133,
+      104
+    ],
+    "lod": []
+  },
+  "comptroof4": {
+    "type": "slate",
+    "color": [
+      85,
+      62,
+      54
+    ],
+    "lod": []
+  },
+  "sw_roof01": {
+    "type": "slate",
+    "color": [
+      137,
+      142,
+      167
+    ],
+    "lod": []
+  },
+  "vgsn_chplroof": {
+    "type": "slate",
+    "color": [
+      156,
+      143,
+      164
+    ],
+    "lod": []
+  },
+  "genroof02_128": {
+    "type": "pantile",
+    "color": [
+      140,
+      105,
+      101
+    ],
+    "lod": [
+      "genroof02_lod"
+    ]
+  },
+  "genroof01_128": {
+    "type": "pantile",
+    "color": [
+      156,
+      101,
+      74
+    ],
+    "lod": [
+      "genroof01_lod"
+    ]
+  },
+  "rooftiles4": {
+    "type": "pantile",
+    "color": [
+      86,
+      162,
+      173
+    ],
+    "lod": []
+  },
+  "roof11new": {
+    "type": "pantile",
+    "color": [
+      181,
+      125,
+      90
+    ],
+    "lod": []
+  },
+  "rooftoprd128": {
+    "type": "pantile",
+    "color": [
+      181,
+      113,
+      93
+    ],
+    "lod": []
+  },
+  "genroof03_128": {
+    "type": "pantile",
+    "color": [
+      99,
+      113,
+      161
+    ],
+    "lod": []
+  },
+  "blueroof_128": {
+    "type": "pantile",
+    "color": [
+      90,
+      105,
+      145
+    ],
+      "lod": []
+  },
+  "sl_clayroof01": {
+    "type": "pantile",
+    "color": [
+      156,
+      93,
+      79
+    ],
+    "lod": []
+  },
+  "lasjmroof": {
+    "type": "pantile",
+    "color": [
+      176,
+      107,
+      71
+    ],
+    "lod": []
+  },
+  "examroof1_lae": {
+    "type": "pantile",
+    "color": [
+      165,
+      140,
+      107
+    ],
+    "lod": []
+  },
+  "blueroof_64": {
+    "type": "pantile",
+    "color": [
+      90,
+      105,
+      140
+    ],
+    "lod": [
+      "blueroof_lod"
+    ]
+  }
+}
