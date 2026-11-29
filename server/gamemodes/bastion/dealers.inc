@@ -105,6 +105,7 @@ static const gDealerCars[][3] =
 static gDealerAt[MAX_PLAYERS];                      // в каком салоне игрок открыл список
 static gDealerPick[MAX_PLAYERS] = { -1, ... };      // какую строку gDealerCars выбрал
 static gCarsMenu[MAX_PLAYERS][CARS_MENU_MAX];       // id машин (в базе) по строкам /cars
+static gCarsActiveDb[MAX_PLAYERS];
 static gCarsMenuCount[MAX_PLAYERS];
 static gCarsSummonAt[MAX_PLAYERS];                  // когда последний раз вызывал машину
 
@@ -322,7 +323,7 @@ stock bool:Cmd_Cars(playerid)
 			Hud_GetVehicleName(DB_GetFieldInt(r, 1), name);
 			// {10C0nn} — значок вида транспорта в окне UI (base.inc, Prop_IconCaption)
 			if (DB_GetFieldInt(r, 2) > 0) format(line, sizeof line, "{10C0%02d}{FFFFFF}%s\t{FF6347}штрафстоянка\n", ic, name);
-			else if (dbid == gPlayerVehDb[playerid]) format(line, sizeof line, "{10C0%02d}{FFFFFF}%s\t{33AA33}на улице (GPS)\n", ic, name);
+			else if (dbid == gPlayerVehDb[playerid]) format(line, sizeof line, "{10C0%02d}{FFFFFF}%s\t{33AA33}на улице (управление)\n", ic, name);
 			else format(line, sizeof line, "{10C0%02d}{FFFFFF}%s\t{AFAFAF}в гараже (вызвать)\n", ic, name);
 			strcat(list, line);
 			gCarsMenu[playerid][n++] = dbid;
@@ -331,7 +332,11 @@ stock bool:Cmd_Cars(playerid)
 		DB_FreeResultSet(r);
 	}
 	gCarsMenuCount[playerid] = n;
-	if (n == 0) return SendClientMessage(playerid, COLOR_GREY, "У тебя нет транспорта. Купить: автосалон (/gps > Транспорт). Твой лимит: %d.", Props_MaxVehicles(playerid));
+	if (n == 0)
+	{
+		ShowPlayerDialog(playerid, DIALOG_CAR_EMPTY, DIALOG_STYLE_MSGBOX, "Мой транспорт", "Твой гараж пуст. Проложить маршрут к автосалону?", "Маршрут", "Закрыть");
+		return true;
+	}
 
 	new title[48];
 	format(title, sizeof title, "Мой транспорт (%d из %d)", n, Props_MaxVehicles(playerid));
@@ -348,8 +353,8 @@ static Cars_Pick(playerid, listitem)
 	// текущая — показать на карте
 	if (dbid == gPlayerVehDb[playerid] && gPlayerVeh[playerid] != INVALID_VEHICLE_ID)
 	{
-		GetVehiclePos(gPlayerVeh[playerid], x, y, z);
-		Gps_SetPoint(playerid, x, y, z, "Мой транспорт");
+		gCarsActiveDb[playerid] = dbid;
+		ShowPlayerDialog(playerid, DIALOG_CAR_ACTIVE, DIALOG_STYLE_LIST, "Управление транспортом", "Найти на карте\nОткрыть / закрыть двери\nПрипарковать здесь", "Выбрать", "Назад");
 		return;
 	}
 
@@ -435,6 +440,31 @@ stock Vehicles_OnDialog(playerid, dialogid, response, listitem)
 		{
 			if (!response) { gDealerPick[playerid] = -1; Cmd_BuyCar(playerid); return 1; }
 			Dealer_Buy(playerid);
+			return 1;
+		}
+		case DIALOG_CAR_EMPTY:
+		{
+			if (response) Doors_RouteToSalon(playerid);
+			return 1;
+		}
+		case DIALOG_CAR_ACTIVE:
+		{
+			if (!response || gCarsActiveDb[playerid] != gPlayerVehDb[playerid] || gPlayerVeh[playerid] == INVALID_VEHICLE_ID)
+			{
+				Cmd_Cars(playerid);
+				return 1;
+			}
+			switch (listitem)
+			{
+				case 0:
+				{
+					new Float:x, Float:y, Float:z;
+					GetVehiclePos(gPlayerVeh[playerid], x, y, z);
+					Gps_SetPoint(playerid, x, y, z, "Мой транспорт");
+				}
+				case 1: Vehicles_ToggleLock(playerid);
+				case 2: Cmd_Park(playerid);
+			}
 			return 1;
 		}
 		case DIALOG_CARS:

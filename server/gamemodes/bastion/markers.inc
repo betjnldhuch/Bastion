@@ -49,7 +49,8 @@ enum
 #define GPS_FACTIONS    7
 #define GPS_FUN         8
 #define GPS_OTHER       9
-#define GPS_CATS        10
+#define GPS_HOUSES      10
+#define GPS_CATS        11
 
 #define MK_TEXT_LEN     160
 #define MK_ALLOW_CELLS  ((MAX_FACTIONS + 31) / 32)
@@ -163,6 +164,9 @@ static Marker_DefaultIcon(type, ref)
 {
 	switch (type)
 	{
+		case MK_HOUSE: return 31;
+		case MK_BIZ: return 24;
+		case MK_ATM: return 52;
 		case MK_STATION: return 44;
 		case MK_FUEL: return 13;
 		case MK_GARAGE: return 27;

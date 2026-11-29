@@ -53,6 +53,21 @@ static const gDoors[][E_DOOR] =
 
 static gDoorMk[sizeof gDoors][2];      // маркеры двери: [0] снаружи, [1] внутри
 
+stock Doors_RouteToSalon(playerid)
+{
+	for (new d = 0; d < sizeof gDoors; d++)
+	{
+		if (gDoors[d][dWorld] != SALON_WORLD) continue;
+		new Float:x, Float:y, Float:z;
+		if (Marker_GetPos(gDoorMk[d][0], x, y, z))
+		{
+			Gps_SetPoint(playerid, x, y, z, "¬ход в автосалон");
+			return;
+		}
+	}
+	SendClientMessage(playerid, COLOR_GREY, "¬ход в автосалон временно недоступен.");
+}
+
 stock Doors_Init()
 {
 	new label[64], name[32];

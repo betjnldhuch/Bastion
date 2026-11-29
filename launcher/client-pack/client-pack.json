@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "product": "Bastion PC client pack",
   "files": [
     {
@@ -91,7 +91,7 @@
       "texture": "ak47icon",
       "url": "pack/models/gta3.img/ak47.txd/ak47icon.tex",
       "size": 87536,
-      "sha256": "4a61690a305ae8d1b706b806c0a9a0951f67b7e00d7cca5657603734175f9b84"
+      "sha256": "9018e35cd45b2f167d7d11670186fd234ea7d0c02349258cbccb6ca30ceb9299"
     },
     {
       "path": "models/gta3.img",
@@ -232,7 +232,7 @@
       "texture": "baticon",
       "url": "pack/models/gta3.img/bat.txd/baticon.tex",
       "size": 87536,
-      "sha256": "f328e64612122571a2eb91f41816a41ce2a0229500a3ad4cb2f64033efe53c2b"
+      "sha256": "c8a2f562ba15b9eea9d09631799d731a973124bc52c770375df645d470a12407"
     },
     {
       "path": "models/gta3.img",
@@ -626,7 +626,7 @@
       "texture": "brassknuckleicon",
       "url": "pack/models/gta3.img/brassknuckle.txd/brassknuckleicon.tex",
       "size": 87536,
-      "sha256": "e2449cd3d901ec7906a100fe3f1dc4ae983abb06a6b78677afb856c99b1309cd"
+      "sha256": "4f6c3bf585a3596b66160feacb9b3a222cf4ef7139548d6ce476965b9cf62832"
     },
     {
       "path": "models/gta3.img",
@@ -746,7 +746,7 @@
       "texture": "cameraicon",
       "url": "pack/models/gta3.img/camera.txd/cameraicon.tex",
       "size": 87536,
-      "sha256": "d3525a2365bce9a5bc373dc9724e36eea8f969e9bbb02aae30bcdcd7564a187e"
+      "sha256": "828aa1e5fb89a6a21d3e5757d83800d8b78cd57742ce037172ea09465ce61971"
     },
     {
       "path": "models/gta3.img",
@@ -796,7 +796,7 @@
       "texture": "chnsawicon",
       "url": "pack/models/gta3.img/chnsaw.txd/chnsawicon.tex",
       "size": 87536,
-      "sha256": "1a981f13f2ca109a7478f12371deb09a79fb7e787e1464d02321b39438702b5e"
+      "sha256": "7adacbf6066e26aee4b309d6ee5a973b40e864f4102ace072f4d1335aea4f6b7"
     },
     {
       "path": "models/gta3.img",
@@ -804,7 +804,7 @@
       "texture": "chromegunicon",
       "url": "pack/models/gta3.img/chromegun.txd/chromegunicon.tex",
       "size": 87536,
-      "sha256": "5f82d3f1710ed39587ddbcc911f3561a5a88e3e6d08efa0349d94ee8ce4194fd"
+      "sha256": "82693f86f8074b14807afa99a48941eb39ac56f86818fc5bf394c31133e67f5f"
     },
     {
       "path": "models/gta3.img",
@@ -855,7 +855,7 @@
       "texture": "colt45icon",
       "url": "pack/models/gta3.img/colt45.txd/colt45icon.tex",
       "size": 87536,
-      "sha256": "abb47a65570f7757447780eac5a60f3639a90100ba24a41158a764cbe3e73e8c"
+      "sha256": "a7e4f9f9e88fb441a63f8e80af667bb1279aa4498dcf469052f6a1be2a81a356"
     },
     {
       "path": "models/gta3.img",
@@ -1069,7 +1069,7 @@
       "texture": "cuntgunicon",
       "url": "pack/models/gta3.img/cuntgun.txd/cuntgunicon.tex",
       "size": 87536,
-      "sha256": "6a0067a6f72a06f804aecd335e0816e2dfcc0c4bb1bfdf773233e8d3ee405ab7"
+      "sha256": "934697f66350ecea093c221230e3250736fa6d0f9c95ed0f33215159bcc09c27"
     },
     {
       "path": "models/gta3.img",
@@ -1154,7 +1154,7 @@
       "texture": "desert_eagleicon",
       "url": "pack/models/gta3.img/desert_eagle.txd/desert_eagleicon.tex",
       "size": 87536,
-      "sha256": "3b7c218744237ebeff86fa47e6ccc49048689e536e41bdcb8531090b94e27ac6"
+      "sha256": "85e74b0304fb0ccb3ade544eec18a62c23dcede07dee03e5b9a7fb563efc3e48"
     },
     {
       "path": "models/gta3.img",
@@ -1463,7 +1463,7 @@
       "texture": "fire_exicon",
       "url": "pack/models/gta3.img/fire_ex.txd/fire_exicon.tex",
       "size": 87536,
-      "sha256": "9919dba6099acf38a29074a01f27e5dee31d0359888189318bfc1a2876430c2f"
+      "sha256": "e18327df87503639a2bc317336cf7cdfde63c1647a314610df146d866122d775"
     },
     {
       "path": "models/gta3.img",
@@ -1649,7 +1649,7 @@
       "texture": "grenadeicon",
       "url": "pack/models/gta3.img/grenade.txd/grenadeicon.tex",
       "size": 87536,
-      "sha256": "d6bd42f64d666ecc0f7b4466395a327fbb6b1d1a44e217d1dbabc656b3b1885f"
+      "sha256": "4f27947243b27ba7a961f6d3ff382c7fb76754c1fd51c6c99ab3ed07264c4300"
     },
     {
       "path": "models/gta3.img",
@@ -1719,7 +1719,7 @@
       "texture": "heatseekicon",
       "url": "pack/models/gta3.img/heatseek.txd/heatseekicon.tex",
       "size": 87536,
-      "sha256": "dfac7626ed2ded3cfe8fefa4c3c46c0f2273f11620b0d83f715bbac79dad288e"
+      "sha256": "9324c99f518c02233c0869de53fa4012bf9261bd778a938d5b11903a4c46b1c8"
     },
     {
       "path": "models/gta3.img",
@@ -2179,7 +2179,7 @@
       "texture": "katanaicon",
       "url": "pack/models/gta3.img/katana.txd/katanaicon.tex",
       "size": 87536,
-      "sha256": "80ded2c03e156d315b2673f79cf3e12160cf3a429af8faecad8ebc87cfd3377b"
+      "sha256": "93242edcfe0eef46fefcd11df6f2b8174a7474be875764d34b5eee08120ca67b"
     },
     {
       "path": "models/gta3.img",
@@ -2201,7 +2201,7 @@
       "texture": "knifecuricon",
       "url": "pack/models/gta3.img/knifecur.txd/knifecuricon.tex",
       "size": 87536,
-      "sha256": "88d6fe94a6184b447a7ec4bf4bf4a2f9a8f7cf0743f2a1bf290357ca116adac4"
+      "sha256": "a5a291d5c00103be5fd5328a45dec7091389ee91e8a3baaacb856ceaa5e70508"
     },
     {
       "path": "models/gta3.img",
@@ -2627,7 +2627,7 @@
       "texture": "m4icon",
       "url": "pack/models/gta3.img/m4.txd/m4icon.tex",
       "size": 87536,
-      "sha256": "a774abc9e7b630ff8b5c269555923da93b6bcb7581b91f999879a47f7b0ee7b9"
+      "sha256": "ca7a2ed80e3d54c7255eea72c2e8232110ddceb1ceae3cab60cc756491358e11"
     },
     {
       "path": "models/gta3.img",
@@ -2712,7 +2712,7 @@
       "texture": "micro_uziicon",
       "url": "pack/models/gta3.img/micro_uzi.txd/micro_uziicon.tex",
       "size": 87536,
-      "sha256": "3ef271064bc79efa5c8b43e6212b0e9e2f77a778084e4562650c521b95e0f413"
+      "sha256": "546ef8d9097f63b29c9e2c6eee35f4cf9a9524fd67bda92630aea29c53376e1a"
     },
     {
       "path": "models/gta3.img",
@@ -2720,7 +2720,7 @@
       "texture": "minigunicon",
       "url": "pack/models/gta3.img/minigun.txd/minigunicon.tex",
       "size": 87536,
-      "sha256": "827733b5d3343b02872fad01d803d8bda84747c4e617c9a96b69713a818140b7"
+      "sha256": "1a13c8f5e5cf0e888e63cdf0fd1cf1acfe40e78c550e73acc11f3f991a49bbb2"
     },
     {
       "path": "models/gta3.img",
@@ -2728,7 +2728,7 @@
       "texture": "molotovicon",
       "url": "pack/models/gta3.img/molotov.txd/molotovicon.tex",
       "size": 87536,
-      "sha256": "0042070bebb38d765aefe9efc3acfd6cf887eb572ddac8714c6685c544535445"
+      "sha256": "087cb02ebe46b77676ac551875b9715d6d0983a6515fc4f19231604ce4a61a05"
     },
     {
       "path": "models/gta3.img",
@@ -2778,7 +2778,7 @@
       "texture": "mp5lngicon",
       "url": "pack/models/gta3.img/mp5lng.txd/mp5lngicon.tex",
       "size": 87536,
-      "sha256": "606e8ef3a4b8a56a94c14a8284b32ca7b4f8a6c3e37efcec07f835e4e4d529a3"
+      "sha256": "9ec90f8022646b84196719f4650c0c30f67c209c0159534c7c9d496c7739d189"
     },
     {
       "path": "models/gta3.img",
@@ -4326,7 +4326,7 @@
       "texture": "rocketlaicon",
       "url": "pack/models/gta3.img/rocketla.txd/rocketlaicon.tex",
       "size": 87536,
-      "sha256": "1c5cd0aebe51ebe37a9498dca5c7129f38afe6c7729037a52457c4b524f11c32"
+      "sha256": "fdb50895848befb94bf7472bded57441581c67f9f5c5c6880e4137e1c065fd3d"
     },
     {
       "path": "models/gta3.img",
@@ -4390,7 +4390,7 @@
       "texture": "satchelicon",
       "url": "pack/models/gta3.img/satchel.txd/satchelicon.tex",
       "size": 87536,
-      "sha256": "c5b001e6226d752684be827524449bc8900ce82d17bb0b30c8b70a36b8c35987"
+      "sha256": "7172bdd4b567ae27975bad226ef3ec3de5d9f7f1ae226c17d273842b4463ea4a"
     },
     {
       "path": "models/gta3.img",
@@ -4426,7 +4426,7 @@
       "texture": "sawnofficon",
       "url": "pack/models/gta3.img/sawnoff.txd/sawnofficon.tex",
       "size": 87536,
-      "sha256": "d54957f69057dcc860047947afd1e0727bd7e3c50389468770c1f56b902d9ee8"
+      "sha256": "14dbdfeb64768a6398746612095b6d615caa29fd6c8c1f1851ff5155d093a6a0"
     },
     {
       "path": "models/gta3.img",
@@ -4623,7 +4623,7 @@
       "texture": "shotgspaicon",
       "url": "pack/models/gta3.img/shotgspa.txd/shotgspaicon.tex",
       "size": 87536,
-      "sha256": "9bcbafab1ecab857c3cc52db92fb15216cd5fd69e28ecd61e0a2d610d571b814"
+      "sha256": "e3ea38941ce5033e1ab464ff838211712a7442aace746580ccd481c9a50c10ef"
     },
     {
       "path": "models/gta3.img",
@@ -4631,7 +4631,7 @@
       "texture": "shovelicon",
       "url": "pack/models/gta3.img/shovel.txd/shovelicon.tex",
       "size": 87536,
-      "sha256": "36867d125deb08031a4927c2a6abcd2b28474e0359d1601983d2ae00343dd562"
+      "sha256": "e7400be7f07c2e257351f24083d71ee352385766a87bf5a153505238c19fe9eb"
     },
     {
       "path": "models/gta3.img",
@@ -4639,7 +4639,7 @@
       "texture": "silencedicon",
       "url": "pack/models/gta3.img/silenced.txd/silencedicon.tex",
       "size": 87536,
-      "sha256": "504567049346dbba5ff14d0655dfdde9fd110344ea6f693c56aec657dbfa8a0e"
+      "sha256": "d4e336c8aaa894194fe6d44878e44bb1c8afaf919d40bd42a3d5c4fa77e1d8ac"
     },
     {
       "path": "models/gta3.img",
@@ -4696,7 +4696,7 @@
       "texture": "snipericon",
       "url": "pack/models/gta3.img/sniper.txd/snipericon.tex",
       "size": 87536,
-      "sha256": "398264fbcaaeae97de148350fa5d8a96f482c371e6e73f29e4ffedf149856164"
+      "sha256": "c83ee61aef069b2f324ea46833ea9cf7327b3d81bb226305b4fc93e20e6769ef"
     },
     {
       "path": "models/gta3.img",
@@ -5076,7 +5076,7 @@
       "texture": "teargasicon",
       "url": "pack/models/gta3.img/teargas.txd/teargasicon.tex",
       "size": 87536,
-      "sha256": "e8ec5c9c14259243e351f2d61176c99941d7121bb5e2c188ad33436ceb3eaecc"
+      "sha256": "74694abc0c6cb99282048fd62ecec4dee774336eb1cace0d0adcd3056aa567bd"
     },
     {
       "path": "models/gta3.img",
@@ -5084,7 +5084,7 @@
       "texture": "tec9icon",
       "url": "pack/models/gta3.img/tec9.txd/tec9icon.tex",
       "size": 87536,
-      "sha256": "b5cb6720697bace8dc23d3516e934772fd5abaef762161a2deaec5615f6763f9"
+      "sha256": "cd1f2b069dbc3f56dc232a83fc76e8e7599249e11305dfb7ee88d7777aa67e89"
     },
     {
       "path": "models/gta3.img",

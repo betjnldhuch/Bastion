@@ -275,7 +275,7 @@ stock House_Refresh(h)
 		new name[32];
 		format(name, sizeof name, "Дом №%d", House[h][hDbId]);
 		House[h][hMarker] = Marker_Create(MK_HOUSE, House[h][hDbId], name, model, House[h][hX], House[h][hY], House[h][hZ],
-			House[h][hOutWorld], House[h][hOutInt]);
+			House[h][hOutWorld], House[h][hOutInt], GPS_HOUSES);
 	}
 	else Marker_SetDefaultModel(House[h][hMarker], model);
 	Marker_SetLabel(House[h][hMarker], text);
