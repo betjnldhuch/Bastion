@@ -1,0 +1,772 @@
+{
+ "ws_stationfloor": {
+  "finish": "ceramic",
+  "base": [
+   165,
+   162,
+   165
+  ],
+  "across": 3
+ },
+ "sl_plazatile01": {
+  "finish": "ceramic",
+  "base": [
+   134,
+   130,
+   137
+  ],
+  "across": 8
+ },
+ "man_cellarfloor128": {
+  "finish": "ceramic",
+  "base": [
+   107,
+   105,
+   107
+  ],
+  "across": 4
+ },
+ "bathtile01_int": {
+  "finish": "ceramic",
+  "base": [
+   148,
+   140,
+   142
+  ],
+  "across": 2
+ },
+ "scumtiles1_lae": {
+  "finish": "ceramic",
+  "base": [
+   140,
+   144,
+   140
+  ],
+  "across": 3
+ },
+ "whitetile_plain_hi": {
+  "finish": "ceramic",
+  "base": [
+   132,
+   130,
+   123
+  ],
+  "across": 12
+ },
+ "sl_plazatile02": {
+  "finish": "ceramic",
+  "base": [
+   145,
+   125,
+   126
+  ],
+  "across": 4
+ },
+ "barbersflr1_la": {
+  "finish": "ceramic",
+  "base": [
+   145,
+   134,
+   109
+  ],
+  "across": 4
+ },
+ "ws_tantiles1btm": {
+  "finish": "ceramic",
+  "base": [
+   173,
+   170,
+   159
+  ],
+  "across": 4
+ },
+ "tilered": {
+  "finish": "ceramic",
+  "base": [
+   198,
+   174,
+   181
+  ],
+  "across": 2
+ },
+ "la_tilered": {
+  "finish": "ceramic",
+  "base": [
+   206,
+   166,
+   173
+  ],
+  "across": 2
+ },
+ "greytile_la": {
+  "finish": "ceramic",
+  "base": [
+   148,
+   138,
+   140
+  ],
+  "across": 2
+ },
+ "ws_slatetiles": {
+  "finish": "ceramic",
+  "base": [
+   132,
+   146,
+   159
+  ],
+  "across": 4
+ },
+ "sw_floor1": {
+  "finish": "ceramic",
+  "base": [
+   208,
+   203,
+   198
+  ],
+  "across": 12
+ },
+ "ab_tile2": {
+  "finish": "ceramic",
+  "base": [
+   148,
+   117,
+   107
+  ],
+  "across": 5
+ },
+ "law_gazwhitefloor": {
+  "finish": "ceramic",
+  "base": [
+   148,
+   146,
+   140
+  ],
+  "across": 2
+ },
+ "bst_shop_floor": {
+  "finish": "ceramic",
+  "base": [
+   121,
+   120,
+   117
+  ],
+  "across": 5
+ },
+ "bow_dryclean_floor": {
+  "finish": "ceramic",
+  "base": [
+   165,
+   170,
+   165
+  ],
+  "across": 4
+ },
+ "ab_tile1": {
+  "finish": "ceramic",
+  "base": [
+   172,
+   163,
+   156
+  ],
+  "across": 5
+ },
+ "tilestone256": {
+  "finish": "ceramic",
+  "base": [
+   173,
+   178,
+   165
+  ],
+  "across": 3
+ },
+ "b_wtilesreflect": {
+  "finish": "checker",
+  "base": [
+   123,
+   117,
+   123
+  ],
+  "across": 2,
+  "light": [
+   123,
+   121,
+   123
+  ],
+  "dark": [
+   99,
+   97,
+   99
+  ]
+ },
+ "dinerfloor01_128": {
+  "finish": "checker",
+  "base": [
+   123,
+   125,
+   123
+  ],
+  "across": 4,
+  "light": [
+   205,
+   205,
+   205
+  ],
+  "dark": [
+   66,
+   65,
+   66
+  ]
+ },
+ "mallfloor6": {
+  "finish": "checker",
+  "base": [
+   189,
+   184,
+   173
+  ],
+  "across": 2,
+  "light": [
+   252,
+   207,
+   156
+  ],
+  "dark": [
+   165,
+   178,
+   192
+  ]
+ },
+ "ws_floortiles4": {
+  "finish": "octagon",
+  "base": [
+   214,
+   134,
+   99
+  ],
+  "across": 2,
+  "light": [
+   222,
+   142,
+   106
+  ],
+  "dark": [
+   123,
+   101,
+   90
+  ]
+ },
+ "mp_apt1_bathfloor1": {
+  "finish": "octagon",
+  "base": [
+   175,
+   166,
+   156
+  ],
+  "across": 4,
+  "light": [
+   214,
+   205,
+   197
+  ],
+  "dark": [
+   115,
+   105,
+   99
+  ]
+ },
+ "ab_tilediamond": {
+  "finish": "octagon",
+  "base": [
+   194,
+   189,
+   187
+  ],
+  "across": 3,
+  "light": [
+   214,
+   210,
+   206
+  ],
+  "dark": [
+   165,
+   158,
+   156
+  ]
+ },
+ "otb_floor1": {
+  "finish": "tessera",
+  "base": [
+   148,
+   166,
+   156
+  ],
+  "across": 8,
+  "light": [
+   156,
+   174,
+   173
+  ],
+  "dark": [
+   99,
+   93,
+   95
+  ]
+ },
+ "mosaic1_lawn": {
+  "finish": "tessera",
+  "base": [
+   41,
+   133,
+   109
+  ],
+  "across": 12,
+  "light": [
+   57,
+   154,
+   137
+  ],
+  "dark": [
+   33,
+   101,
+   74
+  ]
+ },
+ "mosaic2_lawn": {
+  "finish": "tessera",
+  "base": [
+   13,
+   117,
+   195
+  ],
+  "across": 12,
+  "light": [
+   16,
+   146,
+   206
+  ],
+  "dark": [
+   8,
+   97,
+   150
+  ]
+ },
+ "upt_conc floorclean": {
+  "finish": "screed",
+  "base": [
+   137,
+   130,
+   123
+  ]
+ },
+ "bow_abattoir_floor_clean": {
+  "finish": "screed",
+  "base": [
+   164,
+   154,
+   159
+  ]
+ },
+ "floor_tileone_256": {
+  "finish": "screed",
+  "base": [
+   134,
+   130,
+   123
+  ]
+ },
+ "was_scrpyd_floor_hangar": {
+  "finish": "screed",
+  "base": [
+   79,
+   81,
+   82
+  ]
+ },
+ "backstagefloor1_256": {
+  "finish": "screed",
+  "base": [
+   98,
+   85,
+   71
+  ]
+ },
+ "was_scrpyd_baler_floor": {
+  "finish": "screed",
+  "base": [
+   123,
+   117,
+   107
+  ]
+ },
+ "ws_floor2": {
+  "finish": "screed",
+  "base": [
+   24,
+   71,
+   57
+  ]
+ },
+ "upt_conc floor": {
+  "finish": "screed",
+  "base": [
+   132,
+   129,
+   123
+  ]
+ },
+ "cof_tile1": {
+  "finish": "screed",
+  "base": [
+   101,
+   115,
+   104
+  ]
+ },
+ "ab_corfloor": {
+  "finish": "screed",
+  "base": [
+   144,
+   148,
+   151
+  ]
+ },
+ "mp_gimp_oilfloor": {
+  "finish": "screed",
+  "base": [
+   126,
+   128,
+   115
+  ]
+ },
+ "ceasertile01_128": {
+  "finish": "screed",
+  "base": [
+   165,
+   146,
+   140
+  ]
+ },
+ "mallfloor2": {
+  "finish": "screed",
+  "base": [
+   189,
+   175,
+   164
+  ]
+ },
+ "gun_floor1": {
+  "finish": "screed",
+  "base": [
+   140,
+   138,
+   123
+  ]
+ },
+ "bst_garage_floor": {
+  "finish": "screed",
+  "base": [
+   120,
+   113,
+   102
+  ]
+ },
+ "p_floor3": {
+  "finish": "screed",
+  "base": [
+   41,
+   40,
+   41
+  ]
+ },
+ "luxorfloor02_128": {
+  "finish": "screed",
+  "base": [
+   189,
+   167,
+   165
+  ]
+ },
+ "carshowroomfloor": {
+  "finish": "screed",
+  "base": [
+   164,
+   176,
+   192
+  ]
+ },
+ "spad_tile5_256": {
+  "finish": "screed",
+  "base": [
+   52,
+   52,
+   49
+  ]
+ },
+ "carpet_red_256": {
+  "finish": "pile",
+  "base": [
+   195,
+   32,
+   40
+  ]
+ },
+ "mp_carter_carpet": {
+  "finish": "pile",
+  "base": [
+   76,
+   77,
+   71
+  ]
+ },
+ "dts_elevator_carpet2": {
+  "finish": "pile",
+  "base": [
+   123,
+   129,
+   137
+  ]
+ },
+ "bst_carpet_blue": {
+  "finish": "pile",
+  "base": [
+   53,
+   67,
+   88
+  ]
+ },
+ "carpet1kb": {
+  "finish": "pile",
+  "base": [
+   206,
+   170,
+   132
+  ]
+ },
+ "triadcarpet2": {
+  "finish": "pile",
+  "base": [
+   164,
+   46,
+   33
+  ]
+ },
+ "sw_barnfloor1": {
+  "finish": "boards",
+  "base": [
+   173,
+   130,
+   99
+  ],
+  "vertical": true
+ },
+ "dinerfloor": {
+  "finish": "boards",
+  "base": [
+   123,
+   69,
+   41
+  ],
+  "vertical": true
+ },
+ "jettyfloor02": {
+  "finish": "boards",
+  "base": [
+   128,
+   112,
+   106
+  ],
+  "vertical": false
+ },
+ "bst_parquet": {
+  "finish": "boards",
+  "base": [
+   116,
+   70,
+   37
+  ],
+  "vertical": false
+ },
+ "flooringwd01_int": {
+  "finish": "boards",
+  "base": [
+   184,
+   125,
+   57
+  ],
+  "vertical": true
+ },
+ "forestfloor256": {
+  "finish": "leaf_litter",
+  "base": [
+   112,
+   101,
+   57
+  ],
+  "light": [
+   140,
+   121,
+   82
+  ],
+  "dark": [
+   90,
+   85,
+   41
+  ]
+ },
+ "forestfloor3": {
+  "finish": "leaf_litter",
+  "base": [
+   137,
+   111,
+   74
+  ],
+  "light": [
+   181,
+   146,
+   115
+  ],
+  "dark": [
+   107,
+   85,
+   49
+  ]
+ },
+ "forestfloorbranch256": {
+  "finish": "leaf_litter",
+  "base": [
+   161,
+   130,
+   101
+  ],
+  "light": [
+   214,
+   178,
+   148
+  ],
+  "dark": [
+   115,
+   89,
+   60
+  ]
+ },
+ "forestfloorgrass": {
+  "finish": "leaf_litter",
+  "base": [
+   93,
+   99,
+   57
+  ],
+  "light": [
+   115,
+   110,
+   68
+  ],
+  "dark": [
+   82,
+   89,
+   49
+  ]
+ },
+ "forestfloor4": {
+  "finish": "leaf_litter",
+  "base": [
+   162,
+   131,
+   99
+  ],
+  "light": [
+   214,
+   178,
+   148
+  ],
+  "dark": [
+   115,
+   87,
+   57
+  ]
+ },
+ "forestfloor3_forest": {
+  "finish": "leaf_litter",
+  "base": [
+   126,
+   106,
+   66
+  ],
+  "light": [
+   156,
+   130,
+   90
+  ],
+  "dark": [
+   101,
+   89,
+   49
+  ]
+ },
+ "forestfloor_sones256": {
+  "finish": "leaf_litter",
+  "base": [
+   115,
+   103,
+   74
+  ],
+  "light": [
+   140,
+   123,
+   99
+  ],
+  "dark": [
+   90,
+   82,
+   49
+  ]
+ },
+ "ws_floortiles2": {
+  "finish": "block_parquet",
+  "base": [
+   145,
+   113,
+   95
+  ]
+ },
+ "crazy paving": {
+  "finish": "flagstones",
+  "base": [
+   192,
+   170,
+   156
+  ]
+ },
+ "bumptile": {
+  "finish": "tread",
+  "base": [
+   159,
+   160,
+   164
+  ]
+ },
+ "sw_corrugtile": {
+  "finish": "reed",
+  "base": [
+   154,
+   155,
+   148
+  ]
+ },
+ "corr_2_plaintiledblue": {
+  "finish": "reed",
+  "base": [
+   110,
+   144,
+   140
+  ]
+ },
+ "ws_corr_2_plaintiled": {
+  "finish": "reed",
+  "base": [
+   126,
+   138,
+   142
+  ]
+ }
+}
