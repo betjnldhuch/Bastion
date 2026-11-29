@@ -60,7 +60,13 @@ surface_specs=json.loads((root/'surface-specs.json').read_bytes())
 for name,(family,_,_) in surface_specs.items():
     recipes.setdefault(family,[]).append(name)
 
+from garage_finishes import draw_door
+garages = json.loads((root/"garage-specs.json").read_bytes())
+recipes["garage_door"] = tuple(garages)
+
 def make(n,f,w,h):
+    if f == "garage_door":
+        return draw_door(garages[n], w, h)
     if n in roof_master:
         n=roof_master[n]
     seed=int.from_bytes(hashlib.sha256(n.encode()).digest()[:8],'little')
@@ -214,7 +220,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
+    for dependency in ('garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None

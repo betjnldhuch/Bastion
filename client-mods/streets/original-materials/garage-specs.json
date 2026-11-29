@@ -1,0 +1,191 @@
+{
+  "shuttersb": {
+    "layout": "roller",
+    "color": [
+      78,
+      72,
+      65
+    ],
+    "rows": 5
+  },
+  "ws_garagedoor3_white": {
+    "layout": "roller",
+    "color": [
+      198,
+      195,
+      198
+    ],
+    "rows": 5
+  },
+  "ws_garagedoor3_pink": {
+    "layout": "roller",
+    "color": [
+      153,
+      118,
+      120
+    ],
+    "rows": 5
+  },
+  "ws_garagedoor3_green": {
+    "layout": "roller",
+    "color": [
+      112,
+      130,
+      104
+    ],
+    "rows": 5
+  },
+  "ws_garagedoor3_blue": {
+    "layout": "roller",
+    "color": [
+      99,
+      101,
+      132
+    ],
+    "rows": 5
+  },
+  "garagedoor4_law": {
+    "layout": "section",
+    "color": [
+      170,
+      170,
+      164
+    ],
+    "rows": 6
+  },
+  "ws_garagedoor2_blue": {
+    "layout": "section",
+    "color": [
+      101,
+      125,
+      173
+    ],
+    "rows": 6
+  },
+  "ws_garagedoor2_white": {
+    "layout": "section",
+    "color": [
+      222,
+      223,
+      206
+    ],
+    "rows": 6
+  },
+  "ws_garagedoor2_green": {
+    "layout": "section",
+    "color": [
+      107,
+      129,
+      95
+    ],
+    "rows": 6
+  },
+  "ws_garagedoor2_yello": {
+    "layout": "section",
+    "color": [
+      189,
+      179,
+      96
+    ],
+    "rows": 6
+  },
+  "redgaragedoor": {
+    "layout": "section",
+    "color": [
+      148,
+      113,
+      115
+    ],
+    "rows": 6
+  },
+  "shutters": {
+    "layout": "bare",
+    "color": [
+      74,
+      77,
+      74
+    ],
+    "rows": 5
+  },
+  "shutters2": {
+    "layout": "bare",
+    "color": [
+      74,
+      77,
+      74
+    ],
+    "rows": 5
+  },
+  "shutter_64": {
+    "layout": "bare",
+    "color": [
+      148,
+      152,
+      156
+    ],
+    "rows": 5
+  },
+  "sw_shutters1": {
+    "layout": "paired",
+    "color": [
+      139,
+      134,
+      148
+    ],
+    "rows": 5
+  },
+  "garagedoor5_law": {
+    "layout": "window",
+    "color": [
+      140,
+      142,
+      137
+    ],
+    "rows": 5
+  },
+  "sw_garagedoor": {
+    "layout": "band",
+    "color": [
+      123,
+      121,
+      123
+    ],
+    "rows": 5
+  },
+  "des_garagedoor1": {
+    "layout": "glazed",
+    "color": [
+      66,
+      65,
+      66
+    ],
+    "rows": 5
+  },
+  "sf_garagedr1": {
+    "layout": "vents",
+    "color": [
+      131,
+      125,
+      123
+    ],
+    "rows": 5
+  },
+  "sw_shutters2": {
+    "layout": "sign",
+    "color": [
+      140,
+      133,
+      148
+    ],
+    "rows": 5
+  },
+  "ws_garagedoor4_peach": {
+    "layout": "sign",
+    "color": [
+      153,
+      150,
+      148
+    ],
+    "rows": 5
+  }
+}
