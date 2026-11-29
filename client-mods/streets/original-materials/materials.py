@@ -1,6 +1,9 @@
 """Draw original tiling materials from deterministic noise and masonry geometry."""
 from pathlib import Path
 import hashlib,json,re,sys,zipfile,zlib,struct
+import argparse
+from contextlib import ExitStack
+import PIL
 import numpy as np
 from PIL import Image,ImageDraw
 root=Path(__file__).resolve().parent
@@ -112,9 +115,26 @@ def make(n,f,w,h):
         rgb=np.array(base)+val[...,None]
     return Image.fromarray(np.uint8(np.clip(rgb,0,255)))
 entries=[];swatches=[]
+parser=argparse.ArgumentParser()
+parser.add_argument('--from-png',action='store_true',help='Use existing source PNGs; draw missing materials.')
+from_png=parser.parse_args().from_png
+aliases=json.loads((root/'material-aliases.json').read_bytes())
+recipes['lod']=sorted(aliases)
 archive=root/'Bastion-original-materials.zip'
 pending=archive.with_suffix('.zip.pending')
-with zipfile.ZipFile(pending,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+stamp=hashlib.sha256()
+for module in (Path(__file__),repo/'build_streets.py',repo/'txdpatch.py'):
+    stamp.update(module.read_bytes())
+stamp.update(PIL.__version__.encode())
+signature=stamp.hexdigest().encode()
+reused=0
+with ExitStack() as stack:
+    previous=None
+    if from_png and archive.exists():
+        old=stack.enter_context(zipfile.ZipFile(archive))
+        if 'source/encoder.sha256' in old.namelist() and old.read('source/encoder.sha256')==signature:
+            previous=old
+    z=stack.enter_context(zipfile.ZipFile(pending,'w',zipfile.ZIP_DEFLATED,compresslevel=3))
     for family,keys in recipes.items():
         for key in keys:
             slots=inventory.get(key,[])
@@ -122,17 +142,44 @@ with zipfile.ZipFile(pending,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
             ratios={round(t[2]/t[3],5) for t in slots}
             if len(ratios)!=1:continue
             ratio=next(iter(ratios));w=int(512*min(1,ratio));h=int(512*min(1,1/ratio))
-            im=make(key,family,w,h)
-            if key in roof_master and key!=roof_master[key]:
+            path=src/(key+'.png')
+            parent=aliases.get(key,roof_master.get(key,key))
+            if parent!=key:
+                with Image.open(src/(parent+'.png')) as master:
+                    im=master.copy()
                 im.thumbnail((128,128),Image.Resampling.LANCZOS)
-            im.save(src/(key+'.png'));z.write(src/(key+'.png'),'source/'+key+'.png')
-            if len([s for s in swatches if s[0]==family])<3:swatches.append((family,key,im.resize((168,144))))
-            mob=im.convert('RGBA');mob.thumbnail((256,256),Image.Resampling.LANCZOS);raw=mob.tobytes();body=zlib.compress(raw,9)
-            assert zlib.decompress(body)==raw
-            z.writestr('Android/SAMP/bastion/tex/'+key+'.btx',b'BTX1'+struct.pack('<III',*mob.size,len(body))+body)
+                im.save(path)
+            elif from_png and path.exists():
+                with Image.open(path) as saved:
+                    im=saved.copy()
+                if im.width*h!=im.height*w or im.mode!='RGB':
+                    raise ValueError(f'Incompatible source PNG: {key}')
+            else:
+                im=make(key,family,w,h)
+                im.save(path)
+            source_name='source/'+key+'.png'
+            source_bytes=path.read_bytes()
+            cached=previous is not None and source_name in previous.NameToInfo and previous.read(source_name)==source_bytes
+            z.writestr(source_name,source_bytes)
+            if family!='lod' and len([s for s in swatches if s[0]==family])<3:swatches.append((family,key,im.resize((168,144))))
+            mobile_name='Android/SAMP/bastion/tex/'+key+'.btx'
+            if cached:
+                mobile=previous.read(mobile_name)
+                reused+=1
+            else:
+                mob=im.convert('RGBA');mob.thumbnail((256,256),Image.Resampling.LANCZOS);raw=mob.tobytes();body=zlib.compress(raw,9)
+                mobile=b'BTX1'+struct.pack('<III',*mob.size,len(body))+body
+            z.writestr(mobile_name,mobile)
             for n in set(t[0] for t in slots):
-                if n!=key and not (src/(n+'.png')).exists():im.save(src/(n+'.png'))
-                payload=encoder.street_native(n)
+                paths=[f'PC/pack/models/gta3.img/{d}.txd/{n}.tex' for name,d,*_ in slots if name==n]
+                old_path=next((p for p in paths if cached and p in previous.NameToInfo),None)
+                if old_path:
+                    payload=previous.read(old_path)
+                else:
+                    native_source=src/(n+'.png')
+                    if n!=key and (not native_source.exists() or not native_source.samefile(path)):
+                        native_source.write_bytes(source_bytes)
+                    payload=encoder.street_native(n)
                 assert payload[32:64].partition(b'\0')[0].decode()==n
                 for _,d,*_ in (t for t in slots if t[0]==n):
                     z.writestr('PC/pack/models/gta3.img/'+d+'.txd/'+n+'.tex',payload);entries.append([key,d])
@@ -140,7 +187,8 @@ with zipfile.ZipFile(pending,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
     z.write(repo.parent/'streets/Install-PC.ps1','PC/Install-PC.ps1')
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
-    for dependency in ('industrial.py','surface-specs.json','roofing.py','roof-specs.json'):
+    z.writestr('source/encoder.sha256',signature)
+    for dependency in ('industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
@@ -150,4 +198,5 @@ for i,(_,n,im) in enumerate(swatches):
     x=(i%3)*180+6;y=(i//3)*177+5;sheet.paste(im,(x,y));draw.text((x,y+146),n,fill='white')
 sheet.save(root/'preview.jpg',quality=92)
 print(len(set(k for k,d in entries)),len(entries),count)
+print('Reused encodings:',reused)
 
