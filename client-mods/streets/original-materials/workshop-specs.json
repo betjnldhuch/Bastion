@@ -889,5 +889,126 @@
     "vertical": true,
     "courses": 5,
     "pitch": 32
+  },
+  "compfence4b_lae": {
+    "finish": "rib",
+    "color": [
+      160,
+      89,
+      57
+    ],
+    "vertical": true,
+    "courses": 15,
+    "pitch": 37
+  },
+  "compfence5_lae": {
+    "finish": "rib",
+    "color": [
+      139,
+      138,
+      132
+    ],
+    "vertical": true,
+    "courses": 18,
+    "pitch": 38
+  },
+  "compfence5b_lae": {
+    "finish": "rib",
+    "color": [
+      139,
+      138,
+      132
+    ],
+    "vertical": true,
+    "courses": 17,
+    "pitch": 39
+  },
+  "compfence7_lae": {
+    "finish": "plank",
+    "color": [
+      198,
+      195,
+      175
+    ],
+    "vertical": true,
+    "courses": 4,
+    "pitch": 41
+  },
+  "fence1": {
+    "finish": "plank",
+    "color": [
+      132,
+      129,
+      106
+    ],
+    "vertical": true,
+    "courses": 6,
+    "pitch": 42
+  },
+  "fence1_sfw": {
+    "finish": "plank",
+    "color": [
+      132,
+      128,
+      104
+    ],
+    "vertical": true,
+    "courses": 6,
+    "pitch": 43
+  },
+  "fencewhta256": {
+    "finish": "plank",
+    "color": [
+      165,
+      170,
+      172
+    ],
+    "vertical": true,
+    "courses": 12,
+    "pitch": 44
+  },
+  "pierfence02_law": {
+    "finish": "plank",
+    "color": [
+      148,
+      150,
+      140
+    ],
+    "vertical": true,
+    "courses": 9,
+    "pitch": 47
+  },
+  "plainwoodenfence1_256": {
+    "finish": "wood",
+    "color": [
+      137,
+      146,
+      142
+    ],
+    "vertical": true,
+    "courses": 7,
+    "pitch": 49
+  },
+  "was_scrpyd_fence_wd_stain": {
+    "finish": "plank",
+    "color": [
+      112,
+      85,
+      76
+    ],
+    "vertical": true,
+    "courses": 10,
+    "pitch": 50
+  },
+  "ws_woodfence1": {
+    "finish": "band",
+    "color": [
+      107,
+      102,
+      99
+    ],
+    "vertical": true,
+    "courses": 3,
+    "pitch": 51
   }
 }

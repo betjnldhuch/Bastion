@@ -78,6 +78,10 @@ from elevations import draw_elevation
 elevation_specs = json.loads((root/"elevation-specs.json").read_bytes())
 recipes["window_bay"] = tuple(elevation_specs)
 
+from fence_mesh import draw_wire
+recipes["wire_mesh"] = ("wirefence",)
+encoder.MASK_NAMES["wirefence"] = "wirefence"
+
 from workshop import draw_workshop
 workshop_specs = json.loads((root/"workshop-specs.json").read_bytes())
 for key, spec in workshop_specs.items():
@@ -93,6 +97,8 @@ garages = json.loads((root/"garage-specs.json").read_bytes())
 recipes["garage_door"] = tuple(garages)
 
 def make(n,f,w,h):
+    if f == "wire_mesh":
+        return draw_wire(w,h)
     if f == "garage_door":
         return draw_door(garages[n], w, h)
     if n in roof_master:
@@ -210,7 +216,7 @@ with ExitStack() as stack:
     for family,keys in recipes.items():
         for key in keys:
             slots=inventory.get(key,[])
-            if not slots or any(t[4] for t in slots):continue
+            if not slots or any(bool(t[4]) != (family == "wire_mesh") for t in slots):continue
             ratios={round(t[2]/t[3],5) for t in slots}
             if len(ratios)!=1:continue
             ratio=next(iter(ratios));w=int(512*min(1,ratio));h=int(512*min(1,1/ratio))
@@ -224,7 +230,7 @@ with ExitStack() as stack:
             elif from_png and path.exists():
                 with Image.open(path) as saved:
                     im=saved.copy()
-                if im.width*h!=im.height*w or im.mode!='RGB':
+                if im.width*h!=im.height*w or im.mode!=('RGBA' if family=='wire_mesh' else 'RGB'):
                     raise ValueError(f'Incompatible source PNG: {key}')
             else:
                 im=make(key,family,w,h)
@@ -260,7 +266,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
+    for dependency in ('fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
