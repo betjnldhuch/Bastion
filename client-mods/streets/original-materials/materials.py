@@ -92,6 +92,14 @@ from city_doors import draw_city_door
 city_door_specs=json.loads((root/'door-specs.json').read_bytes())
 recipes['city_doors']=tuple(city_door_specs)
 
+from city_floors import paint_floor
+city_floors_specs=json.loads((root/'city-floors.json').read_bytes())
+recipes['city_floors']=tuple(city_floors_specs)
+
+from city_transit import paint_transit
+city_transit_specs=json.loads((root/'transit-specs.json').read_bytes())
+recipes['city_transit']=tuple(city_transit_specs)
+
 from freight import draw_freight
 freight_specs = json.loads((root/'freight-specs.json').read_bytes())
 for key, spec in freight_specs.items():
@@ -170,6 +178,10 @@ def make(n,f,w,h):
         return render_urban_roof(n,urban_roofs[n],x/w,y/h,r,noise,fine)
     if n in city_door_specs:
         return draw_city_door(city_door_specs[n],x/w,y/h,r,noise,fine)
+    if n in city_floors_specs:
+        return paint_floor(n,city_floors_specs[n],x/w,y/h,r,noise,fine)
+    if n in city_transit_specs:
+        return paint_transit(n,city_transit_specs[n],x/w,y/h,r,noise,fine)
     if n in freight_specs:
         return draw_freight(freight_specs[n],x/w,y/h,r,noise,fine)
     if n in utility_specs:
@@ -342,7 +354,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('city_doors.py','door-specs.json','urban_roofs.py','urban-roofs.json','city_fronts.py','city-facades.json','cutout_alpha.py','cutout-masks.json','cutout-prompts.json','freight.py','freight-specs.json','street-expansion.json','utility_surfaces.py','utility-specs.json','fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
+    for dependency in ('city_transit.py','transit-specs.json','city_floors.py','city-floors.json','city_doors.py','door-specs.json','urban_roofs.py','urban-roofs.json','city_fronts.py','city-facades.json','cutout_alpha.py','cutout-masks.json','cutout-prompts.json','freight.py','freight-specs.json','street-expansion.json','utility_surfaces.py','utility-specs.json','fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
