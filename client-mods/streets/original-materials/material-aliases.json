@@ -189,5 +189,9 @@
   "sandgrndlod": "sandgrnd128",
   "desertstoneslod": "desertstones256",
   "concretedust2_lod": "concretedust2_256128",
-  "lodnewall3_la": "stonewall3_la"
+  "lodnewall3_la": "stonewall3_la",
+  "stormdrain3_ntlod": "stormdrain3_nt",
+  "stormdrain4_nt_lod": "stormdrain4_nt",
+  "vgnmetalwall1_lod": "vgnmetalwall1_256",
+  "wslod_hangar2": "wallgreyred128"
 }
