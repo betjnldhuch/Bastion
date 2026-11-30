@@ -1,0 +1,36 @@
+{
+  "sm_minipalm1": {
+    "beach_las": "sm_minipalm1_a",
+    "beach_las2": "sm_minipalm1_a",
+    "beacliff_law2": "sm_minipalm1_a",
+    "eastlstr2_lae2": "sm_minipalm1_a",
+    "griffobs_las": "sm_minipalm1_a",
+    "gta_deserttrees": "",
+    "gta_procdesert": "sm_minipalm1_a",
+    "lae2coast_alpha": "sm_minipalm1_a",
+    "laealpha": "sm_minipalm1_a",
+    "lawalphav": "sm_minipalm1_a",
+    "rodeo04_law2": "sm_minipalm1_a",
+    "sunstrans_law2": "sm_minipalm1_a",
+    "vgsscollege": "sm_minipalm1_a",
+    "wiresetc2_las": "sm_minipalm1_a",
+    "wiresetc_las": "sm_minipalm1_a",
+    "wiresetc_las2": "sm_minipalm1_a"
+  },
+  "sm_cactus_leaf": {
+    "gta_deserttrees": "",
+    "gta_procdesert": "sm_cactus_leaf_a"
+  },
+  "kb_balcony_ferns": {
+    "civic02_lan": "kb_balcony_ferns_alpha",
+    "hosbibal2sfw": "kb_balcony_ferns_alpha",
+    "veg_leaves": ""
+  },
+  "deadpalm01": {
+    "eastlstr2_lae2": "deadpalm01_m",
+    "hub_alpha": "deadpalm01_m",
+    "lae2coast_alpha": "deadpalm01_m",
+    "lawnbush": "deadpalm01_m",
+    "veg_fuzzyplant": "deadpalm01_m"
+  }
+}
