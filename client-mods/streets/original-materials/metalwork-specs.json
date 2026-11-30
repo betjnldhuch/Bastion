@@ -1,0 +1,236 @@
+{
+  "concpanel_la": {
+    "finish": "plate",
+    "color": [
+      231,
+      227,
+      231
+    ],
+    "index": 0
+  },
+  "ws_boothpanel": {
+    "finish": "plate",
+    "color": [
+      231,
+      219,
+      10
+    ],
+    "index": 5
+  },
+  "dish_panel_a": {
+    "finish": "plate",
+    "color": [
+      156,
+      150,
+      140
+    ],
+    "index": 10
+  },
+  "ab_shinypanel": {
+    "finish": "plate",
+    "color": [
+      107,
+      105,
+      104
+    ],
+    "index": 12
+  },
+  "des_panelconc": {
+    "finish": "plate",
+    "color": [
+      165,
+      158,
+      142
+    ],
+    "index": 15
+  },
+  "a51_panel2": {
+    "finish": "plate",
+    "color": [
+      131,
+      142,
+      107
+    ],
+    "index": 22
+  },
+  "ab_boltpanel2": {
+    "finish": "plate",
+    "color": [
+      87,
+      85,
+      93
+    ],
+    "index": 23
+  },
+  "ab_boltpanel": {
+    "finish": "plate",
+    "color": [
+      156,
+      154,
+      156
+    ],
+    "index": 24
+  },
+  "drvin_panel": {
+    "finish": "plate",
+    "color": [
+      162,
+      154,
+      140
+    ],
+    "index": 26
+  },
+  "dam_genpanel": {
+    "finish": "plate",
+    "color": [
+      109,
+      36,
+      24
+    ],
+    "index": 28
+  },
+  "dish_panel_c": {
+    "finish": "plate",
+    "color": [
+      153,
+      150,
+      140
+    ],
+    "index": 29
+  },
+  "dam_panel": {
+    "finish": "plate",
+    "color": [
+      181,
+      182,
+      181
+    ],
+    "index": 31
+  },
+  "bow_bar_metal_cabinet": {
+    "finish": "plate",
+    "color": [
+      148,
+      134,
+      123
+    ],
+    "index": 35
+  },
+  "metal7": {
+    "finish": "plate",
+    "color": [
+      156,
+      159,
+      156
+    ],
+    "index": 36
+  },
+  "metal_stair_64h": {
+    "finish": "tread",
+    "color": [
+      93,
+      90,
+      96
+    ],
+    "index": 2
+  },
+  "helipad_basepanel": {
+    "finish": "tread",
+    "color": [
+      206,
+      204,
+      206
+    ],
+    "index": 6
+  },
+  "ws_corrugateddoor1": {
+    "finish": "fluted",
+    "color": [
+      33,
+      36,
+      33
+    ],
+    "index": 3
+  },
+  "dish_panel_b": {
+    "finish": "fluted",
+    "color": [
+      165,
+      163,
+      156
+    ],
+    "index": 30
+  },
+  "stadtcorrugate_lae2": {
+    "finish": "fluted",
+    "color": [
+      98,
+      125,
+      161
+    ],
+    "index": 39
+  },
+  "metalwheel5_128": {
+    "finish": "fluted",
+    "color": [
+      123,
+      127,
+      131
+    ],
+    "index": 44
+  },
+  "metalwheel1_128": {
+    "finish": "hub",
+    "color": [
+      123,
+      125,
+      131
+    ],
+    "index": 7
+  },
+  "metalwheel2_128": {
+    "finish": "hub",
+    "color": [
+      123,
+      125,
+      129
+    ],
+    "index": 8
+  },
+  "metalwheel1_256": {
+    "finish": "hub",
+    "color": [
+      247,
+      219,
+      71
+    ],
+    "index": 32
+  },
+  "solar_panel_1": {
+    "finish": "solar",
+    "color": [
+      90,
+      101,
+      140
+    ],
+    "index": 37
+  },
+  "metalwheel3_128": {
+    "finish": "vent",
+    "color": [
+      99,
+      102,
+      106
+    ],
+    "index": 45
+  },
+  "metalwheel5": {
+    "finish": "grid",
+    "color": [
+      123,
+      125,
+      131
+    ],
+    "index": 43
+  }
+}
