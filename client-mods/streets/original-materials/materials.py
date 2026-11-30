@@ -75,6 +75,11 @@ interior_specs = json.loads((root/"interior-specs.json").read_bytes())
 for key, spec in interior_specs.items():
     recipes.setdefault("interior_"+spec["finish"], []).append(key)
 
+from road_network import draw_road_network
+network_specs = json.loads((root/'road-network.json').read_bytes())
+for key, spec in network_specs.items():
+    recipes.setdefault('road_'+spec['finish'], []).append(key)
+
 from freight import draw_freight
 freight_specs = json.loads((root/'freight-specs.json').read_bytes())
 for key, spec in freight_specs.items():
@@ -145,6 +150,8 @@ def make(n,f,w,h):
         return draw_glazing(window_specs[n],x/w,y/h,r,noise,fine)
     if n in interior_specs:
         return draw_interior(interior_specs[n],x/w,y/h,r,noise,fine)
+    if n in network_specs:
+        return draw_road_network(network_specs[n],x/w,y/h,r,noise,fine,root.parent/'src')
     if n in freight_specs:
         return draw_freight(freight_specs[n],x/w,y/h,r,noise,fine)
     if n in utility_specs:
@@ -229,6 +236,9 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--from-png',action='store_true',help='Use existing source PNGs; draw missing materials.')
 from_png=parser.parse_args().from_png
 aliases=json.loads((root/'material-aliases.json').read_bytes())
+# Full-detail copies follow their source family so freshly drawn art is available.
+matched_layouts = json.loads((root/'matched-layouts.json').read_bytes())
+recipes['matched_layout'] = tuple(matched_layouts)
 recipes['lod']=sorted(aliases)
 archive=root/'Bastion-original-materials.zip'
 pending=archive.with_suffix('.zip.pending')
@@ -259,7 +269,12 @@ with ExitStack() as stack:
             ratio=next(iter(ratios));w=int(512*min(1,ratio));h=int(512*min(1,1/ratio))
             path=src/(key+'.png')
             parent=aliases.get(key,roof_master.get(key,key))
-            if parent!=key:
+            if key in matched_layouts:
+                with Image.open(src/(matched_layouts[key]+'.png')) as master:
+                    im=master.copy()
+                assert im.width*h==im.height*w
+                im.save(path)
+            elif parent!=key:
                 with Image.open(src/(parent+'.png')) as master:
                     im=master.copy()
                 im.thumbnail((128,128),Image.Resampling.LANCZOS)
