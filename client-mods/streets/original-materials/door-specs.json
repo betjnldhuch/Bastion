@@ -1,0 +1,728 @@
+{
+  "metaldoor01_256": {
+    "finish": "flush",
+    "color": [
+      164,
+      174,
+      173
+    ]
+  },
+  "des_backdoor1": {
+    "finish": "flush",
+    "color": [
+      177,
+      174,
+      178
+    ]
+  },
+  "ws_basheddoor2": {
+    "finish": "flush",
+    "color": [
+      84,
+      52,
+      49
+    ]
+  },
+  "sw_door11": {
+    "finish": "flush",
+    "color": [
+      140,
+      147,
+      156
+    ]
+  },
+  "ws_basheddoor1": {
+    "finish": "flush",
+    "color": [
+      51,
+      52,
+      84
+    ]
+  },
+  "plaindoorblue_128": {
+    "finish": "flush",
+    "color": [
+      51,
+      73,
+      82
+    ]
+  },
+  "vgsclubdoor01_128": {
+    "finish": "flush",
+    "color": [
+      222,
+      217,
+      222
+    ]
+  },
+  "sl_presdoor01": {
+    "finish": "flush",
+    "color": [
+      140,
+      142,
+      140
+    ]
+  },
+  "newlawdoor": {
+    "finish": "flush",
+    "color": [
+      200,
+      184,
+      148
+    ]
+  },
+  "metaldoor_128": {
+    "finish": "flush",
+    "color": [
+      134,
+      138,
+      140
+    ]
+  },
+  "flat_door01": {
+    "finish": "flush",
+    "color": [
+      206,
+      158,
+      148
+    ]
+  },
+  "backdoor_128": {
+    "finish": "flush",
+    "color": [
+      74,
+      38,
+      41
+    ]
+  },
+  "plaindoor_64v": {
+    "finish": "flush",
+    "color": [
+      74,
+      55,
+      41
+    ]
+  },
+  "sw_door14": {
+    "finish": "flush",
+    "color": [
+      49,
+      52,
+      66
+    ]
+  },
+  "nuhoteldoor01_128": {
+    "finish": "flush",
+    "color": [
+      173,
+      162,
+      156
+    ]
+  },
+  "alleydoor2": {
+    "finish": "steel pair",
+    "color": [
+      115,
+      128,
+      123
+    ]
+  },
+  "alleydoor3": {
+    "finish": "steel pair",
+    "color": [
+      111,
+      125,
+      131
+    ]
+  },
+  "alleydoorb256": {
+    "finish": "steel pair",
+    "color": [
+      129,
+      138,
+      153
+    ]
+  },
+  "ws_whousedoor1": {
+    "finish": "steel pair",
+    "color": [
+      82,
+      117,
+      99
+    ]
+  },
+  "liftdoorsac256": {
+    "finish": "steel pair",
+    "color": [
+      156,
+      150,
+      148
+    ]
+  },
+  "liftdoors_kb_256": {
+    "finish": "steel pair",
+    "color": [
+      123,
+      133,
+      123
+    ]
+  },
+  "carparkdoor3_256": {
+    "finish": "steel pair",
+    "color": [
+      148,
+      146,
+      150
+    ]
+  },
+  "gnhoteldoor05_128": {
+    "finish": "steel pair",
+    "color": [
+      198,
+      203,
+      222
+    ]
+  },
+  "ceasergate01_256": {
+    "finish": "steel pair",
+    "color": [
+      165,
+      166,
+      165
+    ]
+  },
+  "liftdoorsac128": {
+    "finish": "steel pair",
+    "color": [
+      156,
+      150,
+      148
+    ]
+  },
+  "gnhoteldoor01_128": {
+    "finish": "steel pair",
+    "color": [
+      161,
+      164,
+      167
+    ]
+  },
+  "nuhoteldoor03_128": {
+    "finish": "steel pair",
+    "color": [
+      177,
+      170,
+      164
+    ]
+  },
+  "boardgate_law": {
+    "finish": "timber",
+    "color": [
+      162,
+      138,
+      115
+    ]
+  },
+  "des_wigwamdoor": {
+    "finish": "timber",
+    "color": [
+      115,
+      44,
+      33
+    ]
+  },
+  "pierdoor02_law": {
+    "finish": "timber",
+    "color": [
+      121,
+      113,
+      99
+    ]
+  },
+  "lasjmdoorgud": {
+    "finish": "timber",
+    "color": [
+      74,
+      74,
+      74
+    ]
+  },
+  "sw_barndoor1": {
+    "finish": "timber",
+    "color": [
+      99,
+      97,
+      90
+    ]
+  },
+  "cj_scor_door": {
+    "finish": "timber",
+    "color": [
+      63,
+      63,
+      74
+    ]
+  },
+  "shutterclosed_law": {
+    "finish": "timber",
+    "color": [
+      57,
+      52,
+      57
+    ]
+  },
+  "des_thfdoor": {
+    "finish": "timber",
+    "color": [
+      145,
+      142,
+      120
+    ]
+  },
+  "pierdoor01_law": {
+    "finish": "timber",
+    "color": [
+      107,
+      98,
+      90
+    ]
+  },
+  "cj_kitchdoor": {
+    "finish": "timber",
+    "color": [
+      115,
+      75,
+      49
+    ]
+  },
+  "drvin_door2": {
+    "finish": "timber",
+    "color": [
+      123,
+      117,
+      99
+    ]
+  },
+  "shackdoor01": {
+    "finish": "timber",
+    "color": [
+      110,
+      93,
+      74
+    ],
+    "brace": true
+  },
+  "des_adobedoor2": {
+    "finish": "timber",
+    "color": [
+      123,
+      138,
+      137
+    ],
+    "brace": true
+  },
+  "sl_prisongate1": {
+    "finish": "timber",
+    "color": [
+      117,
+      83,
+      74
+    ]
+  },
+  "cj_wooddoor4": {
+    "finish": "timber",
+    "color": [
+      109,
+      109,
+      107
+    ],
+    "brace": true
+  },
+  "ws_cheapodoor2": {
+    "finish": "timber",
+    "color": [
+      134,
+      134,
+      132
+    ],
+    "brace": true
+  },
+  "cj_wooddoor5": {
+    "finish": "timber",
+    "color": [
+      90,
+      71,
+      51
+    ]
+  },
+  "cj_wooddoor1": {
+    "finish": "timber",
+    "color": [
+      109,
+      130,
+      107
+    ]
+  },
+  "cj_wooddoor2": {
+    "finish": "timber",
+    "color": [
+      106,
+      77,
+      65
+    ]
+  },
+  "kmwood_gate": {
+    "finish": "timber",
+    "color": [
+      49,
+      36,
+      28
+    ]
+  },
+  "comptdoor2": {
+    "finish": "glass",
+    "color": [
+      74,
+      77,
+      76
+    ]
+  },
+  "des_door2": {
+    "finish": "glass",
+    "color": [
+      74,
+      81,
+      86
+    ]
+  },
+  "des_door1": {
+    "finish": "glass",
+    "color": [
+      132,
+      138,
+      140
+    ]
+  },
+  "sf_spraydoor1": {
+    "finish": "glass",
+    "color": [
+      140,
+      138,
+      140
+    ],
+    "short": true
+  },
+  "sw_door07": {
+    "finish": "glass",
+    "color": [
+      41,
+      32,
+      24
+    ]
+  },
+  "vegasmoteldoor01_128": {
+    "finish": "glass",
+    "color": [
+      33,
+      36,
+      33
+    ]
+  },
+  "drvin_door1": {
+    "finish": "glass",
+    "color": [
+      49,
+      45,
+      38
+    ]
+  },
+  "shopdoor02_law": {
+    "finish": "glass",
+    "color": [
+      165,
+      162,
+      156
+    ]
+  },
+  "des_woodshopdoor1": {
+    "finish": "glass",
+    "color": [
+      181,
+      142,
+      82
+    ]
+  },
+  "des_greendoor": {
+    "finish": "glass",
+    "color": [
+      107,
+      138,
+      123
+    ]
+  },
+  "sl_dtdoor1": {
+    "finish": "glass",
+    "color": [
+      35,
+      40,
+      35
+    ]
+  },
+  "gragedoorkb1": {
+    "finish": "glass",
+    "color": [
+      181,
+      182,
+      181
+    ],
+    "short": true
+  },
+  "des_ntwndoor3": {
+    "finish": "glass",
+    "color": [
+      82,
+      77,
+      79
+    ]
+  },
+  "melrdoor01_law": {
+    "finish": "glass",
+    "color": [
+      107,
+      109,
+      101
+    ]
+  },
+  "crapdoor1_256": {
+    "finish": "glass",
+    "color": [
+      123,
+      117,
+      99
+    ]
+  },
+  "residentialdoor3_256": {
+    "finish": "glass",
+    "color": [
+      90,
+      105,
+      106
+    ]
+  },
+  "shopdoor01_law": {
+    "finish": "glass pair",
+    "color": [
+      140,
+      148,
+      132
+    ]
+  },
+  "sw_door17": {
+    "finish": "glass pair",
+    "color": [
+      54,
+      58,
+      54
+    ]
+  },
+  "sw_patiodoors": {
+    "finish": "glass pair",
+    "color": [
+      51,
+      52,
+      53
+    ]
+  },
+  "mp_bluemetaldoor_256": {
+    "finish": "glass pair",
+    "color": [
+      90,
+      89,
+      90
+    ]
+  },
+  "des_metaldoor1": {
+    "finish": "glass pair",
+    "color": [
+      57,
+      60,
+      60
+    ]
+  },
+  "bevdoor01_law": {
+    "finish": "glass pair",
+    "color": [
+      61,
+      66,
+      57
+    ]
+  },
+  "sl_stapldoor1": {
+    "finish": "glass pair",
+    "color": [
+      99,
+      121,
+      132
+    ]
+  },
+  "snpdsqdoor": {
+    "finish": "glass pair",
+    "color": [
+      53,
+      52,
+      41
+    ]
+  },
+  "hotdoor01_law": {
+    "finish": "glass pair",
+    "color": [
+      132,
+      125,
+      117
+    ]
+  },
+  "hirisedoor1_256": {
+    "finish": "glass pair",
+    "color": [
+      66,
+      67,
+      66
+    ]
+  },
+  "vegasclubdoor_128": {
+    "finish": "glass pair",
+    "color": [
+      16,
+      16,
+      16
+    ]
+  },
+  "halldoor01_law": {
+    "finish": "glass pair",
+    "color": [
+      148,
+      117,
+      107
+    ]
+  },
+  "gz_sf_door12b": {
+    "finish": "glass pair",
+    "color": [
+      156,
+      101,
+      107
+    ]
+  },
+  "plainwoodoor2": {
+    "finish": "glass pair",
+    "color": [
+      98,
+      70,
+      57
+    ]
+  },
+  "shopdoor3_64": {
+    "finish": "glass pair",
+    "color": [
+      99,
+      91,
+      84
+    ]
+  },
+  "nuhoteldoor02_128": {
+    "finish": "glass pair",
+    "color": [
+      57,
+      56,
+      57
+    ]
+  },
+  "alleydoor1": {
+    "finish": "louver",
+    "color": [
+      99,
+      103,
+      99
+    ]
+  },
+  "pierdoor03_law": {
+    "finish": "louver",
+    "color": [
+      134,
+      134,
+      132
+    ]
+  },
+  "dt_ind_door": {
+    "finish": "louver",
+    "color": [
+      148,
+      148,
+      140
+    ]
+  },
+  "alleydoor7": {
+    "finish": "louver",
+    "color": [
+      115,
+      114,
+      115
+    ]
+  },
+  "compdoor2_lae": {
+    "finish": "roller",
+    "color": [
+      198,
+      198,
+      202
+    ]
+  },
+  "comptdoor3": {
+    "finish": "roller",
+    "color": [
+      132,
+      134,
+      140
+    ]
+  },
+  "sw_barndoor2": {
+    "finish": "roller",
+    "color": [
+      88,
+      89,
+      82
+    ]
+  },
+  "gragedoorkb2": {
+    "finish": "roller",
+    "color": [
+      128,
+      136,
+      140
+    ]
+  },
+  "vengardoor01_sfw": {
+    "finish": "roller",
+    "color": [
+      173,
+      158,
+      140
+    ]
+  },
+  "firestation_rollerdoor2": {
+    "finish": "roller",
+    "color": [
+      104,
+      117,
+      115
+    ]
+  },
+  "vengardoor01_law": {
+    "finish": "roller",
+    "color": [
+      173,
+      159,
+      140
+    ]
+  }
+}
