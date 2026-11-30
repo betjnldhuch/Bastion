@@ -193,5 +193,13 @@
   "stormdrain3_ntlod": "stormdrain3_nt",
   "stormdrain4_nt_lod": "stormdrain4_nt",
   "vgnmetalwall1_lod": "vgnmetalwall1_256",
-  "wslod_hangar2": "wallgreyred128"
+  "wslod_hangar2": "wallgreyred128",
+  "lodws_carpark2": "ws_carpark2",
+  "lod_carpark2": "ws_carpark2",
+  "des_dirttrack1rlod": "des_dirttrack1r",
+  "des_dirttrack1lod": "des_dirttrack1",
+  "des_dirttrackllod": "des_dirttrackl",
+  "des_roadedge2lod": "des_roadedge2",
+  "des_roadedge1lod": "des_roadedge1",
+  "parking1plainlod": "parking1plain"
 }
