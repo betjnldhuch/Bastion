@@ -1,0 +1,364 @@
+{
+  "casinolightsyel_128": {
+    "finish": "bulbs",
+    "color": [
+      175,
+      180,
+      33
+    ],
+    "cols": 5,
+    "rows": 5,
+    "offset": true
+  },
+  "casinolights4_128": {
+    "finish": "bulbs",
+    "color": [
+      181,
+      29,
+      40
+    ],
+    "cols": 5,
+    "rows": 5,
+    "offset": true
+  },
+  "casinolightsblu_128": {
+    "finish": "bulbs",
+    "color": [
+      63,
+      29,
+      181
+    ],
+    "cols": 5,
+    "rows": 5,
+    "offset": true
+  },
+  "neon04_lawn": {
+    "finish": "bulbs",
+    "color": [
+      49,
+      134,
+      156
+    ],
+    "cols": 4,
+    "rows": 5,
+    "offset": false
+  },
+  "neon02_lawn": {
+    "finish": "bulbs",
+    "color": [
+      33,
+      114,
+      45
+    ],
+    "cols": 4,
+    "rows": 5,
+    "offset": false
+  },
+  "neon01_lawn": {
+    "finish": "bulbs",
+    "color": [
+      148,
+      65,
+      41
+    ],
+    "cols": 1,
+    "rows": 4,
+    "offset": false
+  },
+  "striplight01_128": {
+    "finish": "strips",
+    "color": [
+      231,
+      231,
+      239
+    ],
+    "rows": 3,
+    "vertical": false
+  },
+  "kb_spray_light1": {
+    "finish": "strips",
+    "color": [
+      192,
+      207,
+      214
+    ],
+    "rows": 4,
+    "vertical": false
+  },
+  "spotlight_64": {
+    "finish": "strips",
+    "color": [
+      181,
+      186,
+      142
+    ],
+    "rows": 6,
+    "vertical": false
+  },
+  "lights_64hv": {
+    "finish": "strips",
+    "color": [
+      170,
+      160,
+      132
+    ],
+    "rows": 4,
+    "vertical": true
+  },
+  "casinolights3_128": {
+    "finish": "strips",
+    "color": [
+      231,
+      227,
+      231
+    ],
+    "rows": 6,
+    "vertical": false
+  },
+  "neon05_lawn": {
+    "finish": "strips",
+    "color": [
+      49,
+      117,
+      135
+    ],
+    "rows": 12,
+    "vertical": false
+  },
+  "casinolights3_128n": {
+    "finish": "strips",
+    "color": [
+      218,
+      235,
+      239
+    ],
+    "rows": 4,
+    "vertical": false
+  },
+  "striplightspinky_256": {
+    "finish": "strips",
+    "color": [
+      214,
+      105,
+      214
+    ],
+    "rows": 14,
+    "vertical": false
+  },
+  "striplightsblu_256": {
+    "finish": "strips",
+    "color": [
+      68,
+      48,
+      165
+    ],
+    "rows": 14,
+    "vertical": false
+  },
+  "striplightsgreen_256": {
+    "finish": "strips",
+    "color": [
+      49,
+      162,
+      115
+    ],
+    "rows": 14,
+    "vertical": false
+  },
+  "striplightsorange_256": {
+    "finish": "strips",
+    "color": [
+      210,
+      125,
+      57
+    ],
+    "rows": 14,
+    "vertical": false
+  },
+  "striplightsred_256": {
+    "finish": "strips",
+    "color": [
+      211,
+      60,
+      71
+    ],
+    "rows": 14,
+    "vertical": false
+  },
+  "striplightsyel_256": {
+    "finish": "strips",
+    "color": [
+      195,
+      187,
+      74
+    ],
+    "rows": 14,
+    "vertical": false
+  },
+  "lightblue_64": {
+    "finish": "diffuser",
+    "color": [
+      173,
+      178,
+      198
+    ]
+  },
+  "lightred2_32": {
+    "finish": "diffuser",
+    "color": [
+      249,
+      48,
+      90
+    ]
+  },
+  "lightyellow2_32": {
+    "finish": "diffuser",
+    "color": [
+      239,
+      247,
+      49
+    ]
+  },
+  "lightpurple2_32": {
+    "finish": "diffuser",
+    "color": [
+      189,
+      48,
+      247
+    ]
+  },
+  "lightblue2_32": {
+    "finish": "diffuser",
+    "color": [
+      49,
+      188,
+      249
+    ]
+  },
+  "lightgreen2_32": {
+    "finish": "diffuser",
+    "color": [
+      115,
+      247,
+      49
+    ]
+  },
+  "lightgrey": {
+    "finish": "diffuser",
+    "color": [
+      247,
+      239,
+      247
+    ]
+  },
+  "was_scrpyd_light_yellow": {
+    "finish": "diffuser",
+    "color": [
+      255,
+      251,
+      123
+    ]
+  },
+  "trafficlight_64": {
+    "finish": "diffuser",
+    "color": [
+      206,
+      170,
+      16
+    ]
+  },
+  "keypad_light": {
+    "finish": "diffuser",
+    "color": [
+      38,
+      93,
+      33
+    ]
+  },
+  "sf_shipbulklight": {
+    "finish": "lens",
+    "color": [
+      99,
+      97,
+      99
+    ]
+  },
+  "ws_lightlens": {
+    "finish": "lens",
+    "color": [
+      148,
+      138,
+      101
+    ]
+  },
+  "a51_light1": {
+    "finish": "lens",
+    "color": [
+      148,
+      162,
+      148
+    ]
+  },
+  "trainwarninglight": {
+    "finish": "lens",
+    "color": [
+      57,
+      24,
+      24
+    ]
+  },
+  "des_tunnellight": {
+    "finish": "panes",
+    "color": [
+      170,
+      174,
+      156
+    ],
+    "cols": 2,
+    "rows": 1
+  },
+  "recessed_light_sf": {
+    "finish": "panes",
+    "color": [
+      255,
+      255,
+      255
+    ],
+    "cols": 6,
+    "rows": 3
+  },
+  "golf_lamp1": {
+    "finish": "panes",
+    "color": [
+      189,
+      197,
+      214
+    ],
+    "cols": 3,
+    "rows": 3
+  },
+  "cj_lamppost1": {
+    "finish": "pole",
+    "color": [
+      106,
+      105,
+      106
+    ]
+  },
+  "lamppost": {
+    "finish": "pole",
+    "color": [
+      189,
+      182,
+      181
+    ]
+  },
+  "lamppost2": {
+    "finish": "pole",
+    "color": [
+      189,
+      182,
+      181
+    ]
+  }
+}
