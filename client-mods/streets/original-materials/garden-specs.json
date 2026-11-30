@@ -1,0 +1,236 @@
+{
+  "grass_concpath_128hv": {
+    "finish": "paved",
+    "index": 3,
+    "color": [
+      148,
+      148,
+      148
+    ]
+  },
+  "grass_path_law": {
+    "finish": "paved",
+    "index": 5,
+    "color": [
+      172,
+      174,
+      173
+    ]
+  },
+  "grassdry_path_128hv": {
+    "finish": "paved",
+    "index": 15,
+    "color": [
+      161,
+      160,
+      159
+    ]
+  },
+  "sf_garden3": {
+    "finish": "paved",
+    "index": 18,
+    "color": [
+      118,
+      129,
+      82
+    ]
+  },
+  "grass_path_128hv": {
+    "finish": "paved",
+    "index": 20,
+    "color": [
+      123,
+      113,
+      96
+    ]
+  },
+  "grass_concpath2": {
+    "finish": "paved",
+    "index": 25,
+    "color": [
+      148,
+      150,
+      148
+    ]
+  },
+  "pavebsand256grassblended": {
+    "finish": "paved",
+    "index": 31,
+    "color": [
+      129,
+      121,
+      107
+    ]
+  },
+  "des_dirtgrassmixbmp": {
+    "finish": "grass",
+    "index": 6,
+    "color": [
+      134,
+      135,
+      104
+    ]
+  },
+  "bow_grass_gryard": {
+    "finish": "grass",
+    "index": 9,
+    "color": [
+      74,
+      91,
+      65
+    ]
+  },
+  "dt_bmx_grass": {
+    "finish": "grass",
+    "index": 23,
+    "color": [
+      115,
+      128,
+      77
+    ]
+  },
+  "oldflowerbed": {
+    "finish": "grass",
+    "index": 43,
+    "color": [
+      129,
+      105,
+      66
+    ]
+  },
+  "bow_church_dirt_to_grass_side_t": {
+    "finish": "earth",
+    "index": 8,
+    "color": [
+      145,
+      138,
+      115
+    ]
+  },
+  "desgreengrasstrckend": {
+    "finish": "earth",
+    "index": 12,
+    "color": [
+      99,
+      101,
+      74
+    ]
+  },
+  "grass4dirtytrans": {
+    "finish": "earth",
+    "index": 22,
+    "color": [
+      123,
+      127,
+      90
+    ]
+  },
+  "grass128hv_blend_": {
+    "finish": "earth",
+    "index": 24,
+    "color": [
+      90,
+      101,
+      46
+    ]
+  },
+  "bow_church_dirt_to_grass_side": {
+    "finish": "earth",
+    "index": 52,
+    "color": [
+      132,
+      132,
+      95
+    ]
+  },
+  "pav_brngrass": {
+    "finish": "stone",
+    "index": 32,
+    "color": [
+      167,
+      146,
+      123
+    ]
+  },
+  "ws_desgreengrass_pave": {
+    "finish": "stone",
+    "index": 37,
+    "color": [
+      156,
+      151,
+      126
+    ]
+  },
+  "parking2plain": {
+    "finish": "parking",
+    "index": 0,
+    "color": [
+      159,
+      160,
+      164
+    ]
+  },
+  "parking2": {
+    "finish": "parking",
+    "index": 1,
+    "color": [
+      156,
+      158,
+      159
+    ]
+  },
+  "parking1plain": {
+    "finish": "parking",
+    "index": 4,
+    "color": [
+      129,
+      129,
+      132
+    ]
+  },
+  "ws_carparknew2b": {
+    "finish": "parking",
+    "index": 28,
+    "color": [
+      74,
+      77,
+      74
+    ]
+  },
+  "sl_cparkbarrier1": {
+    "finish": "parking",
+    "index": 30,
+    "color": [
+      140,
+      130,
+      16
+    ]
+  },
+  "cparkvgn4_256": {
+    "finish": "parking",
+    "index": 38,
+    "color": [
+      134,
+      133,
+      123
+    ]
+  },
+  "cparkvgn3_256": {
+    "finish": "parking",
+    "index": 39,
+    "color": [
+      115,
+      117,
+      115
+    ]
+  },
+  "ws_carparknew2c": {
+    "finish": "parking",
+    "index": 53,
+    "color": [
+      131,
+      125,
+      110
+    ]
+  }
+}
