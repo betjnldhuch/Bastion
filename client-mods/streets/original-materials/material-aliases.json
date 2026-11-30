@@ -175,5 +175,15 @@
   "desmud_lod": "desmud",
   "sjmstairlod": "sjmstair",
   "sw_stairs1lod": "sw_stairs1",
-  "backstageceiling1_128lod": "backstageceiling1_128"
+  "backstageceiling1_128lod": "backstageceiling1_128",
+  "cratetop128lod": "cratetop128",
+  "lodfrateblue1_32": "frate_doors64128",
+  "lodfrateblue2_32": "frate64_blue",
+  "lodfratered1_32": "frate_doors128red",
+  "lodfratered2_32": "frate64_red",
+  "lodfrateyellow1_32": "frate_doors64yellow",
+  "lodfrateyellow2_32": "frate64_yellow",
+  "sw_container2_lod": "sw_container2",
+  "sw_container3_lod": "sw_container3",
+  "sw_container_lod": "sw_container"
 }
