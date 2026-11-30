@@ -1,0 +1,90 @@
+{
+  "curtain_sink2": {
+    "finish": "drape",
+    "color": [
+      156,
+      150,
+      131
+    ]
+  },
+  "windblind_law": {
+    "finish": "drape",
+    "color": [
+      145,
+      166,
+      156
+    ]
+  },
+  "caskdrape_law": {
+    "finish": "drape",
+    "color": [
+      115,
+      93,
+      148
+    ]
+  },
+  "cj_canvas2": {
+    "finish": "woven",
+    "color": [
+      151,
+      147,
+      134
+    ]
+  },
+  "pool_table_cloth": {
+    "finish": "woven",
+    "color": [
+      24,
+      105,
+      148
+    ]
+  },
+  "canvas22sjm": {
+    "finish": "woven",
+    "color": [
+      115,
+      158,
+      206
+    ]
+  },
+  "blue_fabric": {
+    "finish": "woven",
+    "color": [
+      62,
+      99,
+      134
+    ]
+  },
+  "cj-couchl2": {
+    "finish": "leather",
+    "color": [
+      52,
+      44,
+      41
+    ]
+  },
+  "cj-couchl1": {
+    "finish": "leather",
+    "color": [
+      62,
+      37,
+      32
+    ]
+  },
+  "kb_sofa_256": {
+    "finish": "leather",
+    "color": [
+      51,
+      60,
+      66
+    ]
+  },
+  "tablecloth": {
+    "finish": "checked",
+    "color": [
+      153,
+      48,
+      41
+    ]
+  }
+}
