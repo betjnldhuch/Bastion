@@ -154,6 +154,10 @@ from bridge_works import draw_bridge
 bridge_works_specs=json.loads((root/'bridge-specs.json').read_bytes())
 recipes['bridge_works']=tuple(bridge_works_specs)
 
+from port_fittings import draw_port
+port_fittings_specs=json.loads((root/'port-specs.json').read_bytes())
+recipes['port_fittings']=tuple(port_fittings_specs)
+
 from freight import draw_freight
 freight_specs = json.loads((root/'freight-specs.json').read_bytes())
 for key, spec in freight_specs.items():
@@ -265,6 +269,8 @@ def make(n,f,w,h):
         return draw_shared(n,shared_surfaces_specs[n],x/w,y/h,r,noise,fine)
     if n in bridge_works_specs:
         return draw_bridge(n,bridge_works_specs[n],x/w,y/h,r,noise,fine)
+    if n in port_fittings_specs:
+        return draw_port(n,port_fittings_specs[n],x/w,y/h,r,noise,fine)
     if n in freight_specs:
         return draw_freight(freight_specs[n],x/w,y/h,r,noise,fine)
     if n in utility_specs:
@@ -437,7 +443,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('bridge_works.py','bridge-specs.json','shared_surfaces.py','shared-specs.json','shop_shades.py','shade-specs.json','skull-rock-prompt.txt','warehouse_cases.py','case-specs.json','city_vents.py','vent-specs.json','matched-layouts.json','city_gardens.py','garden-specs.json','sports.py','sport-specs.json','city_tanks.py','tank-specs.json','metalwork.py','metalwork-specs.json','quarries.py','quarry-specs.json','city_fabrics.py','fabric-specs.json','city_lighting.py','lighting-specs.json','poster-prompts.json','city_piers.py','pier-specs.json','tideline-prompt.txt','city_transit.py','transit-specs.json','city_floors.py','city-floors.json','city_doors.py','door-specs.json','urban_roofs.py','urban-roofs.json','city_fronts.py','city-facades.json','cutout_alpha.py','cutout-masks.json','cutout-prompts.json','freight.py','freight-specs.json','street-expansion.json','utility_surfaces.py','utility-specs.json','fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
+    for dependency in ('port_fittings.py','port-specs.json','bridge_works.py','bridge-specs.json','shared_surfaces.py','shared-specs.json','shop_shades.py','shade-specs.json','skull-rock-prompt.txt','warehouse_cases.py','case-specs.json','city_vents.py','vent-specs.json','matched-layouts.json','city_gardens.py','garden-specs.json','sports.py','sport-specs.json','city_tanks.py','tank-specs.json','metalwork.py','metalwork-specs.json','quarries.py','quarry-specs.json','city_fabrics.py','fabric-specs.json','city_lighting.py','lighting-specs.json','poster-prompts.json','city_piers.py','pier-specs.json','tideline-prompt.txt','city_transit.py','transit-specs.json','city_floors.py','city-floors.json','city_doors.py','door-specs.json','urban_roofs.py','urban-roofs.json','city_fronts.py','city-facades.json','cutout_alpha.py','cutout-masks.json','cutout-prompts.json','freight.py','freight-specs.json','street-expansion.json','utility_surfaces.py','utility-specs.json','fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
