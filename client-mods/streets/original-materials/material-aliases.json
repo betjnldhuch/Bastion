@@ -201,5 +201,7 @@
   "des_dirttrackllod": "des_dirttrackl",
   "des_roadedge2lod": "des_roadedge2",
   "des_roadedge1lod": "des_roadedge1",
-  "parking1plainlod": "parking1plain"
+  "parking1plainlod": "parking1plain",
+  "des_dustconclod": "des_dustconc",
+  "lodconcrete": "block2"
 }
