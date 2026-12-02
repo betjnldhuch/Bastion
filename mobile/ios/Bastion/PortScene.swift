@@ -1,4 +1,5 @@
 import SceneKit
+import simd
 import UIKit
 import SwiftUI
 
@@ -14,6 +15,9 @@ final class PortScene: NSObject, ObservableObject {
     private let palletBox = SCNNode()
     private var world = PortWorld()
     private var textures: [String: UIImage] = [:]
+    private lazy var streaming = PortStreamingIndex(map: world.map)
+    private var activeSectors: [PortSector: SCNNode] = [:]
+    private lazy var roofGeometry = loadRoof()
     private var displayLink: CADisplayLink?
     private var previous: CFTimeInterval = 0
     private var phase: Float = 0
@@ -107,6 +111,7 @@ final class PortScene: NSObject, ObservableObject {
         avatar.position = SCNVector3(p.x, 0, p.z)
         avatar.eulerAngles.y = world.yaw
         refreshCamera()
+        updateMapSectors()
         let target = world.target
         marker.position = SCNVector3(target.x, 0.055, target.z)
         parcel.isHidden = !world.carrying
@@ -174,7 +179,7 @@ final class PortScene: NSObject, ObservableObject {
         for i in -3...3 {
             box((0.10, 0.012, 1.25), (0.02, 0.012, Float(i) * world.map.halfDepth * 0.27), 0xc1ac74)
         }
-        buildMapObjects()
+        updateMapSectors()
 
         let pickup = world.map.pickup
         palletBox.position = SCNVector3(pickup.x, 0, pickup.z)
@@ -232,24 +237,87 @@ final class PortScene: NSObject, ObservableObject {
         surface.roughness.contents = material == .concrete ? 0.95 : 0.65
     }
 
-    private func buildMapObjects() {
-        for item in world.map.objects {
+    private func loadRoof() -> SCNGeometry? {
+        guard let mesh = try? PortMesh.roof() else { return nil }
+        let count = mesh.positions.count / 3
+        let vertices = (0..<count).map { i in
+            SIMD3<Float>(mesh.positions[i*3], mesh.positions[i*3+1], mesh.positions[i*3+2])
+        }
+        var normals = Array(repeating: SIMD3<Float>(0, 0, 0), count: count)
+        for i in stride(from: 0, to: mesh.indices.count, by: 3) {
+            let a = Int(mesh.indices[i]), b = Int(mesh.indices[i+1]), c = Int(mesh.indices[i+2])
+            let n = simd_cross(vertices[b] - vertices[a], vertices[c] - vertices[a])
+            normals[a] += n; normals[b] += n; normals[c] += n
+        }
+        let points = vertices.map { SCNVector3($0.x, $0.y, $0.z) }
+        let normalPoints = normals.map { n -> SCNVector3 in
+            let v = simd_length(n) > 0.00001 ? simd_normalize(n) : SIMD3<Float>(0, 1, 0)
+            return SCNVector3(v.x, v.y, v.z)
+        }
+        let uv = (0..<count).map { CGPoint(x: CGFloat(mesh.uv[$0*2]), y: CGFloat(mesh.uv[$0*2+1])) }
+        let data = mesh.indices.withUnsafeBufferPointer { Data(buffer: $0) }
+        let element = SCNGeometryElement(data: data, primitiveType: .triangles,
+                                         primitiveCount: mesh.indices.count / 3, bytesPerIndex: 4)
+        let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: points),
+            SCNGeometrySource(normals: normalPoints), SCNGeometrySource(textureCoordinates: uv)], elements: [element])
+        let material = SCNMaterial()
+        material.diffuse.contents = externalRoofTexture() ?? texture(.darkSteel)
+        material.diffuse.wrapS = .repeat
+        material.diffuse.wrapT = .repeat
+        geometry.materials = [material]
+        return geometry
+    }
+
+    private func externalRoofTexture() -> UIImage? {
+        guard let texture = try? PortTexture.roof(),
+              let provider = CGDataProvider(data: Data(texture.rgba) as CFData),
+              let image = CGImage(width: texture.width, height: texture.height,
+                  bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: texture.width * 4,
+                  space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return nil }
+        return UIImage(cgImage: image)
+    }
+
+    private func updateMapSectors() {
+        let wanted = streaming.visible(near: world.position, previous: Set(activeSectors.keys))
+        for sector in Array(activeSectors.keys) where !wanted.contains(sector) {
+            activeSectors.removeValue(forKey: sector)?.removeFromParentNode()
+        }
+        for sector in wanted where activeSectors[sector] == nil {
+            let root = SCNNode()
+            root.name = "sector_\(sector.x)_\(sector.z)"
+            buildMapObjects(streaming.groups[sector] ?? [], parent: root)
+            scene.rootNode.addChildNode(root)
+            activeSectors[sector] = root
+        }
+    }
+
+    private func buildMapObjects(_ objects: [PortMapObject], parent: SCNNode) {
+        for item in objects {
             let node = box((item.width, item.height, item.depth),
                            (item.x, item.baseY + item.height / 2, item.z), 0xffffff,
-                           bevel: item.model == .container ? 0.035 : 0)
+                           parent: parent, bevel: item.model == .container ? 0.035 : 0)
             node.name = item.id
             applyTexture(item.material, to: node, repeatCount: item.model == .warehouse ? 3 : 1)
             if item.model == .container && item.height > 0.2 {
                 for rib in 1...7 {
                     let x = item.x - item.width / 2 + Float(rib) * item.width / 8
                     box((0.05, item.height - 0.12, 0.035),
-                        (x, item.baseY + item.height / 2, item.z + item.depth / 2), 0x303b40)
+                        (x, item.baseY + item.height / 2, item.z + item.depth / 2), 0x303b40, parent: parent)
                 }
             } else if item.model == .warehouse {
+                if let geometry = roofGeometry {
+                    let roof = SCNNode(geometry: geometry)
+                    roof.position = SCNVector3(item.x, item.baseY + item.height, item.z)
+                    roof.scale = SCNVector3(item.width + 0.16, 0.8, item.depth + 0.16)
+                    parent.addChildNode(roof)
+                }
                 for j in 0..<3 {
                     box((0.50, 0.6, 0.045),
                         (item.x + Float(j - 1) * item.width / 4,
-                         item.baseY + item.height * 0.65, item.z + item.depth / 2 + 0.025), 0xe6b96f)
+                         item.baseY + item.height * 0.65, item.z + item.depth / 2 + 0.025), 0xe6b96f, parent: parent)
                 }
             }
         }
