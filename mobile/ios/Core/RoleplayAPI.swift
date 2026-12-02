@@ -44,10 +44,33 @@ struct GameDialog: Decodable {
     }
     var listHeader: String? { style == 5 ? body.components(separatedBy: "\n").first : nil }
     var isTable: Bool { style == 4 || style == 5 }
+    var isInventory: Bool {
+        style == 5 && title.hasPrefix("Сумка") && columns.first == "Вещь"
+    }
     var columns: [String] { listHeader?.components(separatedBy: "\t") ?? [] }
     func cells(at row: Int) -> [String] {
         guard rows.indices.contains(row) else { return [] }
         return rows[row].components(separatedBy: "\t")
+    }
+}
+
+enum InventoryIcon {
+    static func symbol(for name: String) -> String {
+        switch name.lowercased() {
+        case "бургер", "хот-дог", "пицца": return "fork.knife"
+        case "вода", "пиво": return "waterbottle"
+        case "аптечка", "бинт": return "cross.case"
+        case "ремкомплект", "домкрат": return "wrench.and.screwdriver"
+        case "цветы": return "leaf"
+        case "игральные кости": return "die.face.5"
+        case "маска": return "theatermasks"
+        case "материалы": return "shippingbox"
+        case "семена конопли", "марихуана": return "leaf"
+        case "рыба": return "fish"
+        case "паспорт", "медкарта", "лицензии", "выписка из тира": return "doc.text"
+        case "канистра бензина": return "fuelpump"
+        default: return name.lowercased().hasPrefix("одежда:") ? "tshirt" : "shippingbox"
+        }
     }
 }
 
