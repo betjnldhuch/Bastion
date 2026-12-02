@@ -143,7 +143,8 @@ def verify(client, udp, server_password):
             "accepted": False, "row": -1, "text": "", "sequence": client.state["sequence"] + 1})
     else:
         assert client.state["messages"] != previous_messages, "Empty inventory must reply through game chat"
-    time.sleep(0.3)
+    # The real Pawn gamemode limits commands to one every 500 ms.
+    time.sleep(0.65)
     action = {"text": "/help", "sequence": client.state["sequence"] + 1}
     result = client.call("chat", action)
     assert result["dialog"], "The normal Bastion /help command should open its dialog"
