@@ -219,6 +219,11 @@ from depot_shops import draw_depot
 depot_shops_specs=json.loads((root/'depot-specs.json').read_bytes())
 recipes['depot_shops']=tuple(depot_shops_specs)
 
+from civic_placards import KEYS as civic_keys, draw_placard
+recipes['civic_placards'] = civic_keys
+from service_surfaces import KEYS as service_keys, draw_service
+recipes['service_surfaces'] = service_keys
+
 from freight import draw_freight
 freight_specs = json.loads((root/'freight-specs.json').read_bytes())
 for key, spec in freight_specs.items():
@@ -365,6 +370,10 @@ def make(n,f,w,h):
         return draw_boardwalk(n,boardwalk_fronts_specs[n],x/w,y/h,r,noise,fine)
     if n in depot_shops_specs:
         return draw_depot(n,depot_shops_specs[n],x/w,y/h,r,noise,fine)
+    if f == 'civic_placards':
+        return draw_placard(n,w,h)
+    if f == 'service_surfaces':
+        return draw_service(n,x/w,y/h,r,noise,fine)
     if n in freight_specs:
         return draw_freight(freight_specs[n],x/w,y/h,r,noise,fine)
     if n in utility_specs:
@@ -483,6 +492,9 @@ with ExitStack() as stack:
             alpha = family in ('wire_mesh','plant_cutout','metal_mesh')
             if not slots or any(bool(t[4]) != alpha for t in slots):continue
             ratios={round(t[2]/t[3],5) for t in slots}
+            if key == 'rooftiles1':
+                assert ratios == {1,2}
+                ratios = {2}
             if len(ratios)!=1:continue
             ratio=next(iter(ratios));w=int(512*min(1,ratio));h=int(512*min(1,1/ratio))
             path=src/(key+'.png')
@@ -520,7 +532,8 @@ with ExitStack() as stack:
             z.writestr(mobile_name,mobile)
             for n in set(t[0] for t in slots):
                 paths=[f'PC/pack/models/gta3.img/{d}.txd/{n}.tex' for name,d,*_ in slots if name==n]
-                old_path=next((p for p in paths if cached and p in previous.NameToInfo),None)
+                old_path=next((p for p in paths if cached and p in previous.NameToInfo
+                               and not (key=='rooftiles1' and '/lodcunty.txd/' in p)),None)
                 if old_path:
                     payload=previous.read(old_path)
                 else:
@@ -533,6 +546,9 @@ with ExitStack() as stack:
                 assert payload[32:64].partition(b'\0')[0].decode()==n
                 for _,d,*_ in (t for t in slots if t[0]==n):
                     native = payload
+                    if key == 'rooftiles1' and d == 'lodcunty':
+                        distant = im.resize((128,128),Image.Resampling.LANCZOS)
+                        native = encoder.encode_street_image(n,distant)
                     if key in native_masks:
                         mask = native_masks[key][d].encode('ascii')
                         native = payload[:64] + mask.ljust(32,b'\0') + payload[96:]
@@ -542,7 +558,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('open-mesh-masks.json','depot_shops.py','depot-specs.json','boardwalk_fronts.py','boardwalk-specs.json','pier-art-prompts.json','east_blocks.py','east-block-specs.json','fremont_trim.py','fremont-specs.json','marine_fittings.py','marine-specs.json','victorian_houses.py','victorian-specs.json','roof_decks.py','deck-specs.json','city_venues.py','venue-specs.json','pool_materials.py','pool-specs.json','site_notices.py','notice-specs.json','city_kitchens.py','kitchen-specs.json','salvage_yard.py','yard-specs.json','rubble-tile.png','litter-tile.png','waste-prompts.json','traffic_fixtures.py','traffic-specs.json','street_kiosks.py','kiosk-specs.json','city_equipment.py','equipment-specs.json','port_fittings.py','port-specs.json','bridge_works.py','bridge-specs.json','shared_surfaces.py','shared-specs.json','shop_shades.py','shade-specs.json','skull-rock-prompt.txt','warehouse_cases.py','case-specs.json','city_vents.py','vent-specs.json','matched-layouts.json','city_gardens.py','garden-specs.json','sports.py','sport-specs.json','city_tanks.py','tank-specs.json','metalwork.py','metalwork-specs.json','quarries.py','quarry-specs.json','city_fabrics.py','fabric-specs.json','city_lighting.py','lighting-specs.json','poster-prompts.json','city_piers.py','pier-specs.json','tideline-prompt.txt','city_transit.py','transit-specs.json','city_floors.py','city-floors.json','city_doors.py','door-specs.json','urban_roofs.py','urban-roofs.json','city_fronts.py','city-facades.json','cutout_alpha.py','cutout-masks.json','cutout-prompts.json','freight.py','freight-specs.json','street-expansion.json','utility_surfaces.py','utility-specs.json','fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
+    for dependency in ('civic_placards.py','service_surfaces.py','open-mesh-masks.json','depot_shops.py','depot-specs.json','boardwalk_fronts.py','boardwalk-specs.json','pier-art-prompts.json','east_blocks.py','east-block-specs.json','fremont_trim.py','fremont-specs.json','marine_fittings.py','marine-specs.json','victorian_houses.py','victorian-specs.json','roof_decks.py','deck-specs.json','city_venues.py','venue-specs.json','pool_materials.py','pool-specs.json','site_notices.py','notice-specs.json','city_kitchens.py','kitchen-specs.json','salvage_yard.py','yard-specs.json','rubble-tile.png','litter-tile.png','waste-prompts.json','traffic_fixtures.py','traffic-specs.json','street_kiosks.py','kiosk-specs.json','city_equipment.py','equipment-specs.json','port_fittings.py','port-specs.json','bridge_works.py','bridge-specs.json','shared_surfaces.py','shared-specs.json','shop_shades.py','shade-specs.json','skull-rock-prompt.txt','warehouse_cases.py','case-specs.json','city_vents.py','vent-specs.json','matched-layouts.json','city_gardens.py','garden-specs.json','sports.py','sport-specs.json','city_tanks.py','tank-specs.json','metalwork.py','metalwork-specs.json','quarries.py','quarry-specs.json','city_fabrics.py','fabric-specs.json','city_lighting.py','lighting-specs.json','poster-prompts.json','city_piers.py','pier-specs.json','tideline-prompt.txt','city_transit.py','transit-specs.json','city_floors.py','city-floors.json','city_doors.py','door-specs.json','urban_roofs.py','urban-roofs.json','city_fronts.py','city-facades.json','cutout_alpha.py','cutout-masks.json','cutout-prompts.json','freight.py','freight-specs.json','street-expansion.json','utility_surfaces.py','utility-specs.json','fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
