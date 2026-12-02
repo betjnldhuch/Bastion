@@ -50,6 +50,11 @@ final class RoleplaySession: ObservableObject {
         guard let state else { return }
         await act("chat", ChatRequest(text: text, sequence: state.sequence + 1))
     }
+    func move(dx: Double, dy: Double) async {
+        guard let state, state.testWalking == true, state.spawned, state.dialog == nil else { return }
+        await act("move", MoveRequest(dx: dx, dy: dy, sequence: state.sequence + 1))
+    }
+
     private func act<Body: Encodable>(_ name: String, _ body: Body) async {
         guard !busy, let api, let token else { return }
         let id = UUID()
@@ -121,6 +126,19 @@ struct RoleplayView: View {
                             Radar(world: world).frame(height: 200)
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            if world.testWalking == true && world.dialog == nil {
+                                VStack(spacing: 8) {
+                                    Text("Локальная тестовая ходьба").font(.caption.bold())
+                                    stepButton("arrow.up", "Север", dx: 0, dy: 1)
+                                    HStack(spacing: 16) {
+                                        stepButton("arrow.left", "Запад", dx: -1, dy: 0)
+                                        stepButton("arrow.down", "Юг", dx: 0, dy: -1)
+                                        stepButton("arrow.right", "Восток", dx: 1, dy: 0)
+                                    }
+                                    Text("Тестовая зона 2 м · без игровой геометрии")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }.frame(maxWidth: .infinity).disabled(session.busy)
+                            }
                             Text("Игровой чат").font(.headline)
                             ForEach(Array(world.messages.suffix(12).enumerated()), id: \.offset) { _, line in
                                 Text(visibleText(line)).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
@@ -171,6 +189,14 @@ struct RoleplayView: View {
             .onChange(of: phase) { if $0 == .background { session.leave() } }
             .onDisappear { session.leave() }
         }
+    }
+
+    private func stepButton(_ icon: String, _ label: String, dx: Double, dy: Double) -> some View {
+        Button {
+            Task { await session.move(dx: dx, dy: dy) }
+        } label: {
+            Image(systemName: icon).frame(width: 44, height: 44)
+        }.buttonStyle(.bordered).accessibilityLabel(label)
     }
 }
 
