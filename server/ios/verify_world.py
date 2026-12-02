@@ -116,6 +116,42 @@ def verify_vehicle_visibility(client):
                           {k: client.state[k] for k in ("x", "y", "z")}))
 
 
+def verify_drive(client):
+    # The route must remain unavailable on the normal RP map.
+    time.sleep(0.65)
+    client.state = client.call("state")
+    client.call("drive", {"action": "enter", "sequence": client.state["sequence"] + 1}, expected=403)
+    time.sleep(0.2)
+    client.state = client.call("chat", {"text": "/ios_drive_fixture", "sequence": client.state["sequence"] + 1})
+    for _ in range(40):
+        time.sleep(0.25)
+        client.state = client.call("state")
+        if client.state["testDrive"]["canEnter"]:
+            break
+    assert client.state["virtualWorld"] == 987654 and client.state["testDrive"]["canEnter"], client.state
+    client.state = client.call("drive", {"action": "enter", "sequence": client.state["sequence"] + 1})
+    car_id = client.state["testDrive"]["vehicleID"]
+    assert isinstance(car_id, int) and client.state["testDrive"]["canControl"], client.state
+    assert not client.state["testWalking"]
+    start = next(car for car in client.state["vehicles"] if car["id"] == car_id)
+    time.sleep(0.3)
+    client.call("drive", {"action": "step", "dx": 5, "dy": 0, "sequence": client.state["sequence"] + 1}, expected=400)
+    time.sleep(0.3)
+    action = {"action": "step", "dx": 1, "dy": 0, "sequence": client.state["sequence"] + 1}
+    client.state = client.call("drive", action)
+    car = next(car for car in client.state["vehicles"] if car["id"] == car_id)
+    assert abs(car["x"] - start["x"] - 0.35) < 0.05 and car["occupied"], car
+    assert abs(client.state["x"] - car["x"]) < 0.01
+    replay = client.call("drive", action)
+    assert abs(replay["x"] - client.state["x"]) < 0.01
+    time.sleep(0.3)
+    client.state = client.call("drive", {"action": "exit", "sequence": client.state["sequence"] + 1})
+    assert client.state["testDrive"]["vehicleID"] is None, client.state
+    car = next(car for car in client.state["vehicles"] if car["id"] == car_id)
+    assert not car["occupied"], car
+    print("PASS: reserved-world vehicle entry, driver sync, replay rejection and exit")
+
+
 def verify(client, udp, server_password):
     nick = "Test_Docker"
     account_password = "Port" + secrets.token_hex(4)
@@ -205,6 +241,7 @@ def verify(client, udp, server_password):
     assert not client.state["spawned"] and client.state["dialog"]["style"] == 3
     client.to_spawn(account_password)
     assert reported_count(udp) == 1
+    verify_drive(client)
     client.close()
     print("PASS: server password, registration, actual Pawn spawn, UDP player count, /help, repeat action, logout, incorrect and correct account password")
 
@@ -231,6 +268,22 @@ def run(archive, module, gamemodes, openssl):
         hook = b"AC_OnSpawn(playerid);"
         assert raw.count(hook) == 1
         raw = raw.replace(hook, b'SetTimerEx("IOSFixtureVehicles", 1000, false, "i", playerid);\n\t' + hook, 1)
+        command = b"public OnPlayerCommandText(playerid, cmdtext[])"
+        assert raw.count(command) == 1
+        # The command exists only in this temporary compiled test copy.
+        start = raw.index(b"{", raw.index(command))
+        raw = raw[:start+1] + b'''
+    if (!strcmp(cmdtext, "/ios_drive_fixture") && Player[playerid][pLogged])
+    {
+        SetPlayerVirtualWorld(playerid, 987654);
+        SetPlayerInterior(playerid, 0);
+        SetPlayerPos(playerid, 0.0, 0.0, 1000.0);
+        TogglePlayerControllable(playerid, true);
+        new car = CreateVehicle(411, 2.0, 0.0, 1000.0, 90.0, 1, 1, -1);
+        SetVehicleVirtualWorld(car, 987654);
+        return 1;
+    }
+''' + raw[start+1:]
         raw += b'''
 public IOSFixtureVehicles(playerid)
 {
@@ -270,7 +323,7 @@ public IOSFixtureVehicles(playerid)
                         "-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1",
                         "-keyout",str(key),"-out",str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         env = dict(os.environ, BASTION_IOS_CERT=str(cert), BASTION_IOS_KEY=str(key),
-                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp), BASTION_IOS_TEST_WALK="1")
+                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp), BASTION_IOS_TEST_WALK="1", BASTION_IOS_TEST_DRIVE="1")
         log = stage / "startup.log"
         with log.open("wb") as output:
             proc = subprocess.Popen([str(root / "omp-server.exe")],cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT)

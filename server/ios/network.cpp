@@ -57,7 +57,7 @@ struct Session {
     std::optional<Vector3> walkOrigin, driveOrigin;
     int walkWorld = -1, walkInterior = -1;
     int sequence = 0, revision = 0;
-    bool kicked = false, spawnOrdered = false;
+    bool kicked = false, spawnOrdered = false, driveExitOrdered = false;
     std::optional<Vector3> position, gps;
     std::optional<float> health, armour, angle;
     std::deque<std::string> messages;
@@ -94,7 +94,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     }
 
     IVehicle* currentTestCar(IPlayer& p, const Session& s) const {
-        if (!driveTestZone(p,s) || !s.driveOrigin || p.getState()!=PlayerState_Driver) return nullptr;
+        if (!driveTestZone(p,s) || s.driveExitOrdered || !s.driveOrigin || p.getState()!=PlayerState_Driver) return nullptr;
         auto* data=queryExtension<IPlayerVehicleData>(p);
         auto* car=data ? data->getVehicle() : nullptr;
         if (!car || data->getSeat()!=0 || car->getDriver()!=&p || car->getModel()!=411 ||
@@ -381,11 +381,13 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 // Recheck after the actual Pawn enter callback.
                 car=availableTestCar(*p,s);
                 if (!car || car->getID()!=carID) return errorReply(409,"Машина больше недоступна.");
+                s.driveExitOrdered=false;
                 s.driveOrigin=car->getPosition();
                 s.lastMove=s.touched;
                 if (!sendDriver(*p,s,*car,car->getPosition(),car->getZAngle()) ||
                     !currentTestCar(*p,s)) {
-                    s.driveOrigin.reset();
+                    // Keep the origin until sync has acknowledged any forced exit.
+                    if (p->getState()!=PlayerState_Driver) s.driveOrigin.reset();
                     return errorReply(409,"Сервер отклонил посадку.");
                 }
             } else if (action=="step") {
@@ -435,7 +437,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         if (s.kicked || (!force && now-s.lastSync<250ms)) return;
         s.lastSync=now;
         if (p.getState()==PlayerState_Driver && s.driveOrigin) {
-            if (auto* car=currentTestCar(p,s); car && !s.position) {
+            if (auto* car=currentTestCar(p,s); car && !s.position && !s.driveExitOrdered) {
                 sendDriver(p,s,*car,car->getPosition(),car->getZAngle());
                 return;
             }
@@ -465,6 +467,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
 
     void capture(Session& s, int id, Span<uint8_t> data) {
         if (id==Dialog) { ++s.revision; return; }
+        if (id==71) { if (s.driveOrigin) s.driveExitOrdered=true; return; } // RemovePlayerFromVehicle
         if (!data.data() || data.size()==0) return;
         NetworkBitStream bs(data.data(),unsigned((data.size()+7)/8),false);
         if (id==RequestSpawn || id==Spectate) {
