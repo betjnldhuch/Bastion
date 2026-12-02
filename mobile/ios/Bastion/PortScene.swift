@@ -8,6 +8,7 @@ final class PortScene: NSObject, ObservableObject {
     let scene = SCNScene()
     let camera = SCNNode()
     private let avatar = SCNNode()
+    private let vehicle = SCNNode()
     private let leftLeg = SCNNode()
     private let rightLeg = SCNNode()
     private let parcel = SCNNode()
@@ -27,11 +28,16 @@ final class PortScene: NSObject, ObservableObject {
     @Published private(set) var inRange = false
     @Published private(set) var holding = false
     @Published private(set) var count = 0
+    @Published private(set) var canJump = true
+    @Published private(set) var canUseVehicle = false
+    @Published private(set) var driving = false
+    @Published private(set) var speedKPH = 0
 
     override init() {
         super.init()
         buildPort()
         buildCharacter()
+        buildVehicle()
         refreshWorld()
     }
 
@@ -79,6 +85,17 @@ final class PortScene: NSObject, ObservableObject {
         refreshWorld()
     }
 
+    func jump() {
+        if world.jump() { refreshWorld() }
+    }
+
+    func toggleVehicle() {
+        if world.toggleVehicle() {
+            input = .zero
+            refreshWorld()
+        }
+    }
+
     func rotateCamera(by radians: Float) {
         guard radians.isFinite else { return }
         cameraYaw = (cameraYaw + radians).truncatingRemainder(dividingBy: 2 * .pi)
@@ -99,8 +116,8 @@ final class PortScene: NSObject, ObservableObject {
 
     private func refreshCamera() {
         let p = world.position
-        let focus = SCNVector3(p.x * 0.74, 0.25, p.z * 0.74 - 1)
-        camera.position = SCNVector3(focus.x + sin(cameraYaw) * 12, 12,
+        let focus = SCNVector3(p.x * 0.74, 0.25 + world.elevation, p.z * 0.74 - 1)
+        camera.position = SCNVector3(focus.x + sin(cameraYaw) * 12, 12 + world.elevation,
                                      focus.z + cos(cameraYaw) * 12)
         camera.look(at: focus)
         camera.camera?.orthographicScale = cameraZoom
@@ -108,17 +125,27 @@ final class PortScene: NSObject, ObservableObject {
 
     private func refreshWorld() {
         let p = world.position
-        avatar.position = SCNVector3(p.x, 0, p.z)
+        avatar.position = SCNVector3(p.x, world.elevation, p.z)
+        avatar.isHidden = world.driving
+        let car = world.vehiclePosition
+        vehicle.position = SCNVector3(car.x, world.map.ground(x: car.x, z: car.z), car.z)
+        vehicle.eulerAngles.y = world.vehicleYaw
         avatar.eulerAngles.y = world.yaw
         refreshCamera()
         updateMapSectors()
         let target = world.target
-        marker.position = SCNVector3(target.x, 0.055, target.z)
+        marker.position = SCNVector3(target.x, world.map.ground(x: target.x, z: target.z) + 0.055, target.z)
         parcel.isHidden = !world.carrying
         palletBox.isHidden = world.carrying
         if holding != world.carrying { holding = world.carrying }
         if inRange != world.canInteract { inRange = world.canInteract }
         if count != world.delivered { count = world.delivered }
+        let jumpAllowed = world.grounded && !world.carrying && !world.driving
+        if canJump != jumpAllowed { canJump = jumpAllowed }
+        if canUseVehicle != world.canUseVehicle { canUseVehicle = world.canUseVehicle }
+        if driving != world.driving { driving = world.driving }
+        let speed = Int(world.vehicleSpeed * 3.6)
+        if speedKPH != speed { speedKPH = speed }
     }
 
     private func color(_ hex: Int) -> UIColor {
@@ -170,6 +197,7 @@ final class PortScene: NSObject, ObservableObject {
         box((110, 0.3, 100), (0, -0.79, 0), 0x274e5a)
         let floor = box((world.map.halfWidth * 2, 0.65, world.map.halfDepth * 2), (0, -0.325, 0), 0x66635b)
         applyTexture(.concrete, to: floor, repeatCount: 6)
+        buildRamps()
         for side: Float in [-1, 1] {
             box((0.15, 0.08, world.map.halfDepth * 2 - 0.4), (side * (world.map.halfWidth - 0.2), 0.03, 0), 0xc39b46)
             for i in -2...2 {
@@ -320,6 +348,43 @@ final class PortScene: NSObject, ObservableObject {
                          item.baseY + item.height * 0.65, item.z + item.depth / 2 + 0.025), 0xe6b96f, parent: parent)
                 }
             }
+        }
+    }
+
+    private func buildRamps() {
+        for ramp in world.map.ramps ?? [] {
+            let w = ramp.width / 2, d = ramp.depth / 2
+            let vertices = [SCNVector3(-w,0,-d), SCNVector3(w,0,-d),
+                SCNVector3(-w,ramp.height,0), SCNVector3(w,ramp.height,0),
+                SCNVector3(-w,0,d), SCNVector3(w,0,d)]
+            let indices: [Int32] = [0,2,1,1,2,3,2,4,3,3,4,5]
+            let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices)],
+                                       elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
+            let mat = SCNMaterial()
+            mat.diffuse.contents = color(0xb9a078)
+            mat.isDoubleSided = true
+            mat.lightingModel = .constant
+            geometry.materials = [mat]
+            let node = SCNNode(geometry: geometry)
+            node.position = SCNVector3(ramp.x, 0.012, ramp.z)
+            scene.rootNode.addChildNode(node)
+        }
+    }
+
+    private func buildVehicle() {
+        scene.rootNode.addChildNode(vehicle)
+        box((1.35,0.42,1.8), (0,0.52,0), 0xc49a45, parent: vehicle, bevel: 0.09)
+        box((1.15,0.50,0.9), (0,0.94,0.15), 0x344452, parent: vehicle, bevel: 0.08)
+        for x: Float in [-0.64,0.64] {
+            for z: Float in [-0.65,0.65] {
+                let wheel = SCNNode(geometry: SCNCylinder(radius: 0.29, height: 0.20))
+                wheel.geometry?.firstMaterial?.diffuse.contents = color(0x25292d)
+                wheel.eulerAngles.z = .pi / 2
+                wheel.position = SCNVector3(x,0.29,z)
+                vehicle.addChildNode(wheel)
+            }
+            box((0.28,0.12,0.04), (x*0.7,0.55,-0.92), 0xffe0a0, parent: vehicle)
+            box((0.28,0.12,0.04), (x*0.7,0.55,0.92), 0x9d3434, parent: vehicle)
         }
     }
 
