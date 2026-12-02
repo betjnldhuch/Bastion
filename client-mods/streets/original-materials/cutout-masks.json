@@ -32,5 +32,67 @@
     "lae2coast_alpha": "deadpalm01_m",
     "lawnbush": "deadpalm01_m",
     "veg_fuzzyplant": "deadpalm01_m"
+  },
+  "kb_ivy2_256": {
+    "cinemart_alpha": "kb_ivy2_128a",
+    "ebeach_veg": "kb_ivy2_128a",
+    "gta_brokentrees": "kb_ivy2_256_alpha",
+    "gta_tree_boak": "",
+    "gta_tree_pine": "",
+    "hosbibal2sfw": "kb_ivy2_256_alpha",
+    "hotelbackpool_sfs": "kb_ivy2_256_alpha",
+    "laealpha": "kb_ivy2_128a",
+    "lahills_wiresnshit3": "kb_ivy2_128a",
+    "lawalphav": "kb_ivy2_128a",
+    "lawnest2": "kb_ivy2_128a",
+    "librest": "",
+    "mullho03a_lahills": "kb_ivy2_128a",
+    "stormd_fill": "kb_ivy2_128a",
+    "stormd_filllas2": "kb_ivy2_128a",
+    "veg_leaves": ""
+  },
+  "newtreed256": {
+    "des_trees": "Newtreed256a",
+    "gta_tree_boak": ""
+  },
+  "tree19mi": {
+    "gta_tree_oldpine": "",
+    "gta_tree_pine": "",
+    "gta_tree_pineprc": "tree19Ma",
+    "mtbtrackcs_t": "tree19Ma"
+  },
+  "newtreeleaves128": {
+    "badlands": "",
+    "beacliff_law2": "newtreeleaves128a",
+    "cw_tempstuffcs_t": "newtreeleaves128a",
+    "des_dinerw": "newtreeleaves128a",
+    "des_trees": "newtreeleaves128a",
+    "desn2_stud": "newtreeleaves128a",
+    "gta_proc_bush": "newtreeleaves128a",
+    "gta_tree_bevhills": "",
+    "gta_tree_boak": "",
+    "gta_tree_oak": "newtreeleaves128a",
+    "gtarock_deserts": "",
+    "laealpha": "newtreeleaves128a",
+    "lawest1": "newtreeleaves128a",
+    "lawwhitebuilds": "newtreeleaves128a",
+    "rodeo04_law2": "newtreeleaves128a",
+    "vgseflowers": "newtreeleaves128a"
+  },
+  "planta256": {
+    "cityhall_tr_lan": "planta256a",
+    "civic01_lan": "planta256a",
+    "civic02_lan": "planta256a",
+    "fosterflowers": "planta256a",
+    "gta_potplants": "",
+    "gta_tree_bevhills": "",
+    "gta_tree_palm": "",
+    "lae2coast_alpha": "planta256a",
+    "veg_fuzzyplant": "deadpalm01_m",
+    "vgnglfcrse1": "planta256a",
+    "vgsn_nitree": "planta256a"
+  },
+  "berrybush1": {
+    "gtatreeshi": ""
   }
 }
