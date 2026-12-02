@@ -85,6 +85,108 @@ struct PortMap: Decodable {
     static let training = (try? bundled()) ?? fallback
 }
 
+// Bundled assets only: no arbitrary file paths or remote resource downloads.
+enum PortAssets {
+    static func data(_ name: String, extension ext: String, maxBytes: Int) throws -> Data {
+        #if SWIFT_PACKAGE
+        let url = Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Maps")
+        #else
+        let url = Bundle.main.url(forResource: name, withExtension: ext)
+        #endif
+        guard let url else { throw PortMap.Invalid.missingResource }
+        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard size > 0, size <= maxBytes else { throw PortMap.Invalid.invalidMap }
+        let data = try Data(contentsOf: url)
+        guard data.count <= maxBytes else { throw PortMap.Invalid.invalidMap }
+        return data
+    }
+}
+
+struct PortMesh: Decodable {
+    let version: Int
+    let positions, uv: [Float]
+    let indices: [UInt32]
+
+    static func decode(_ data: Data) throws -> PortMesh {
+        guard data.count <= 2 * 1024 * 1024 else { throw PortMap.Invalid.invalidMap }
+        let mesh = try JSONDecoder().decode(Self.self, from: data)
+        let count = mesh.positions.count / 3
+        guard mesh.version == 1, (3...20000).contains(count), mesh.positions.count == count * 3,
+              mesh.uv.count == count * 2, (3...120000).contains(mesh.indices.count),
+              mesh.indices.count.isMultiple(of: 3),
+              mesh.positions.allSatisfy({ $0.isFinite && abs($0) <= 100 }),
+              mesh.uv.allSatisfy({ $0.isFinite && abs($0) <= 100 }),
+              mesh.indices.allSatisfy({ $0 < UInt32(count) }) else {
+            throw PortMap.Invalid.invalidMap
+        }
+        return mesh
+    }
+
+    static func roof() throws -> PortMesh {
+        try decode(PortAssets.data("warehouse-roof.mesh", extension: "json", maxBytes: 2 * 1024 * 1024))
+    }
+}
+
+struct PortTexture {
+    let width, height: Int
+    let rgba: [UInt8]
+
+    // Small, intentionally restricted P3 texture format for our own assets.
+    static func decode(_ data: Data) throws -> PortTexture {
+        guard data.count <= 1024 * 1024, let text = String(data: data, encoding: .utf8) else {
+            throw PortMap.Invalid.invalidMap
+        }
+        let words = text.split(whereSeparator: { $0.isWhitespace })
+        guard words.count >= 4, words[0] == "P3", let w = Int(words[1]), let h = Int(words[2]),
+              (1...256).contains(w), (1...256).contains(h), words[3] == "255",
+              words.count == 4 + w * h * 3 else { throw PortMap.Invalid.invalidMap }
+        var rgba: [UInt8] = []
+        rgba.reserveCapacity(w * h * 4)
+        for i in 0..<(w*h) {
+            for j in 0..<3 {
+                guard let channel = UInt8(words[4 + i * 3 + j]) else { throw PortMap.Invalid.invalidMap }
+                rgba.append(channel)
+            }
+            rgba.append(255)
+        }
+        return PortTexture(width: w, height: h, rgba: rgba)
+    }
+
+    static func roof() throws -> PortTexture {
+        try decode(PortAssets.data("roof-metal", extension: "ppm", maxBytes: 1024 * 1024))
+    }
+}
+
+struct PortSector: Hashable {
+    let x, z: Int
+    init(x: Int, z: Int) { self.x = x; self.z = z }
+    init(point: PortPoint) {
+        x = Int(floor(point.x / 16))
+        z = Int(floor(point.z / 16))
+    }
+    func distance(to other: PortSector) -> Int { max(abs(x - other.x), abs(z - other.z)) }
+}
+
+struct PortStreamingIndex {
+    let groups: [PortSector: [PortMapObject]]
+
+    init(map: PortMap) {
+        groups = Dictionary(grouping: map.objects) { PortSector(point: PortPoint(x: $0.x, z: $0.z)) }
+    }
+
+    // Keep an extra sector of hysteresis to avoid repeated load/unload at a border.
+    func visible(near point: PortPoint, previous: Set<PortSector>) -> Set<PortSector> {
+        guard point.x.isFinite, point.z.isFinite, abs(point.x) <= 10000, abs(point.z) <= 10000 else { return [] }
+        let center = PortSector(point: point)
+        return Set(groups.keys.filter { sector in
+            // Preserve large models that overlap the active region even if their center lies outside it.
+            let distance = sector.distance(to: center)
+            let reach = groups[sector]?.map { Int(ceil(max($0.width, $0.depth) / 32)) }.max() ?? 0
+            return distance <= 2 + reach + (previous.contains(sector) ? 1 : 0)
+        })
+    }
+}
+
 struct PortWorld {
     let map: PortMap
     static var halfWidth: Float { PortMap.training.halfWidth }
