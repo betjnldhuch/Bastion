@@ -39,7 +39,9 @@ bool playing(IPlayer& p) { return p.getState() == PlayerState_Spawned || p.getSt
 
 struct Session {
     std::string token, address;
-    Clock::time_point touched = Clock::now(), lastSync{}, lastAction{};
+    Clock::time_point touched = Clock::now(), lastSync{}, lastAction{}, lastMove{};
+    std::optional<Vector3> walkOrigin;
+    int walkWorld = -1, walkInterior = -1;
     int sequence = 0, revision = 0;
     bool kicked = false, spawnOrdered = false;
     std::optional<Vector3> position;
@@ -57,6 +59,13 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     std::map<int,Session> sessions_;
     std::map<std::string,Clock::time_point> lastJoin_, temporaryBans_;
     bool active_ = false;
+    bool testWalking_ = false;
+
+    bool canTestWalk(IPlayer& p, const Session& s) const {
+        auto* dialogs = queryExtension<IPlayerDialogData>(p);
+        return testWalking_ && s.address == "127.0.0.1" && playing(p) && !s.kicked
+            && !s.spawnOrdered && !s.position && (!dialogs || dialogs->getActiveID() == INVALID_DIALOG_ID);
+    }
 
     bool banned(const std::string& address) {
         auto& config = core_->getConfig();
@@ -108,7 +117,8 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
             }
         }
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
-                {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence}};
+                {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
+                {"testWalking",canTestWalk(p,s)}};
     }
 
     Reply join(Call& call) {
@@ -192,6 +202,26 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
             NetworkBitStream bs; bs.writeINT16(dialogID); bs.writeUINT8(call.data.value("accepted",false)?1:0);
             bs.writeINT16(row); bs.writeDynStr8(view(*input));
             if (!receive(*p,DialogAnswer,bs)) return errorReply(409,"Сервер отклонил ответ.");
+        } else if (call.operation=="move") {
+            if (!canTestWalk(*p,s)) return errorReply(403,"Ходьба доступна только в локальном тестовом режиме.");
+            const auto dx=call.data.value("dx",0.0), dy=call.data.value("dy",0.0);
+            const auto length=std::hypot(dx,dy);
+            if (!std::isfinite(length) || length<0.01 || length>1.001)
+                return errorReply(400,"Некорректное направление.");
+            if (s.touched-s.lastMove<250ms) return errorReply(429,"Слишком частые шаги.");
+            const auto pos=p->getPosition();
+            if (!s.walkOrigin || s.walkWorld!=p->getVirtualWorld() || s.walkInterior!=p->getInterior()) {
+                s.walkOrigin=pos;
+                s.walkWorld=p->getVirtualWorld();
+                s.walkInterior=p->getInterior();
+            }
+            // Fixed server-side step: never accept client coordinates, velocity, height or time.
+            const Vector3 target(pos.x+float(dx*0.45),pos.y+float(dy*0.45),pos.z);
+            if (glm::distance(*s.walkOrigin,target)>2.0f)
+                return errorReply(403,"Граница тестовой зоны.");
+            s.lastMove=s.touched;
+            s.position=target;
+            sync(*p,s,s.touched,true);
         } else if (call.operation=="chat") {
             if (!playing(*p)) return errorReply(403,"Сначала войди в мир.");
             auto text=gameText(call.data.value("text",std::string()),128);
@@ -205,12 +235,12 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         return {200,snapshot(*p,s)};
     }
 
-    void sync(IPlayer& p, Session& s, Clock::time_point now) {
+    void sync(IPlayer& p, Session& s, Clock::time_point now, bool force = false) {
         if (s.spawnOrdered) {
             s.spawnOrdered=false;
             NetworkBitStream bs; receive(p,Spawn,bs);
         }
-        if (s.kicked || !playing(p) || now-s.lastSync<250ms) return;
+        if (s.kicked || !playing(p) || (!force && now-s.lastSync<250ms)) return;
         s.lastSync=now;
         // Idle sync acknowledges only the position, orientation and vitals assigned by the server.
         const Vector3 pos=s.position.value_or(p.getPosition());
@@ -235,7 +265,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
             if (bs.readUINT32(value) && ((id==RequestSpawn && (value==1 || value==2)) || (id==Spectate && value==0))) s.spawnOrdered=true;
         } else if (id==SetPos || id==SetPosZ) {
             Vector3 pos;
-            if (bs.readPosVEC3(pos)) s.position=pos;
+            if (bs.readPosVEC3(pos)) { s.position=pos; s.walkOrigin.reset(); }
         } else if (id==Health || id==Armour || id==Facing) {
             float val;
             if (bs.readFLOAT(val) && std::isfinite(val)) (id==Health?s.health:(id==Armour?s.armour:s.angle))=val;
@@ -278,6 +308,7 @@ public:
             || !transport_.start(addr,port,cert,key)) {
             core_->logLn(LogLevel::Error,"[BastionIOS] Could not start TLS listener."); return;
         }
+        testWalking_ = std::string(addr) == "127.0.0.1" && std::string(setting("BASTION_IOS_TEST_WALK")) == "1";
         active_=true; core_->getEventDispatcher().addEventHandler(this);
         core_->logLn(LogLevel::Message,"[BastionIOS] Listening at %s:%d",addr,port);
     }
