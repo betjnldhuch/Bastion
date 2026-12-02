@@ -70,6 +70,31 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(Set(RoleplayShortcut.allCases.map(\.rawValue)).count, RoleplayShortcut.allCases.count)
     }
 
+    func testVehicleSnapshotAndInventoryIcons() throws {
+        let payload = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":3,
+        "nearby":[],"messages":[],"dialog":null,
+        "vehicles":[{"id":4,"model":411,"x":103,"y":204,"z":12,"angle":90},
+                    {"id":5,"model":999,"x":103,"y":204,"z":12,"angle":0},
+                    {"id":6,"model":400,"x":500,"y":200,"z":10,"angle":0}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        let vehicles = try XCTUnwrap(world.vehicles)
+        let point = try XCTUnwrap(LocalWorldPoint(vehicle: vehicles[0], relativeTo: world))
+        XCTAssertEqual(point.x, 3)
+        XCTAssertEqual(point.y, 2)
+        XCTAssertEqual(point.z, -4)
+        XCTAssertEqual(vehicles[0].heading, Float.pi / 2, accuracy: 0.001)
+        XCTAssertNil(LocalWorldPoint(vehicle: vehicles[1], relativeTo: world))
+        XCTAssertNil(LocalWorldPoint(vehicle: vehicles[2], relativeTo: world))
+        XCTAssertEqual(InventoryIcon.symbol(for: "Вода"), "waterbottle")
+        XCTAssertEqual(InventoryIcon.symbol(for: "Одежда: скин 10"), "tshirt")
+        XCTAssertEqual(InventoryIcon.symbol(for: "Неизвестно"), "shippingbox")
+        let dialog = GameDialog(id: 1, revision: 1, style: 5, title: "Сумка (сытость 80%)",
+                                body: "Вещь\tКол-во\tЧто даёт\nВода\t2/5\tПить", first: "Выбрать", second: "Закрыть")
+        XCTAssertTrue(dialog.isInventory)
+    }
+
     func testNearbyPlayerProjectionUsesServerAltitudeAndNorthAxis() throws {
         let payload = #"""
         {"nick":"Ivan_Petrov","spawned":true,"x":1500,"y":-1700,"z":20,"sequence":2,
