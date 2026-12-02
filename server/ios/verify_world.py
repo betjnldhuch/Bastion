@@ -1,0 +1,184 @@
+"""Start a disposable Windows open.mp server with Bastion's real Pawn gamemode."""
+import argparse
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import ssl
+import struct
+import subprocess
+import tempfile
+import time
+import uuid
+import zipfile
+
+
+def free_port(kind):
+    with socket.socket(socket.AF_INET, kind) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class Client:
+    def __init__(self, port, cert):
+        self.port = port
+        self.ssl = ssl.create_default_context(cafile=str(cert))
+        self.token = ""
+        self.state = None
+
+    def call(self, op, data=None, expected=200):
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        conn = http.client.HTTPSConnection("127.0.0.1", self.port, context=self.ssl, timeout=8)
+        try:
+            conn.request("POST", "/bastion/v1/" + op, json.dumps(data or {}).encode(), headers)
+            response = conn.getresponse()
+            body = json.loads(response.read())
+            assert response.status == expected, (op, response.status, body.get("error"))
+            return body
+        finally:
+            conn.close()
+
+    def join(self, nickname, server_password):
+        reply = self.call("join", {"nick": nickname, "installation": str(uuid.uuid4()), "serverPassword": server_password})
+        self.token = reply["token"]
+        self.state = reply["state"]
+        assert len(self.token) == 64 and self.state["nick"] == nickname
+
+    def respond(self, password):
+        dialog = self.state["dialog"]
+        list_mode = dialog["style"] in (2, 4, 5)
+        rows = dialog["body"].splitlines()
+        text = password if dialog["style"] == 3 else ""
+        if list_mode:
+            title = rows[1 if dialog["style"] == 5 else 0]
+            text = title.split("\t")[0]
+        data = {"id": dialog["id"], "revision": dialog["revision"], "accepted": True,
+                "row": 0 if list_mode else -1, "text": text, "sequence": self.state["sequence"] + 1}
+        time.sleep(0.19)
+        self.state = self.call("dialog", data)
+
+    def to_spawn(self, password):
+        for _ in range(32):
+            if self.state["spawned"]:
+                return
+            if self.state["dialog"]:
+                self.respond(password)
+            else:
+                time.sleep(0.2)
+                self.state = self.call("state")
+        raise AssertionError("The real gamemode did not spawn the player")
+
+    def close(self):
+        self.call("leave")
+        self.call("state", expected=401)
+        self.token = ""
+
+
+def reported_count(port):
+    octets = socket.inet_aton("127.0.0.1")
+    header = b"SAMP" + octets + struct.pack("<H", port) + b"i"
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(2)
+        sock.sendto(header, ("127.0.0.1", port))
+        data, _ = sock.recvfrom(4096)
+    assert data[:11] == header
+    return int.from_bytes(data[12:14], "little")
+
+
+def verify(client, udp, server_password):
+    nick = "Test_Docker"
+    account_password = "Port" + secrets.token_hex(4)
+    client.call("join", {"nick": nick, "installation": str(uuid.uuid4()), "serverPassword": "wrong"}, expected=403)
+    time.sleep(2.2)
+    client.join(nick, server_password)
+    assert not client.state["spawned"] and client.state["dialog"]
+    client.call("chat", {"text": "/stats", "sequence": 1}, expected=403)
+    client.to_spawn(account_password)
+    assert reported_count(udp) == 1, "The ordinary open.mp query should see the native player"
+    assert sum(abs(client.state[k]) for k in ("x", "y", "z")) > 1
+    time.sleep(0.25)
+    action = {"text": "/help", "sequence": client.state["sequence"] + 1}
+    result = client.call("chat", action)
+    assert result["dialog"], "The normal Bastion /help command should open its dialog"
+    assert client.call("chat", action)["sequence"] == result["sequence"]
+    client.close()
+    time.sleep(2.3)
+    assert reported_count(udp) == 0
+    client.join(nick, server_password)
+    assert client.state["dialog"]["style"] == 3, "Returning player should get a password dialog"
+    client.respond("WrongPass")
+    assert not client.state["spawned"] and client.state["dialog"]["style"] == 3
+    client.to_spawn(account_password)
+    assert reported_count(udp) == 1
+    client.close()
+    print("PASS: server password, registration, actual Pawn spawn, UDP player count, /help, repeat action, logout, incorrect and correct account password")
+
+
+def run(archive, module, gamemodes, openssl):
+    expected = "db44b6cedc78e79fa4c7470ec81186ad9e880ad34529ae78fddfea70ec603223"
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected, "Unexpected open.mp distribution"
+    with tempfile.TemporaryDirectory(prefix="bastion-ios-test-") as directory:
+        stage = Path(directory)
+        with zipfile.ZipFile(archive) as package:
+            package.extractall(stage)
+        root = stage / "Server"
+        shutil.copy2(module, root / "components" / "BastionIOS.dll")
+        compiler = root / "qawno" / "pawncc.exe"
+        subprocess.run([str(compiler), "rp.pwn", "-i" + str(root / "qawno" / "include"), "-i.",
+                        "-o" + str(root / "gamemodes" / "rp.amx"), "-d3", "-;+", "-(+"],
+                       cwd=gamemodes, check=True)
+        udp, tcp = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_STREAM)
+        server_password = secrets.token_hex(8)
+        cfg_path = root / "config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+        cfg.update(announce=False, enable_query=True, password=server_password)
+        cfg["network"].update(bind="127.0.0.1", port=udp)
+        cfg["pawn"].update(main_scripts=["rp 1"], side_scripts=[], legacy_plugins=[])
+        cfg["rcon"].update(enable=False, password=secrets.token_hex(16))
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        cert, key = stage / "test.crt", stage / "test.key"
+        subprocess.run([openssl,"req","-x509","-nodes","-newkey","rsa:2048","-days","1",
+                        "-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1",
+                        "-keyout",str(key),"-out",str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        env = dict(os.environ, BASTION_IOS_CERT=str(cert), BASTION_IOS_KEY=str(key),
+                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp))
+        log = stage / "startup.log"
+        with log.open("wb") as output:
+            proc = subprocess.Popen([str(root / "omp-server.exe")],cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT)
+            try:
+                client = Client(tcp, cert)
+                for _ in range(90):
+                    if proc.poll() is not None:
+                        raise RuntimeError("Game server exited before accepting connections")
+                    try:
+                        client.call("state",expected=401)
+                        break
+                    except OSError:
+                        time.sleep(0.5)
+                else:
+                    raise RuntimeError("HTTPS listener did not start")
+                verify(client,udp,server_password)
+            except Exception:
+                output.flush()
+                print(log.read_bytes().decode("cp1251", errors="replace")[-5000:].encode("ascii","backslashreplace").decode())
+                raise
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                proc.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("module", type=Path)
+    parser.add_argument("gamemodes", type=Path)
+    parser.add_argument("openssl")
+    args = parser.parse_args()
+    run(args.archive.resolve(), args.module.resolve(), args.gamemodes.resolve(), args.openssl)

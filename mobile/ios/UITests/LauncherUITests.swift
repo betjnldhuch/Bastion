@@ -1,7 +1,7 @@
 import XCTest
 
 final class LauncherUITests: XCTestCase {
-    func testOpensBuiltInPortAndReturnsToLauncher() {
+    private func openLauncherWithNickname() -> XCUIApplication {
         let app = XCUIApplication()
         app.launch()
         let nickname = app.textFields["nickname"]
@@ -12,6 +12,11 @@ final class LauncherUITests: XCTestCase {
         } else {
             nickname.typeText("Ivan_Petrov\n")
         }
+        return app
+    }
+
+    func testOpensBuiltInPortAndReturnsToLauncher() {
+        let app = openLauncherWithNickname()
         let enter = app.buttons["enterPort"]
         if !enter.isHittable { app.swipeUp() }
         XCTAssertTrue(enter.isEnabled)
@@ -19,5 +24,15 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["portTitle"].waitForExistence(timeout: 8))
         app.buttons["exitPort"].tap()
         XCTAssertTrue(enter.waitForExistence(timeout: 6))
+    }
+
+    func testOpensFirstPartyGameConnection() {
+        let app = openLauncherWithNickname()
+        let online = app.buttons["enterOnline"]
+        if !online.isHittable { app.swipeUp() }
+        online.tap()
+        XCTAssertTrue(app.textFields["onlineAddress"].waitForExistence(timeout: 6))
+        app.buttons["Выйти"].tap()
+        XCTAssertTrue(online.waitForExistence(timeout: 6))
     }
 }

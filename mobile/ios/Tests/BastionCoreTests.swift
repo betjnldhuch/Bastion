@@ -31,6 +31,22 @@ final class BastionCoreTests: XCTestCase {
         return reply
     }
 
+    func testRoleplayEndpointUsesOnlyTheConfiguredHTTPSOrigin() {
+        let text = "server = Город | 127.0.0.1 | 7777\nios = 127.0.0.1:7777 | https://rp.example:8443/"
+        XCTAssertEqual(RoleplayEndpoint.catalog(text)["127.0.0.1:7777"]?.url.absoluteString, "https://rp.example:8443")
+        for value in ["http://rp.example", "https://user:pass@rp.example", "https://rp.example/redirect", "https://rp.example/?token=x"] {
+            XCTAssertNil(RoleplayEndpoint(value))
+        }
+    }
+
+    func testServerDialogRowsAndAuthoritativeWorld() throws {
+        let payload = #"{"nick":"Ivan_Petrov","spawned":false,"x":0,"y":0,"z":0,"sequence":1,"nearby":[],"messages":["Привет"],"dialog":{"id":7,"revision":3,"style":5,"title":"Куда?","body":"Место\tЦена\nВокзал\t0\nДом\t10\n","first":"Войти","second":"Назад"}}"#
+        let state = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        XCTAssertFalse(state.spawned)
+        XCTAssertEqual(state.dialog?.listHeader, "Место\tЦена")
+        XCTAssertEqual(state.dialog?.rows, ["Вокзал\t0", "Дом\t10"])
+    }
+
     func testQueryRejectsUnrelatedAndTruncatedReplies() throws {
         let header = ServerQuery.request(address: [127, 0, 0, 1], port: 7777)
         XCTAssertEqual(header, [83,65,77,80,127,0,0,1,97,30,105])

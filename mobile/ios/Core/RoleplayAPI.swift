@@ -1,0 +1,117 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+struct RoleplayEndpoint: Hashable {
+    let url: URL
+    init?(_ text: String) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var parts = URLComponents(string: value), parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
+              parts.query == nil, parts.fragment == nil, parts.path.isEmpty || parts.path == "/",
+              parts.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+        parts.scheme = "https"
+        parts.path = ""
+        guard let parsed = parts.url else { return nil }
+        url = parsed
+    }
+
+    static func catalog(_ text: String) -> [String: RoleplayEndpoint] {
+        var result: [String: RoleplayEndpoint] = [:]
+        for line in Catalog.lines(text) {
+            let entry = line.split(separator: "=", maxSplits: 1)
+            guard entry.count == 2, entry[0].trimmingCharacters(in: .whitespaces).lowercased() == "ios" else { continue }
+            let pair = entry[1].split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard pair.count == 2, let split = pair[0].lastIndex(of: ":"),
+                  let game = ServerEndpoint(host: String(pair[0][..<split]), port: String(pair[0][pair[0].index(after: split)...])),
+                  let endpoint = RoleplayEndpoint(pair[1]) else { continue }
+            result[game.address] = endpoint
+        }
+        return result
+    }
+}
+
+struct GameDialog: Decodable {
+    let id, revision, style: Int
+    let title, body, first, second: String
+    var isList: Bool { [2, 4, 5].contains(style) }
+    var rows: [String] {
+        var result = body.components(separatedBy: "\n")
+        if result.last == "" { result.removeLast() }
+        if style == 5 && !result.isEmpty { result.removeFirst() }
+        return result
+    }
+    var listHeader: String? { style == 5 ? body.components(separatedBy: "\n").first : nil }
+}
+
+struct NearbyPlayer: Decodable {
+    let name: String
+    let x, y: Double
+}
+
+struct WorldSnapshot: Decodable {
+    let nick: String
+    let spawned: Bool
+    let x, y, z: Double
+    let dialog: GameDialog?
+    let messages: [String]
+    let nearby: [NearbyPlayer]
+    let sequence: Int
+}
+
+struct JoinRequest: Encodable { let nick, serverPassword, installation: String }
+struct EmptyRequest: Encodable { }
+struct DialogRequest: Encodable {
+    let id, revision, sequence, row: Int
+    let accepted: Bool
+    let text: String
+}
+struct ChatRequest: Encodable { let text: String; let sequence: Int }
+struct GameLogin: Decodable { let token: String; let state: WorldSnapshot }
+struct EmptyResponse: Decodable { }
+struct GameFailure: Error, LocalizedError {
+    let code: Int
+    let text: String
+    var errorDescription: String? { text }
+}
+
+private final class SameServer: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+final class RoleplayAPI {
+    let endpoint: RoleplayEndpoint
+    private let session: URLSession
+    init(_ endpoint: RoleplayEndpoint) {
+        self.endpoint = endpoint
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 12
+        session = URLSession(configuration: config, delegate: SameServer(), delegateQueue: nil)
+    }
+    deinit { session.invalidateAndCancel() }
+
+    func post<Body: Encodable, Output: Decodable>(_ operation: String, token: String? = nil,
+                                                  body: Body, as: Output.Type) async throws -> Output {
+        let base = endpoint.url.appendingPathComponent("bastion/v1")
+        var request = URLRequest(url: base.appendingPathComponent(operation))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else {
+            let result = try? JSONDecoder().decode([String:String].self, from: data)
+            throw GameFailure(code: http.statusCode, text: result?["error"] ?? "Сервер вернул HTTP \(http.statusCode).")
+        }
+        return try JSONDecoder().decode(Output.self, from: data)
+    }
+}
