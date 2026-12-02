@@ -39,7 +39,7 @@ bool Transport::start(const char* bind, int port, const char* cert, const char* 
         }
         respond(future.get());
     };
-    for (auto name : {"join","state","dialog","chat","leave"})
+    for (auto name : {"join","state","dialog","chat","move","leave"})
         server_->Post(std::string("/bastion/v1/") + name, endpoint);
     if (!server_->bind_to_port(bind, port)) return false;
     listener_ = std::thread([this] { server_->listen_after_bind(); });
