@@ -92,7 +92,7 @@ def reported_count(port):
 
 
 def verify_vehicle_visibility(client):
-    """The test-only side script places a visible, distant and other-world vehicle."""
+    """The disposable gamemode places nearby, distant and other-world vehicles."""
     for _ in range(40):
         time.sleep(0.25)
         client.state = client.call("state")
@@ -102,14 +102,18 @@ def verify_vehicle_visibility(client):
         visible, far, hidden = map(int, markers[-1].split()[1:])
         vehicles = client.state["vehicles"]
         ids = {car["id"] for car in vehicles}
+        distances = [sum((car[k] - client.state[k]) ** 2 for k in ("x", "y", "z")) for car in vehicles]
+        assert all(a <= b + 0.02 for a, b in zip(distances, distances[1:])), "Closest vehicles must be sent first"
         assert far not in ids and hidden not in ids, "Vehicle snapshot must not leak other-world or distant vehicles"
         if visible not in ids:
             continue
         car = next(car for car in vehicles if car["id"] == visible)
         assert car["model"] == 411 and all(isinstance(car[k], (int, float)) for k in ("x", "y", "z", "angle"))
         assert len(vehicles) <= 48
+        assert isinstance(car["occupied"], bool) and isinstance(car["health"], (int, float))
         return
-    raise AssertionError(("Expected fixture vehicle did not stream", markers, client.state.get("vehicles"),\n                          {k: client.state[k] for k in ("x", "y", "z")}))
+    raise AssertionError(("Expected fixture vehicle did not stream", markers, client.state.get("vehicles"),
+                          {k: client.state[k] for k in ("x", "y", "z")}))
 
 
 def verify(client, udp, server_password):

@@ -6,6 +6,7 @@
 #include <openssl/rand.h>
 #include "transport.hpp"
 #include "text.hpp"
+#include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <map>
@@ -120,16 +121,28 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         }
         // Only send vehicles already streamed to this player by open.mp.
         if (spawned && vehicles_) {
+            std::vector<std::pair<float, IVehicle*>> candidates;
             for (auto* v : *vehicles_) {
                 if (v->getVirtualWorld() != p.getVirtualWorld() || v->getInterior() != p.getInterior()
                     || !v->isStreamedInForPlayer(p) || v->isDead() || v->isRespawning()) continue;
                 const auto at = v->getPosition();
                 const auto angle = v->getZAngle();
-                if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z)
-                    || !std::isfinite(angle) || glm::distance(pos,at)>80) continue;
+                const auto distance = glm::distance(pos,at);
+                if (!std::isfinite(distance) || !std::isfinite(angle) || distance>80) continue;
+                candidates.emplace_back(distance,v);
+            }
+            const auto count = std::min<size_t>(48,candidates.size());
+            std::partial_sort(candidates.begin(),candidates.begin()+count,candidates.end(),
+                [](const auto& a, const auto& b) {
+                    return a.first == b.first ? a.second->getID()<b.second->getID() : a.first<b.first;
+                });
+            for (size_t i=0;i<count;++i) {
+                auto* v=candidates[i].second;
+                const auto at=v->getPosition();
+                const auto health=v->getHealth();
                 vehicles.push_back({{"id",v->getID()},{"model",v->getModel()},
-                    {"x",at.x},{"y",at.y},{"z",at.z},{"angle",angle}});
-                if (vehicles.size()>=48) break;
+                    {"x",at.x},{"y",at.y},{"z",at.z},{"angle",v->getZAngle()},
+                    {"occupied",v->isOccupied()},{"health",std::isfinite(health)?Json(health):Json(nullptr)}});
             }
         }
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},

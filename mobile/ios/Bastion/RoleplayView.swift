@@ -156,6 +156,27 @@ struct RoleplayView: View {
                             } else {
                                 Radar(world: world).frame(height: 200)
                             }
+                            if !world.nearestVehicles.isEmpty {
+                                DisclosureGroup("Транспорт рядом") {
+                                    ForEach(Array(world.nearestVehicles.prefix(5)), id: \.id) { car in
+                                        HStack {
+                                            Image(systemName: "car.fill").foregroundStyle(.orange)
+                                            VStack(alignment: .leading) {
+                                                Text("ID \(car.id) · модель \(car.model)").font(.caption.bold())
+                                                if let occupied = car.occupied {
+                                                    Text(occupied ? "Занят" : "Свободен").font(.caption2)
+                                                }
+                                            }
+                                            Spacer()
+                                            if let distance = car.distance(from: world) {
+                                                Text("\(distance, specifier: "%.1f") м").font(.caption.monospacedDigit())
+                                            }
+                                        }.padding(.vertical, 3)
+                                    }
+                                    Text("Просмотр транспорта — посадка и управление пока недоступны.")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }.font(.subheadline)
+                            }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             if world.testWalking == true && world.dialog == nil {
@@ -387,7 +408,7 @@ private struct Radar: View {
                 grid.move(to: CGPoint(x: 0,y: center.y+d)); grid.addLine(to: CGPoint(x: size.width,y: center.y+d))
                 ctx.stroke(grid, with: .color(.white.opacity(0.12)))
             }
-            for vehicle in world.vehicles ?? [] {
+            for vehicle in world.nearestVehicles {
                 guard let point = LocalWorldPoint(vehicle: vehicle, relativeTo: world) else { continue }
                 let px = center.x + CGFloat(point.x)*step/20
                 let py = center.y + CGFloat(point.z)*step/20
@@ -507,7 +528,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 others.removeValue(forKey: name)?.removeFromParentNode()
             }
             var visibleCars = Set<Int>()
-            for car in (world.vehicles ?? []).prefix(48) {
+            for car in world.nearestVehicles {
                 guard let p = LocalWorldPoint(vehicle: car, relativeTo: world),
                       visibleCars.insert(car.id).inserted else { continue }
                 // Pool IDs can be reused after a vehicle is destroyed.

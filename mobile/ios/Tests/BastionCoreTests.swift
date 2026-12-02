@@ -70,6 +70,23 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(Set(RoleplayShortcut.allCases.map(\.rawValue)).count, RoleplayShortcut.allCases.count)
     }
 
+    func testNearestVehicleSelectionAndOptionalStatus() throws {
+        let data = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,
+        "nearby":[],"messages":[],"dialog":null,"vehicles":[
+        {"id":5,"model":411,"x":130,"y":200,"z":10,"angle":0},
+        {"id":2,"model":400,"x":103,"y":204,"z":10,"angle":0,"occupied":true,"health":925},
+        {"id":1,"model":400,"x":100,"y":205,"z":10,"angle":0},
+        {"id":3,"model":400,"x":500,"y":200,"z":10,"angle":0}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(data.utf8))
+        XCTAssertEqual(world.nearestVehicles.map(\.id), [1,2,5])
+        XCTAssertEqual(world.nearestVehicles[1].distance(from: world), 5)
+        XCTAssertEqual(world.nearestVehicles[1].occupied, true)
+        XCTAssertEqual(world.nearestVehicles[1].health, 925)
+        XCTAssertNil(world.nearestVehicles[0].occupied)
+    }
+
     func testVehicleSilhouettes() {
         XCTAssertEqual(VehicleSilhouette(model: 411), .sports)
         XCTAssertEqual(VehicleSilhouette(model: 514), .truck)

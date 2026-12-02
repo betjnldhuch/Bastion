@@ -127,6 +127,14 @@ enum VehicleSilhouette: String {
 struct NearbyVehicle: Decodable {
     let id, model: Int
     let x, y, z, angle: Double
+    let occupied: Bool?
+    let health: Double?
+
+    func distance(from world: WorldSnapshot) -> Double? {
+        guard isValid else { return nil }
+        let d = hypot(hypot(x-world.x, y-world.y), z-world.z)
+        return d.isFinite && d <= 81 ? d : nil
+    }
 
     var heading: Float {
         Float(angle.truncatingRemainder(dividingBy: 360) * .pi / 180)
@@ -181,6 +189,16 @@ struct WorldSnapshot: Decodable {
     let testWalking: Bool?
     let health, armour: Double?
     let vehicles: [NearbyVehicle]?
+
+    var nearestVehicles: [NearbyVehicle] {
+        var seen = Set<Int>()
+        return (vehicles ?? []).compactMap { car -> (NearbyVehicle, Double)? in
+            guard let distance = car.distance(from: self), seen.insert(car.id).inserted else { return nil }
+            return (car, distance)
+        }.sorted { a, b in
+            a.1 == b.1 ? a.0.id < b.0.id : a.1 < b.1
+        }.prefix(48).map { $0.0 }
+    }
 }
 
 enum RoleplayShortcut: String, CaseIterable {
