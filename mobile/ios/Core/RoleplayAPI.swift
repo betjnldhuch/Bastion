@@ -183,6 +183,8 @@ struct NearbyPlayer: Decodable {
     let name: String
     let x, y: Double
     let z: Double?
+    let heading: Double?
+    let skin, vehicleID, seat: Int?
 }
 
 // A local floating origin avoids large world coordinates in the renderer.
@@ -278,6 +280,8 @@ struct WorldSnapshot: Decodable {
     let gps: GPSWaypoint?
     let checkpoint, raceCheckpoint: GameCheckpoint?
     let virtualWorld, interior: Int?
+    let heading: Double?
+    let skin: Int?
 
     var usesOutdoorMap: Bool {
         virtualWorld == 0 && interior == 0 && BastionMapProjection.normalized(x: x, y: y) != nil
@@ -339,6 +343,25 @@ struct DialogRequest: Encodable {
     let text: String
 }
 struct ChatRequest: Encodable { let text: String; let sequence: Int }
+// Screen stick uses x right / z down; open.mp uses x east / y north.
+struct WalkIntent: Equatable {
+    let dx, dy: Double
+    init?(x: Double, down: Double) {
+        let magnitude = hypot(x,down)
+        guard magnitude.isFinite, magnitude > 0.12 else { return nil }
+        let divisor = max(1,magnitude)
+        dx = x/divisor
+        dy = -down/divisor
+    }
+}
+
+enum PlayerOrientation {
+    static func radians(_ heading: Double?) -> Float? {
+        guard let heading, heading.isFinite else { return nil }
+        return Float(heading.truncatingRemainder(dividingBy:360) * .pi / 180)
+    }
+}
+
 struct MoveRequest: Encodable { let dx, dy: Double; let sequence: Int }
 struct GameLogin: Decodable { let token: String; let state: WorldSnapshot }
 struct EmptyResponse: Decodable { }

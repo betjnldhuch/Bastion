@@ -54,22 +54,29 @@ final class RoleplaySession: ObservableObject {
         guard let state else { return }
         await act("chat", ChatRequest(text: text, sequence: state.sequence + 1))
     }
-    func move(dx: Double, dy: Double) async {
-        guard let state, state.testWalking == true, state.spawned, state.dialog == nil else { return }
-        await act("move", MoveRequest(dx: dx, dy: dy, sequence: state.sequence + 1))
+    @discardableResult
+    func move(dx: Double, dy: Double) async -> Bool {
+        guard let state, state.testWalking == true, state.spawned, state.dialog == nil else { return false }
+        return await act("move", MoveRequest(dx: dx, dy: dy, sequence: state.sequence + 1))
     }
 
-    private func act<Body: Encodable>(_ name: String, _ body: Body) async {
-        guard !busy, let api, let token else { return }
+    @discardableResult
+    private func act<Body: Encodable>(_ name: String, _ body: Body) async -> Bool {
+        guard !busy, let api, let token else { return false }
         let id = UUID()
         generation = id // Invalidate an older poll that might still be in flight.
         busy = true
         message = ""
         do {
             let result = try await api.post(name, token: token, body: body, as: WorldSnapshot.self)
-            if generation == id { state = result }
-        } catch { if generation == id { show(error) } }
-        if generation == id { busy = false }
+            guard generation == id else { return false }
+            state = result
+            busy = false
+            return true
+        } catch {
+            if generation == id { show(error); busy = false }
+            return false
+        }
     }
     private func show(_ error: Error) {
         if let failure = error as? GameFailure {
@@ -103,6 +110,7 @@ struct RoleplayView: View {
     @State private var chat = ""
     @State private var viewMode = 0
     @State private var mapZoom = 1.0
+    @State private var walkingIntent: WalkIntent?
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
     @StateObject private var session = RoleplaySession()
     @Environment(\.dismiss) private var dismiss
@@ -245,15 +253,11 @@ struct RoleplayView: View {
                             if world.testWalking == true && world.dialog == nil {
                                 VStack(spacing: 8) {
                                     Text("Локальная тестовая ходьба").font(.caption.bold())
-                                    stepButton("arrow.up", "Север", dx: 0, dy: 1)
-                                    HStack(spacing: 16) {
-                                        stepButton("arrow.left", "Запад", dx: -1, dy: 0)
-                                        stepButton("arrow.down", "Юг", dx: 0, dy: -1)
-                                        stepButton("arrow.right", "Восток", dx: 1, dy: 0)
-                                    }
+                                    TestWalkStick { walkingIntent = $0 }
+                                    Text("Удерживай направление для шагов").font(.caption2)
                                     Text("Тестовая зона 2 м · без игровой геометрии")
                                         .font(.caption2).foregroundStyle(.secondary)
-                                }.frame(maxWidth: .infinity).disabled(session.busy)
+                                }.frame(maxWidth: .infinity)
                             }
                             Text("Игровой чат").font(.headline)
                             ForEach(Array(world.messages.suffix(12).enumerated()), id: \.offset) { _, line in
@@ -297,22 +301,54 @@ struct RoleplayView: View {
             .navigationTitle("Bastion RP").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Выйти") { dismiss() } } }
             .task {
+                var lastPoll = Date.distantPast
                 while !Task.isCancelled {
-                    await session.poll()
-                    do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                    if phase == .active, let intent = walkingIntent,
+                       session.state?.testWalking == true, session.state?.dialog == nil {
+                        if !session.busy {
+                            if !(await session.move(dx: intent.dx, dy: intent.dy)) { walkingIntent = nil }
+                        }
+                        do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+                    } else {
+                        walkingIntent = nil
+                        if Date().timeIntervalSince(lastPoll) >= 1 {
+                            lastPoll = Date()
+                            await session.poll()
+                        }
+                        // Wake more quickly when the test stick is being used.
+                        do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+                    }
                 }
             }
-            .onChange(of: phase) { if $0 == .background { session.leave() } }
-            .onDisappear { session.leave() }
+            .onChange(of: phase) { if $0 != .active { walkingIntent = nil }; if $0 == .background { session.leave() } }
+            .onDisappear { walkingIntent = nil; session.leave() }
         }
     }
 
-    private func stepButton(_ icon: String, _ label: String, dx: Double, dy: Double) -> some View {
-        Button {
-            Task { await session.move(dx: dx, dy: dy) }
-        } label: {
-            Image(systemName: icon).frame(width: 44, height: 44)
-        }.buttonStyle(.bordered).accessibilityLabel(label)
+}
+
+private struct TestWalkStick: View {
+    let changed: (WalkIntent?) -> Void
+    @GestureState private var touch: CGSize = .zero
+    var body: some View {
+        ZStack {
+            Circle().fill(.black.opacity(0.32)).overlay(Circle().strokeBorder(.orange, lineWidth: 2))
+            Circle().fill(.orange).frame(width: 36,height: 36)
+                .offset(x: touch.width * 30,y: touch.height * 30)
+        }.frame(width: 112,height: 112)
+            .contentShape(Circle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($touch) { value, state, _ in
+                    let x = (value.location.x-56)/56
+                    let y = (value.location.y-56)/56
+                    let scale = max(1,hypot(x,y))
+                    state = CGSize(width:x/scale,height:y/scale)
+                })
+            .onChange(of: touch) { value in
+                changed(WalkIntent(x:Double(value.width),down:Double(value.height)))
+            }
+            .onDisappear { changed(nil) }
+            .accessibilityLabel("Тестовый джойстик")
     }
 }
 
@@ -729,6 +765,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             // Anchor the local avatar at the origin while the grid and peers follow actual coordinates.
             grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),
                                        -0.9, Float(world.y.truncatingRemainder(dividingBy: 5)))
+            if let heading = PlayerOrientation.radians(world.heading) { own.eulerAngles.y = heading }
+            let streamedIDs = Set(world.nearestVehicles.map(\.id))
             var seen = Set<String>()
             let teleported = previousPosition.map {
                 hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10
@@ -738,18 +776,29 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 guard let point = LocalWorldPoint(player: player, relativeTo: world),
                       seen.insert(player.name).inserted else { continue }
                 let target = SCNVector3(point.x, point.y, point.z)
-                if let node = others[player.name] {
-                    SCNTransaction.begin()
-                    SCNTransaction.animationDuration = teleported ? 0 : 0.20
-                    node.position = target
-                    SCNTransaction.commit()
-                } else {
-                    let node = avatar(color: UIColor(red: 0.22, green: 0.72, blue: 0.82, alpha: 1))
-                    node.addChildNode(nameplate(player.name))
-                    node.position = target
+                let existing = others[player.name]
+                let node = existing ?? SCNNode()
+                if existing == nil {
+                    let body = avatar(color: UIColor(red: 0.22, green: 0.72, blue: 0.82, alpha: 1))
+                    body.name = "body"
+                    node.addChildNode(body)
+                    let plate = nameplate(player.name)
+                    plate.name = "plate"
+                    node.addChildNode(plate)
                     scene.rootNode.addChildNode(node)
                     others[player.name] = node
                 }
+                let insideCar = player.vehicleID.map { streamedIDs.contains($0) } ?? false
+                SCNTransaction.begin()
+                SCNTransaction.animationDuration = teleported || existing == nil ? 0 : 0.20
+                node.position = target
+                if let heading = PlayerOrientation.radians(player.heading) {
+                    let delta = heading-node.eulerAngles.y
+                    node.eulerAngles.y += atan2(sin(delta),cos(delta))
+                }
+                node.childNode(withName:"body",recursively:false)?.isHidden = insideCar
+                node.childNode(withName:"plate",recursively:false)?.position.y = insideCar ? 2.2 : 1.05
+                SCNTransaction.commit()
             }
             for name in Array(others.keys) where !seen.contains(name) {
                 others.removeValue(forKey: name)?.removeFromParentNode()

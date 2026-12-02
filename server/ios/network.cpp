@@ -40,6 +40,14 @@ std::string makeToken() {
     return token;
 }
 bool playing(IPlayer& p) { return p.getState() == PlayerState_Spawned || p.getState() == PlayerState_OnFoot; }
+// Remote drivers and passengers are visible too; this does not enable native driving.
+bool visiblePlayer(IPlayer& p) {
+    return playing(p) || p.getState()==PlayerState_Driver || p.getState()==PlayerState_Passenger;
+}
+Json playerHeading(IPlayer& p) {
+    const float angle = p.getRotation().ToEuler().z;
+    return std::isfinite(angle) ? Json(angle) : Json(nullptr);
+}
 
 struct Session {
     std::string token, address;
@@ -113,11 +121,23 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         const auto pos = p.getPosition();
         if (spawned) {
             for (auto* other : core_->getPlayers().entries()) {
-                if (other == &p || !playing(*other) || other->getVirtualWorld() != p.getVirtualWorld()
+                if (other == &p || !visiblePlayer(*other) || other->getVirtualWorld() != p.getVirtualWorld()
                     || other->getInterior() != p.getInterior() || !other->isStreamedInForPlayer(p)) continue;
                 auto at = other->getPosition();
-                if (glm::distance(pos, at) > 80) continue;
-                nearby.push_back({{"name",utf8(plain(other->getName()))},{"x",at.x},{"y",at.y},{"z",at.z}});
+                const auto distance = glm::distance(pos,at);
+                if (!std::isfinite(distance) || distance>80) continue;
+                Json vehicleID=nullptr, seat=nullptr;
+                if (other->getState()==PlayerState_Driver || other->getState()==PlayerState_Passenger) {
+                    if (auto* vd=queryExtension<IPlayerVehicleData>(*other)) {
+                        if (auto* car=vd->getVehicle(); car && car->getVirtualWorld()==p.getVirtualWorld()
+                            && car->getInterior()==p.getInterior() && car->isStreamedInForPlayer(p)) {
+                            vehicleID=car->getID(); seat=vd->getSeat();
+                        }
+                    }
+                }
+                nearby.push_back({{"name",utf8(plain(other->getName()))},{"x",at.x},{"y",at.y},{"z",at.z},
+                    {"heading",playerHeading(*other)},{"skin",other->getSkin()},
+                    {"vehicleID",vehicleID},{"seat",seat}});
                 if (nearby.size() == 48) break;
             }
         }
@@ -166,6 +186,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
                 {"virtualWorld",p.getVirtualWorld()},{"interior",p.getInterior()},
+                {"heading",playerHeading(p)},{"skin",p.getSkin()},
                 {"testWalking",canTestWalk(p,s)},{"vehicles",vehicles},
                 {"gps",spawned && s.gps ? Json{{"x",s.gps->x},{"y",s.gps->y},{"z",s.gps->z}} : Json(nullptr)},
                 {"checkpoint",checkpoint},{"raceCheckpoint",raceCheckpoint},
@@ -283,6 +304,9 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 return errorReply(403,"Граница тестовой зоны.");
             s.lastMove=s.touched;
             s.position=target;
+            // GTA yaw is 0 north and 90 west. Only the isolated movement test
+            // may choose its heading; normal sessions remain server controlled.
+            s.angle=float(std::fmod(std::atan2(-dx,dy)*180.0/3.141592653589793+360.0,360.0));
             sync(*p,s,s.touched,true);
         } else if (call.operation=="chat") {
             if (!playing(*p)) return errorReply(403,"Сначала войди в мир.");

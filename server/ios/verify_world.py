@@ -130,6 +130,7 @@ def verify(client, udp, server_password):
     assert reported_count(udp) == 1, "The ordinary open.mp query should see the native player"
     assert sum(abs(client.state[k]) for k in ("x", "y", "z")) > 1
     assert isinstance(client.state["virtualWorld"], int) and isinstance(client.state["interior"], int)
+    assert isinstance(client.state["skin"], int) and isinstance(client.state["heading"], (int, float))
     for _ in range(20):
         time.sleep(0.25)
         client.state = client.call("state")
@@ -162,6 +163,7 @@ def verify(client, udp, server_password):
     assert abs(client.state["x"] - start["x"] - 0.45) < 0.06
     assert abs(client.state["y"] - start["y"]) < 0.01
     assert abs(client.state["z"] - start["z"]) < 0.01
+    assert abs((client.state["heading"] - 270 + 180) % 360 - 180) < 2.0, client.state["heading"]
     replay = client.call("move", move)
     assert replay["sequence"] == seq and abs(replay["x"] - client.state["x"]) < 0.01
     for _ in range(3):

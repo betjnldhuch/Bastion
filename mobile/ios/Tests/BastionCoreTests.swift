@@ -118,6 +118,25 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(world.raceCheckpoint?.distance(from: world), 0)
     }
 
+    func testWalkingIntentAndRemoteVehicleOccupants() throws {
+        XCTAssertNil(WalkIntent(x:0.02,down:0.01))
+        XCTAssertNil(WalkIntent(x:.infinity,down:0))
+        let intent = try XCTUnwrap(WalkIntent(x:1,down:-1))
+        XCTAssertEqual(hypot(intent.dx,intent.dy),1,accuracy:0.00001)
+        XCTAssertGreaterThan(intent.dy,0)
+        XCTAssertEqual(try XCTUnwrap(PlayerOrientation.radians(270)),Float.pi*1.5,accuracy:0.00001)
+        let payload = #"""
+        {"nick":"Test_Docker","spawned":true,"x":0,"y":0,"z":0,"sequence":1,"messages":[],"dialog":null,
+        "heading":270,"skin":15,"nearby":[{"name":"Ivan_Petrov","x":1,"y":2,"z":0,"heading":90,"skin":20,"vehicleID":4,"seat":0},
+        {"name":"Legacy_Player","x":3,"y":4}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self,from:Data(payload.utf8))
+        XCTAssertEqual(world.heading,270)
+        XCTAssertEqual(world.nearby.first?.vehicleID,4)
+        XCTAssertEqual(world.nearby.first?.seat,0)
+        XCTAssertNil(world.nearby.last?.vehicleID)
+    }
+
     func testSharedMapProjectionAndWorldIsolation() throws {
         let nw = try XCTUnwrap(BastionMapProjection.normalized(x: -3000,y: 3000))
         XCTAssertEqual(nw.u,0)
