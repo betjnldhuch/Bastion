@@ -118,6 +118,21 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(world.raceCheckpoint?.distance(from: world), 0)
     }
 
+    func testTestDriveSnapshotAndIntentEncoding() throws {
+        let data = #"""
+        {"nick":"Test_Docker","spawned":true,"x":1,"y":2,"z":3,"sequence":5,"nearby":[],"messages":[],
+         "dialog":null,"testDrive":{"canEnter":false,"vehicleID":40,"canControl":true}}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self,from:Data(data.utf8))
+        XCTAssertEqual(world.testDrive?.vehicleID,40)
+        XCTAssertEqual(world.testDrive?.canControl,true)
+        let request = DriveRequest(action:"step",dx:0,dy:1,sequence:6)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(request)) as? [String:Any])
+        XCTAssertEqual(encoded["action"] as? String,"step")
+        XCTAssertNil(encoded["vehicleID"])
+        XCTAssertNil(encoded["z"])
+    }
+
     func testWalkingIntentAndRemoteVehicleOccupants() throws {
         XCTAssertNil(WalkIntent(x:0.02,down:0.01))
         XCTAssertNil(WalkIntent(x:.infinity,down:0))

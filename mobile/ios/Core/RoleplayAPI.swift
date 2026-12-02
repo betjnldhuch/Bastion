@@ -266,6 +266,12 @@ struct BastionMapProjection {
     }
 }
 
+struct TestDriveState: Decodable {
+    let canEnter: Bool
+    let vehicleID: Int?
+    let canControl: Bool
+}
+
 struct WorldSnapshot: Decodable {
     let nick: String
     let spawned: Bool
@@ -280,6 +286,7 @@ struct WorldSnapshot: Decodable {
     let gps: GPSWaypoint?
     let checkpoint, raceCheckpoint: GameCheckpoint?
     let virtualWorld, interior: Int?
+    let testDrive: TestDriveState?
     let heading: Double?
     let skin: Int?
 
@@ -363,6 +370,7 @@ enum PlayerOrientation {
 }
 
 struct MoveRequest: Encodable { let dx, dy: Double; let sequence: Int }
+struct DriveRequest: Encodable { let action: String; let dx, dy: Double; let sequence: Int }
 struct GameLogin: Decodable { let token: String; let state: WorldSnapshot }
 struct EmptyResponse: Decodable { }
 struct GameFailure: Error, LocalizedError {

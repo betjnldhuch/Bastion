@@ -55,6 +55,13 @@ final class RoleplaySession: ObservableObject {
         await act("chat", ChatRequest(text: text, sequence: state.sequence + 1))
     }
     @discardableResult
+    func drive(_ action: String, dx: Double = 0, dy: Double = 0) async -> Bool {
+        guard let state, let drive = state.testDrive, state.spawned, state.dialog == nil,
+              (action == "enter" ? drive.canEnter : drive.canControl) else { return false }
+        return await act("drive", DriveRequest(action: action, dx: dx, dy: dy, sequence: state.sequence + 1))
+    }
+
+    @discardableResult
     func move(dx: Double, dy: Double) async -> Bool {
         guard let state, state.testWalking == true, state.spawned, state.dialog == nil else { return false }
         return await act("move", MoveRequest(dx: dx, dy: dy, sequence: state.sequence + 1))
@@ -250,12 +257,31 @@ struct RoleplayView: View {
                             }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            if world.testWalking == true && world.dialog == nil {
+                            if world.testWalking == true && world.dialog == nil && world.testDrive?.canEnter != true {
                                 VStack(spacing: 8) {
                                     Text("Локальная тестовая ходьба").font(.caption.bold())
                                     TestWalkStick { walkingIntent = $0 }
                                     Text("Удерживай направление для шагов").font(.caption2)
                                     Text("Тестовая зона 2 м · без игровой геометрии")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }.frame(maxWidth: .infinity)
+                            }
+                            if let drive = world.testDrive, drive.canEnter || drive.vehicleID != nil {
+                                VStack(spacing: 8) {
+                                    Text("Изолированный тест транспорта").font(.caption.bold())
+                                    if drive.vehicleID != nil {
+                                        TestWalkStick { walkingIntent = $0 }
+                                        Button("Выйти из тестовой машины") {
+                                            walkingIntent = nil
+                                            Task { await session.drive("exit") }
+                                        }.disabled(session.busy || !drive.canControl)
+                                    } else {
+                                        Button("Сесть в тестовую машину") {
+                                            walkingIntent = nil
+                                            Task { await session.drive("enter") }
+                                        }.disabled(session.busy)
+                                    }
+                                    Text("Полигон 8 м · только серверные шаги, без дорожной физики")
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }.frame(maxWidth: .infinity)
                             }
@@ -304,9 +330,16 @@ struct RoleplayView: View {
                 var lastPoll = Date.distantPast
                 while !Task.isCancelled {
                     if phase == .active, let intent = walkingIntent,
-                       session.state?.testWalking == true, session.state?.dialog == nil {
+                       (session.state?.testWalking == true || session.state?.testDrive?.canControl == true),
+                       session.state?.dialog == nil {
                         if !session.busy {
-                            if !(await session.move(dx: intent.dx, dy: intent.dy)) { walkingIntent = nil }
+                            let ok: Bool
+                            if session.state?.testDrive?.canControl == true {
+                                ok = await session.drive("step", dx: intent.dx, dy: intent.dy)
+                            } else {
+                                ok = await session.move(dx: intent.dx, dy: intent.dy)
+                            }
+                            if !ok { walkingIntent = nil }
                         }
                         do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
                     } else {
@@ -766,6 +799,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),
                                        -0.9, Float(world.y.truncatingRemainder(dividingBy: 5)))
             if let heading = PlayerOrientation.radians(world.heading) { own.eulerAngles.y = heading }
+            own.isHidden = world.testDrive?.vehicleID != nil
             let streamedIDs = Set(world.nearestVehicles.map(\.id))
             var seen = Set<String>()
             let teleported = previousPosition.map {
