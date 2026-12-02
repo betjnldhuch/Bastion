@@ -1,0 +1,431 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		C77BB3FBC6A00D1D45D93B43 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Core/Catalog.swift";
+			sourceTree = "<group>";
+		};
+		67C5B81DBC3CEDD62F27D81B = {
+			isa = "PBXBuildFile";
+			fileRef = C77BB3FBC6A00D1D45D93B43;
+		};
+		FF68F12A3E0CF66B9924896D = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Core/ServerQuery.swift";
+			sourceTree = "<group>";
+		};
+		4D5175F546E079C5F490D52F = {
+			isa = "PBXBuildFile";
+			fileRef = FF68F12A3E0CF66B9924896D;
+		};
+		70A07413BD64FD7A8C2D85F1 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Core/PortWorld.swift";
+			sourceTree = "<group>";
+		};
+		AE4B5D8FE3B0E94027682BBE = {
+			isa = "PBXBuildFile";
+			fileRef = 70A07413BD64FD7A8C2D85F1;
+		};
+		4FC5309B1CBC29FA0E3CF928 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Bastion/BastionApp.swift";
+			sourceTree = "<group>";
+		};
+		A395CC6063707BC9745CBE0C = {
+			isa = "PBXBuildFile";
+			fileRef = 4FC5309B1CBC29FA0E3CF928;
+		};
+		984727D841ECF7DCA5A3A17B = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Bastion/LauncherStore.swift";
+			sourceTree = "<group>";
+		};
+		362DFD0F0DFD13F4F0A36B31 = {
+			isa = "PBXBuildFile";
+			fileRef = 984727D841ECF7DCA5A3A17B;
+		};
+		A352A5CF09D0953A5D262706 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Bastion/PortScene.swift";
+			sourceTree = "<group>";
+		};
+		186AF673C2C87988252EB5AA = {
+			isa = "PBXBuildFile";
+			fileRef = A352A5CF09D0953A5D262706;
+		};
+		F3FB35E2968B792142A5A05F = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Bastion/PortView.swift";
+			sourceTree = "<group>";
+		};
+		4A366BC93A9439100409DBC1 = {
+			isa = "PBXBuildFile";
+			fileRef = F3FB35E2968B792142A5A05F;
+		};
+		80206B4F62CADD4838600A79 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "UITests/LauncherUITests.swift";
+			sourceTree = "<group>";
+		};
+		C02DCA0836D32533DBF4C8F5 = {
+			isa = "PBXBuildFile";
+			fileRef = 80206B4F62CADD4838600A79;
+		};
+		E8EEA44EAAD02F1656EB9E5F = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "folder.assetcatalog";
+			path = "Bastion/Assets.xcassets";
+			sourceTree = "<group>";
+		};
+		17A73E323C7F49C23F10C854 = {
+			isa = "PBXBuildFile";
+			fileRef = E8EEA44EAAD02F1656EB9E5F;
+		};
+		FEE66608AF8955ECC9ED10CC = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "image.png";
+			path = "../../launcher/source/logo-shield.png";
+			sourceTree = "<group>";
+		};
+		B1BA695EB33DA25D3EC74A10 = {
+			isa = "PBXBuildFile";
+			fileRef = FEE66608AF8955ECC9ED10CC;
+		};
+		B6211F1E1E6ED3DBDACC83DA = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "image.jpeg";
+			path = "../../launcher/source/loadscreens/pier_sunset.jpg";
+			sourceTree = "<group>";
+		};
+		A18FE4F9D73D0C118D1FEF42 = {
+			isa = "PBXBuildFile";
+			fileRef = B6211F1E1E6ED3DBDACC83DA;
+		};
+		73F8C8E83418FECA47A6D17A = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text";
+			path = "../../launcher/remote/servers.ini";
+			sourceTree = "<group>";
+		};
+		46CCA3DD4E269161DF925FB7 = {
+			isa = "PBXBuildFile";
+			fileRef = 73F8C8E83418FECA47A6D17A;
+		};
+		974EE9AE6E71AD40832C4A0D = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text";
+			path = "../../launcher/remote/news.txt";
+			sourceTree = "<group>";
+		};
+		B4DB7E79F651227DDBA5CFE3 = {
+			isa = "PBXBuildFile";
+			fileRef = 974EE9AE6E71AD40832C4A0D;
+		};
+		AB5FB864E71013A3F200E1F2 = {
+			isa = "PBXFileReference";
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+			path = "Bastion.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		5F09E371A316ACEC1D7DF992 = {
+			isa = "PBXFileReference";
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = "BastionUITests.xctest";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		673C40860E08684031CAC8EA = {
+			isa = "PBXGroup";
+			children = (
+				AB5FB864E71013A3F200E1F2,
+				5F09E371A316ACEC1D7DF992,
+			);
+			name = "Products";
+			sourceTree = "<group>";
+		};
+		BC4AD53EF841DFCE6055FA78 = {
+			isa = "PBXGroup";
+			children = (
+				C77BB3FBC6A00D1D45D93B43,
+				FF68F12A3E0CF66B9924896D,
+				70A07413BD64FD7A8C2D85F1,
+				4FC5309B1CBC29FA0E3CF928,
+				984727D841ECF7DCA5A3A17B,
+				A352A5CF09D0953A5D262706,
+				F3FB35E2968B792142A5A05F,
+				E8EEA44EAAD02F1656EB9E5F,
+				FEE66608AF8955ECC9ED10CC,
+				B6211F1E1E6ED3DBDACC83DA,
+				73F8C8E83418FECA47A6D17A,
+				974EE9AE6E71AD40832C4A0D,
+				80206B4F62CADD4838600A79,
+				673C40860E08684031CAC8EA,
+			);
+			sourceTree = "<group>";
+		};
+		C56B5574F350DFFDB2E25E7D = {
+			isa = "PBXSourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (
+				67C5B81DBC3CEDD62F27D81B,
+				4D5175F546E079C5F490D52F,
+				AE4B5D8FE3B0E94027682BBE,
+				A395CC6063707BC9745CBE0C,
+				362DFD0F0DFD13F4F0A36B31,
+				186AF673C2C87988252EB5AA,
+				4A366BC93A9439100409DBC1,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FEFDA4E55AA3F1444BD7912C = {
+			isa = "PBXFrameworksBuildPhase";
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A8B42273472DE1260B3D21DC = {
+			isa = "PBXResourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (
+				17A73E323C7F49C23F10C854,
+				B1BA695EB33DA25D3EC74A10,
+				A18FE4F9D73D0C118D1FEF42,
+				46CCA3DD4E269161DF925FB7,
+				B4DB7E79F651227DDBA5CFE3,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FCD343E48E3905A0F70EAD00 = {
+			isa = "PBXSourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (
+				C02DCA0836D32533DBF4C8F5,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		586DA11B40AD765F10C028A0 = {
+			isa = "PBXFrameworksBuildPhase";
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C49D21040400EC75EBF21F5 = {
+			isa = "XCBuildConfiguration";
+			buildSettings = {
+				CLANG_ENABLE_MODULES = "YES";
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				SDKROOT = "iphoneos";
+				SWIFT_VERSION = "5.0";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ENABLE_TESTABILITY = "YES";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
+			};
+			name = "Debug";
+		};
+		A3D7955DB4511B6CA10398D5 = {
+			isa = "XCBuildConfiguration";
+			buildSettings = {
+				CLANG_ENABLE_MODULES = "YES";
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				SDKROOT = "iphoneos";
+				SWIFT_VERSION = "5.0";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				VALIDATE_PRODUCT = "YES";
+			};
+			name = "Release";
+		};
+		98E1203CEC8A413329A0BFA4 = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (
+				5C49D21040400EC75EBF21F5,
+				A3D7955DB4511B6CA10398D5,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		BAB26E8BDB13885FD39A75FB = {
+			isa = "XCBuildConfiguration";
+			buildSettings = {
+				PRODUCT_NAME = "Bastion";
+				PRODUCT_BUNDLE_IDENTIFIER = "online.bastion.launcher.ios";
+				CURRENT_PROJECT_VERSION = "1";
+				MARKETING_VERSION = "0.1.0";
+				CODE_SIGN_STYLE = "Automatic";
+				GENERATE_INFOPLIST_FILE = "YES";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				INFOPLIST_KEY_CFBundleDisplayName = "Bastion RP";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Bastion проверяет статус выбранного игрового сервера в локальной сети.";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				SUPPORTS_MACCATALYST = "NO";
+			};
+			name = "Debug";
+		};
+		DC633BF2DAFC00E9193F82A5 = {
+			isa = "XCBuildConfiguration";
+			buildSettings = {
+				PRODUCT_NAME = "Bastion";
+				PRODUCT_BUNDLE_IDENTIFIER = "online.bastion.launcher.ios";
+				CURRENT_PROJECT_VERSION = "1";
+				MARKETING_VERSION = "0.1.0";
+				CODE_SIGN_STYLE = "Automatic";
+				GENERATE_INFOPLIST_FILE = "YES";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				INFOPLIST_KEY_CFBundleDisplayName = "Bastion RP";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Bastion проверяет статус выбранного игрового сервера в локальной сети.";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				SUPPORTS_MACCATALYST = "NO";
+			};
+			name = "Release";
+		};
+		FEDA19A06F64012DB5193784 = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (
+				BAB26E8BDB13885FD39A75FB,
+				DC633BF2DAFC00E9193F82A5,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		07808DFE6216C40126B81774 = {
+			isa = "XCBuildConfiguration";
+			buildSettings = {
+				PRODUCT_NAME = "BastionUITests";
+				PRODUCT_BUNDLE_IDENTIFIER = "online.bastion.launcher.ios.uitests";
+				CODE_SIGN_STYLE = "Automatic";
+				GENERATE_INFOPLIST_FILE = "YES";
+				TEST_TARGET_NAME = "Bastion";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+			};
+			name = "Debug";
+		};
+		F10E626FDB942F8CAE9E01BF = {
+			isa = "XCBuildConfiguration";
+			buildSettings = {
+				PRODUCT_NAME = "BastionUITests";
+				PRODUCT_BUNDLE_IDENTIFIER = "online.bastion.launcher.ios.uitests";
+				CODE_SIGN_STYLE = "Automatic";
+				GENERATE_INFOPLIST_FILE = "YES";
+				TEST_TARGET_NAME = "Bastion";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+			};
+			name = "Release";
+		};
+		80DA641DEC9DA10BFF6BFC87 = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (
+				07808DFE6216C40126B81774,
+				F10E626FDB942F8CAE9E01BF,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		552A937D93CBAD6B0AFEC367 = {
+			isa = "PBXNativeTarget";
+			buildConfigurationList = FEDA19A06F64012DB5193784;
+			buildPhases = (
+				C56B5574F350DFFDB2E25E7D,
+				FEFDA4E55AA3F1444BD7912C,
+				A8B42273472DE1260B3D21DC,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = "Bastion";
+			productName = "Bastion";
+			productReference = AB5FB864E71013A3F200E1F2;
+			productType = "com.apple.product-type.application";
+		};
+		A0946A71DE6037C73A8143BD = {
+			isa = "PBXContainerItemProxy";
+			containerPortal = 40662785B8EDBF809A83F5CF;
+			proxyType = 1;
+			remoteGlobalIDString = 552A937D93CBAD6B0AFEC367;
+			remoteInfo = "Bastion";
+		};
+		AD574EC6030C16F9B2B608BD = {
+			isa = "PBXTargetDependency";
+			target = 552A937D93CBAD6B0AFEC367;
+			targetProxy = A0946A71DE6037C73A8143BD;
+		};
+		CB2D4C9BB8F505DD1BD0396A = {
+			isa = "PBXNativeTarget";
+			buildConfigurationList = 80DA641DEC9DA10BFF6BFC87;
+			buildPhases = (
+				FCD343E48E3905A0F70EAD00,
+				586DA11B40AD765F10C028A0,
+			);
+			buildRules = ();
+			dependencies = (
+				AD574EC6030C16F9B2B608BD,
+			);
+			name = "BastionUITests";
+			productName = "BastionUITests";
+			productReference = 5F09E371A316ACEC1D7DF992;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		40662785B8EDBF809A83F5CF = {
+			isa = "PBXProject";
+			attributes = {
+				BuildIndependentTargetsInParallel = "YES";
+				LastUpgradeCheck = "1600";
+				TargetAttributes = {
+					552A937D93CBAD6B0AFEC367 = {
+						CreatedOnToolsVersion = "16.0";
+					};
+					CB2D4C9BB8F505DD1BD0396A = {
+						CreatedOnToolsVersion = "16.0";
+						TestTargetID = 552A937D93CBAD6B0AFEC367;
+					};
+				};
+			};
+			buildConfigurationList = 98E1203CEC8A413329A0BFA4;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "ru";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"ru",
+				"en",
+				"Base",
+			);
+			mainGroup = BC4AD53EF841DFCE6055FA78;
+			productRefGroup = 673C40860E08684031CAC8EA;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				552A937D93CBAD6B0AFEC367,
+				CB2D4C9BB8F505DD1BD0396A,
+			);
+		};
+	};
+	rootObject = 40662785B8EDBF809A83F5CF;
+}

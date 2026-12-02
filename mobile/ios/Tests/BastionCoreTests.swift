@@ -1,0 +1,129 @@
+import XCTest
+@testable import BastionCore
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+
+final class BastionCoreTests: XCTestCase {
+    func testProjectCatalogAndNickname() {
+        let text = "\u{feff}; конфигурация\r\nserver = Мир | 127.0.0.1 | 7777 | Тест\r\n" +
+            "link = Форум | https://example.org\nserver = Повтор | 127.0.0.1 | 7777\nserver = Ошибка | host | 70000"
+        XCTAssertEqual(Catalog.servers(text).map(\.name), ["Мир"])
+        XCTAssertEqual(Catalog.servers(text).first?.id, "127.0.0.1:7777")
+        XCTAssertEqual(Catalog.news("03.11 | Порт | Ящик | груз").first?.body, "Ящик | груз")
+        XCTAssertTrue(Catalog.validNickname("Ivan_Petrov"))
+        for nick in ["", "ivan_petrov", "Ivan_Petrov\n", "Игрок_Петров", "Aa_Bb", "Alex_123"] {
+            XCTAssertFalse(Catalog.validNickname(nick), nick)
+        }
+        XCTAssertNil(ServerEndpoint(host: "127.0.0.999", port: "7777"))
+        XCTAssertNil(ServerEndpoint(host: "some/host", port: "7777"))
+        XCTAssertNotNil(ServerEndpoint(host: "test.local", port: "65535"))
+    }
+
+    private static func answer(_ header: [UInt8]) -> [UInt8] {
+        var reply = header + [0, 2, 0, 50, 0]
+        for text in ["Bastion Peace", "Roleplay", "Russian"] {
+            let b = Array(text.utf8)
+            reply += [UInt8(b.count), 0, 0, 0] + b
+        }
+        return reply
+    }
+
+    func testQueryRejectsUnrelatedAndTruncatedReplies() throws {
+        let header = ServerQuery.request(address: [127, 0, 0, 1], port: 7777)
+        XCTAssertEqual(header, [83,65,77,80,127,0,0,1,97,30,105])
+        let valid = Self.answer(header)
+        XCTAssertEqual(try ServerQuery.parse(valid, request: header, latencyMS: 8),
+                       ServerInfo(players: 2, capacity: 50, name: "Bastion Peace", latencyMS: 8))
+        for n in 0..<valid.count { XCTAssertThrowsError(try ServerQuery.parse(Array(valid.prefix(n)), request: header, latencyMS: 0)) }
+        var stale = valid
+        stale[10] = 112
+        XCTAssertThrowsError(try ServerQuery.parse(stale, request: header, latencyMS: 0))
+        var invalid = valid
+        invalid[19] = 255
+        XCTAssertThrowsError(try ServerQuery.parse(invalid, request: header, latencyMS: 0))
+    }
+
+    func testActualUDPRoundTrip() throws {
+        #if canImport(Darwin)
+        let fd = socket(AF_INET, SOCK_DGRAM, 0)
+        #else
+        let fd = socket(AF_INET, Int32(SOCK_DGRAM.rawValue), 0)
+        #endif
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        guard fd >= 0 else { return }
+        defer { _ = close(fd) }
+        var local = sockaddr_in()
+        local.sin_family = sa_family_t(AF_INET)
+        local.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafePointer(to: &local) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+                #if canImport(Darwin)
+                return Darwin.bind(fd, address, length)
+                #else
+                return Glibc.bind(fd, address, length)
+                #endif
+            }
+        }
+        XCTAssertEqual(bound, 0)
+        guard bound == 0 else { return }
+        var count = length
+        let read = withUnsafeMutablePointer(to: &local) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &count) }
+        }
+        XCTAssertEqual(read, 0)
+        let port = UInt16(bigEndian: local.sin_port)
+        let sent = expectation(description: "Ответ тестового UDP-сервера")
+        DispatchQueue.global().async {
+            defer { sent.fulfill() }
+            var watch = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            guard poll(&watch, 1, 2500) > 0 else { return }
+            var peer = sockaddr_storage()
+            var peerLength = socklen_t(MemoryLayout<sockaddr_storage>.size)
+            var packet = [UInt8](repeating: 0, count: 128)
+            withUnsafeMutablePointer(to: &peer) { p in
+                p.withMemoryRebound(to: sockaddr.self, capacity: 1) { ptr in
+                    let received = packet.withUnsafeMutableBytes { recvfrom(fd, $0.baseAddress, $0.count, 0, ptr, &peerLength) }
+                    guard received == 11 else { return }
+                    let header = Array(packet.prefix(received))
+                    guard header == ServerQuery.request(address: [127,0,0,1], port: port) else { return }
+                    let reply = Self.answer(header)
+                    _ = reply.withUnsafeBytes { sendto(fd, $0.baseAddress, $0.count, 0, ptr, peerLength) }
+                }
+            }
+        }
+        let endpoint = try XCTUnwrap(ServerEndpoint(host: "127.0.0.1", port: String(port)))
+        let result = try ServerQuery.read(endpoint)
+        XCTAssertEqual(result.players, 2)
+        XCTAssertEqual(result.capacity, 50)
+        wait(for: [sent], timeout: 3)
+    }
+
+    func testPortMovementAndDelivery() {
+        var world = PortWorld()
+        XCTAssertFalse(world.interact())
+        func walk(to target: PortPoint) {
+            for _ in 0..<600 {
+                let dx = target.x - world.position.x, dz = target.z - world.position.z
+                if hypot(dx, dz) < 0.1 { break }
+                world.move(input: PortPoint(x: dx, z: dz), seconds: 1.0 / 30.0)
+            }
+        }
+        walk(to: PortWorld.pickup)
+        XCTAssertTrue(world.interact())
+        XCTAssertTrue(world.carrying)
+        XCTAssertFalse(world.interact())
+        walk(to: PortWorld.delivery)
+        XCTAssertTrue(world.interact())
+        XCTAssertEqual(world.delivered, 1)
+        XCTAssertFalse(world.carrying)
+        for _ in 0..<500 { world.move(input: PortPoint(x: 1, z: 0), seconds: 0.05) }
+        XCTAssertLessThanOrEqual(world.position.x, PortWorld.halfWidth - 0.38)
+        walk(to: PortPoint(x: 3.65, z: 2))
+        walk(to: PortPoint(x: 3.65, z: -4.5))
+        XCTAssertGreaterThan(world.position.z, -4)
+    }
+}
