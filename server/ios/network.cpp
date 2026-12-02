@@ -1,6 +1,7 @@
 #include <sdk.hpp>
 #include <Impl/network_impl.hpp>
 #include <Server/Components/Dialogs/dialogs.hpp>
+#include <Server/Components/Vehicles/vehicles.hpp>
 #include <bitstream.hpp>
 #include <openssl/rand.h>
 #include "transport.hpp"
@@ -55,6 +56,7 @@ struct Session {
 
 class IOSNetwork final : public Impl::Network, public INetworkComponent, public CoreEventHandler {
     ICore* core_ = nullptr;
+    IVehiclesComponent* vehicles_ = nullptr;
     Transport transport_;
     std::map<int,Session> sessions_;
     std::map<std::string,Clock::time_point> lastJoin_, temporaryBans_;
@@ -96,7 +98,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     }
 
     Json snapshot(IPlayer& p, const Session& s) {
-        Json dialog = nullptr, nearby = Json::array();
+        Json dialog = nullptr, nearby = Json::array(), vehicles = Json::array();
         auto* dialogs = queryExtension<IPlayerDialogData>(p);
         if (dialogs && dialogs->getActiveID() != INVALID_DIALOG_ID) {
             int id; DialogStyle style; StringView title, body, first, second;
@@ -116,9 +118,23 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 if (nearby.size() == 48) break;
             }
         }
+        // Only send vehicles already streamed to this player by open.mp.
+        if (spawned && vehicles_) {
+            for (auto* v : vehicles_->entries()) {
+                if (v->getVirtualWorld() != p.getVirtualWorld() || v->getInterior() != p.getInterior()
+                    || !v->isStreamedInForPlayer(p) || v->isDead() || v->isRespawning()) continue;
+                const auto at = v->getPosition();
+                const auto angle = v->getZAngle();
+                if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z)
+                    || !std::isfinite(angle) || glm::distance(pos,at)>80) continue;
+                vehicles.push_back({{"id",v->getID()},{"model",v->getModel()},
+                    {"x",at.x},{"y",at.y},{"z",at.z},{"angle",angle}});
+                if (vehicles.size()>=48) break;
+            }
+        }
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
-                {"testWalking",canTestWalk(p,s)},
+                {"testWalking",canTestWalk(p,s)},{"vehicles",vehicles},
                 {"health",s.health.value_or(p.getHealth())},{"armour",s.armour.value_or(p.getArmour())}};
     }
 
@@ -298,6 +314,8 @@ public:
     INetwork* getNetwork() override { return this; }
     ENetworkType getNetworkType() const override { return ENetworkType_End; } // A separate non-legacy transport.
     void onLoad(ICore* core) override { core_=core; }
+    void onInit(IComponentList* components) override { vehicles_=components->queryComponent<IVehiclesComponent>(); }
+    void onFree(IComponent* component) override { if (component==vehicles_) vehicles_=nullptr; }
     void onReady() override {
         const char* cert=setting("BASTION_IOS_CERT"), *key=setting("BASTION_IOS_KEY");
         if (!*cert || !*key) { core_->logLn(LogLevel::Message,"[BastionIOS] Set BASTION_IOS_CERT and BASTION_IOS_KEY to enable HTTPS."); return; }
