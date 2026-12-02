@@ -138,6 +138,33 @@ final class BastionCoreTests: XCTestCase {
         wait(for: [sent], timeout: 3)
     }
 
+    func testBundledMapGeometryAndCollisionAgree() throws {
+        let map = try PortMap.bundled()
+        XCTAssertEqual(map.objects.count, 12)
+        XCTAssertEqual(map.objects.filter(\.solid).count, 3)
+        XCTAssertTrue(map.isWalkable(x: map.spawn.x, z: map.spawn.z))
+        for object in map.objects where object.solid {
+            XCTAssertFalse(map.isWalkable(x: object.x, z: object.z))
+        }
+        var world = PortWorld(map: map)
+        XCTAssertEqual(world.position, map.spawn)
+        for _ in 0..<500 { world.move(input: PortPoint(x: 1, z: 0), seconds: 0.05) }
+        XCTAssertLessThanOrEqual(world.position.x, map.halfWidth - 0.38)
+    }
+
+    func testMapRejectsUnsupportedVersionAndBlockedSpawn() throws {
+        let valid = #"""
+        {"version":1,"halfWidth":8,"halfDepth":10,"spawn":{"x":0,"z":0},
+        "pickup":{"x":-4,"z":-3},"delivery":{"x":4,"z":4},"objects":[]}
+        """#
+        XCTAssertNoThrow(try PortMap.decode(Data(valid.utf8)))
+        XCTAssertThrowsError(try PortMap.decode(Data(valid.replacingOccurrences(of: "\"version\":1", with: "\"version\":2").utf8)))
+        let blocked = valid.replacingOccurrences(of: "\"objects\":[]", with:
+            #""objects":[{"id":"block","model":"box","material":"concrete","x":0,"z":0,"baseY":0,"width":2,"depth":2,"height":2,"solid":true}]"#)
+        XCTAssertThrowsError(try PortMap.decode(Data(blocked.utf8)))
+        XCTAssertThrowsError(try PortMap.decode(Data(repeating: 0, count: 512 * 1024 + 1)))
+    }
+
     func testPortMovementAndDelivery() {
         var world = PortWorld()
         XCTAssertFalse(world.interact())
