@@ -118,7 +118,8 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         }
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
-                {"testWalking",canTestWalk(p,s)}};
+                {"testWalking",canTestWalk(p,s)},
+                {"health",s.health.value_or(p.getHealth())},{"armour",s.armour.value_or(p.getArmour())}};
     }
 
     Reply join(Call& call) {
