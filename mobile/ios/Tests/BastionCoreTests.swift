@@ -138,6 +138,38 @@ final class BastionCoreTests: XCTestCase {
         wait(for: [sent], timeout: 3)
     }
 
+    func testExternalMeshAndTextureAssets() throws {
+        let mesh = try PortMesh.roof()
+        XCTAssertEqual(mesh.positions.count / 3, 14)
+        XCTAssertEqual(mesh.indices.count, 18)
+        XCTAssertEqual(mesh.uv.count, 28)
+        let texture = try PortTexture.roof()
+        XCTAssertEqual(texture.width, 16)
+        XCTAssertEqual(texture.height, 16)
+        XCTAssertEqual(texture.rgba.count, 1024)
+        XCTAssertEqual(texture.rgba[3], 255)
+        let invalid = #"{"version":1,"positions":[0,0,0,1,0,0,0,1,0],"uv":[0,0,1,0,0,1],"indices":[0,1,3]}"#
+        XCTAssertThrowsError(try PortMesh.decode(Data(invalid.utf8)))
+        XCTAssertThrowsError(try PortTexture.decode(Data("P3 1 1 255 256 0 0".utf8)))
+        XCTAssertThrowsError(try PortTexture.decode(Data("P3 2 2 255 0 0 0".utf8)))
+    }
+
+    func testMapSectorVisibilityAndHysteresis() throws {
+        let map = try PortMap.bundled()
+        let index = PortStreamingIndex(map: map)
+        let initial = index.visible(near: map.spawn, previous: [])
+        XCTAssertFalse(initial.isEmpty)
+        XCTAssertTrue(index.visible(near: PortPoint(x: 400, z: 400), previous: initial).isEmpty)
+        XCTAssertEqual(PortSector(point: PortPoint(x: -0.1, z: 16)), PortSector(x: -1, z: 1))
+        let origin = PortSector(x: 0, z: 0)
+        XCTAssertNotNil(index.groups[origin] ?? index.groups[PortSector(x: 0, z: -1)])
+        let sector = try XCTUnwrap(index.groups.keys.sorted { ($0.x, $0.z) < ($1.x, $1.z) }.first)
+        let reach = index.groups[sector]!.map { Int(ceil(max($0.width, $0.depth) / 32)) }.max()!
+        let border = PortPoint(x: Float(sector.x + 3 + reach) * 16 + 1, z: Float(sector.z) * 16 + 1)
+        XCTAssertFalse(index.visible(near: border, previous: []).contains(sector))
+        XCTAssertTrue(index.visible(near: border, previous: [sector]).contains(sector))
+    }
+
     func testBundledMapGeometryAndCollisionAgree() throws {
         let map = try PortMap.bundled()
         XCTAssertEqual(map.objects.count, 12)
