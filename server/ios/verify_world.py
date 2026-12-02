@@ -109,7 +109,7 @@ def verify_vehicle_visibility(client):
         assert car["model"] == 411 and all(isinstance(car[k], (int, float)) for k in ("x", "y", "z", "angle"))
         assert len(vehicles) <= 48
         return
-    raise AssertionError("Expected fixture vehicle did not stream to the native client")
+    raise AssertionError(("Expected fixture vehicle did not stream", markers, client.state.get("vehicles"),\n                          {k: client.state[k] for k in ("x", "y", "z")}))
 
 
 def verify(client, udp, server_password):
@@ -194,40 +194,49 @@ def run(archive, module, gamemodes, openssl):
         root = stage / "Server"
         shutil.copy2(module, root / "components" / "BastionIOS.dll")
         compiler = root / "qawno" / "pawncc.exe"
+        # Compile a disposable copy of the real gamemode with a fixture timer.
+        # Avoid relying on side-script spawn callback ordering or changing production Pawn files.
+        test_modes = stage / "test-gamemodes"
+        shutil.copytree(gamemodes, test_modes)
+        source = test_modes / "rp.pwn"
+        raw = source.read_bytes()
+        anchor = b"public OnPlayerSpawn(playerid)"
+        assert raw.count(anchor) == 1
+        raw = raw.replace(anchor, b"forward IOSFixtureVehicles(playerid);\n" + anchor, 1)
+        hook = b"AC_OnSpawn(playerid);"
+        assert raw.count(hook) == 1
+        raw = raw.replace(hook, b'SetTimerEx("IOSFixtureVehicles", 1000, false, "i", playerid);\n\t' + hook, 1)
+        raw += b'''
+public IOSFixtureVehicles(playerid)
+{
+    if (!IsPlayerConnected(playerid)) return 1;
+    new Float:x, Float:y, Float:z, world = GetPlayerVirtualWorld(playerid);
+    GetPlayerPos(playerid, x, y, z);
+    new nearCar = CreateVehicle(411, x+6.0, y, z, 90.0, 1, 1, -1);
+    new farCar = CreateVehicle(415, x+500.0, y, z, 0.0, 1, 1, -1);
+    new hiddenCar = CreateVehicle(429, x-6.0, y, z, 0.0, 1, 1, -1);
+    SetVehicleVirtualWorld(nearCar, world); SetVehicleVirtualWorld(farCar, world);
+    SetVehicleVirtualWorld(hiddenCar, world+10000);
+    LinkVehicleToInterior(nearCar, GetPlayerInterior(playerid));
+    LinkVehicleToInterior(farCar, GetPlayerInterior(playerid));
+    LinkVehicleToInterior(hiddenCar, GetPlayerInterior(playerid));
+    new line[96]; format(line, sizeof line, "IOS_VEHICLE_FIXTURE %d %d %d", nearCar, farCar, hiddenCar);
+    printf("%s", line);
+    SendClientMessage(playerid, -1, line);
+    return 1;
+}
+'''
+        source.write_bytes(raw)
         subprocess.run([str(compiler), "rp.pwn", "-i" + str(root / "qawno" / "include"), "-i.",
                         "-o" + str(root / "gamemodes" / "rp.amx"), "-d3", "-;+", "-(+"],
-                       cwd=gamemodes, check=True)
-        (root / "filterscripts").mkdir(exist_ok=True)
-        fixture = stage / "ios_vehicle_fixture.pwn"
-        fixture.write_text(
-            '#include <open.mp>\n'
-            'forward IOSFixtureVehicles(playerid);\n'
-            'public OnPlayerSpawn(playerid) { SetTimerEx("IOSFixtureVehicles", 1000, false, "i", playerid); return 1; }\n'
-            'public IOSFixtureVehicles(playerid) {\n'
-            '    if (!IsPlayerConnected(playerid)) return 1;\n'
-            '    new Float:x, Float:y, Float:z, world = GetPlayerVirtualWorld(playerid);\n'
-            '    GetPlayerPos(playerid, x, y, z);\n'
-            '    new near = CreateVehicle(411, x+6.0, y, z, 90.0, 1, 1, -1);\n'
-            '    new far = CreateVehicle(415, x+500.0, y, z, 0.0, 1, 1, -1);\n'
-            '    new hidden = CreateVehicle(429, x-6.0, y, z, 0.0, 1, 1, -1);\n'
-            '    SetVehicleVirtualWorld(near, world); SetVehicleVirtualWorld(far, world);\n'
-            '    SetVehicleVirtualWorld(hidden, world+10000);\n'
-            '    LinkVehicleToInterior(near, GetPlayerInterior(playerid));\n'
-            '    LinkVehicleToInterior(far, GetPlayerInterior(playerid));\n'
-            '    LinkVehicleToInterior(hidden, GetPlayerInterior(playerid));\n'
-            '    new line[96]; format(line, sizeof line, "IOS_VEHICLE_FIXTURE %d %d %d", near, far, hidden);\n'
-            '    SendClientMessage(playerid, -1, line); return 1;\n'
-            '}\n', encoding="ascii")
-        subprocess.run([str(compiler), str(fixture), "-i" + str(root / "qawno" / "include"),
-                        "-o" + str(root / "filterscripts" / "ios_vehicle_fixture.amx"), "-d3", "-;+", "-(+"],
-                       cwd=gamemodes, check=True)
+                       cwd=test_modes, check=True)
         udp, tcp = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_STREAM)
         server_password = secrets.token_hex(8)
         cfg_path = root / "config.json"
         cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
         cfg.update(announce=False, enable_query=True, password=server_password)
         cfg["network"].update(bind="127.0.0.1", port=udp)
-        cfg["pawn"].update(main_scripts=["rp 1"], side_scripts=["ios_vehicle_fixture"], legacy_plugins=[])
+        cfg["pawn"].update(main_scripts=["rp 1"], side_scripts=[], legacy_plugins=[])
         cfg["rcon"].update(enable=False, password=secrets.token_hex(16))
         cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
         cert, key = stage / "test.crt", stage / "test.key"

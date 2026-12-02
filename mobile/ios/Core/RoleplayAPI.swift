@@ -164,9 +164,9 @@ struct LocalWorldPoint: Equatable {
         let dz = world.y - y
         guard dx.isFinite, dy.isFinite, dz.isFinite,
               hypot(hypot(dx, dy), dz) <= 81 else { return nil }
-        x = Float(dx)
-        y = Float(dy)
-        z = Float(dz)
+        self.x = Float(dx)
+        self.y = Float(dy)
+        self.z = Float(dz)
     }
 }
 
@@ -267,7 +267,18 @@ final class RoleplayAPI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         request.httpBody = try JSONEncoder().encode(body)
+        #if canImport(Darwin)
         let (data, response) = try await session.data(for: request)
+        #else
+        // FoundationNetworking on older Linux Swift releases lacks this async overload.
+        let (data, response): (Data, URLResponse) = try await withCheckedThrowingContinuation { continuation in
+            session.dataTask(with: request) { data, response, error in
+                if let error { continuation.resume(throwing: error) }
+                else if let data, let response { continuation.resume(returning: (data, response)) }
+                else { continuation.resume(throwing: URLError(.badServerResponse)) }
+            }.resume()
+        }
+        #endif
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard http.statusCode == 200 else {
             let result = try? JSONDecoder().decode([String:String].self, from: data)
