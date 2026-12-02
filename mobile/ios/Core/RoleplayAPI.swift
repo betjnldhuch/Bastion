@@ -43,6 +43,12 @@ struct GameDialog: Decodable {
         return result
     }
     var listHeader: String? { style == 5 ? body.components(separatedBy: "\n").first : nil }
+    var isTable: Bool { style == 4 || style == 5 }
+    var columns: [String] { listHeader?.components(separatedBy: "\t") ?? [] }
+    func cells(at row: Int) -> [String] {
+        guard rows.indices.contains(row) else { return [] }
+        return rows[row].components(separatedBy: "\t")
+    }
 }
 
 struct NearbyPlayer: Decodable {
@@ -77,6 +83,44 @@ struct WorldSnapshot: Decodable {
     let nearby: [NearbyPlayer]
     let sequence: Int
     let testWalking: Bool?
+    let health, armour: Double?
+}
+
+enum RoleplayShortcut: String, CaseIterable {
+    case inventory = "/invlist"
+    case stats = "/stats"
+    case gps = "/gps"
+    case quest = "/quest"
+    case cars = "/cars"
+    case passport = "/passport"
+    case licenses = "/licenses"
+    case help = "/help"
+
+    var title: String {
+        switch self {
+        case .inventory: return "Сумка"
+        case .stats: return "Персонаж"
+        case .gps: return "GPS"
+        case .quest: return "Задания"
+        case .cars: return "Транспорт"
+        case .passport: return "Паспорт"
+        case .licenses: return "Лицензии"
+        case .help: return "Помощь"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .inventory: return "backpack"
+        case .stats: return "person.crop.circle"
+        case .gps: return "location"
+        case .quest: return "list.bullet.clipboard"
+        case .cars: return "car"
+        case .passport: return "person.text.rectangle"
+        case .licenses: return "creditcard"
+        case .help: return "questionmark.circle"
+        }
+    }
 }
 
 struct JoinRequest: Encodable { let nick, serverPassword, installation: String }
