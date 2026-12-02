@@ -94,5 +94,46 @@
   },
   "berrybush1": {
     "gtatreeshi": ""
+  },
+  "cedar2": {
+    "gtatreeshifir": ""
+  },
+  "sm_pinetreebit": {
+    "griffobs_las": "sm_pinetreebit_a",
+    "gta_tree_pine": "",
+    "gta_tree_pineprc": "sm_pinetreebit_a",
+    "sawmillcs_t": "sm_pinetreebit_a",
+    "sw_logcamp": "sm_pinetreebit_a"
+  },
+  "cypress1": {
+    "gta_proc_grasslanda": "cypress1a",
+    "gtatreeshi9": ""
+  },
+  "pinebranch2": {
+    "gtatreesh": ""
+  },
+  "cedarbare": {
+    "tree2": "",
+    "tree2prc": "cedarbarea"
+  },
+  "cedar1": {
+    "gtatreeshi7": ""
+  },
+  "cedarwee": {
+    "tree2": "",
+    "tree2prc": "cedarweea"
+  },
+  "pinebranch1": {
+    "ottos2_sfw": "pinebranch1a"
+  },
+  "pinebrnch1": {
+    "tree3": "",
+    "tree3prc": "pinebrnch1a"
+  },
+  "cypress2": {
+    "gtatreeshi9": ""
+  },
+  "pinelo128": {
+    "gta_tree_oldpine": ""
   }
 }
