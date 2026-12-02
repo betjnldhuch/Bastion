@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# Do not queue a full simulator build for every superseded PR revision.
+concurrency:
+  group: bastion-ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-15-intel
