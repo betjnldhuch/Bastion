@@ -1,0 +1,72 @@
+name: Bastion iOS
+
+on:
+  pull_request:
+    paths:
+      - 'mobile/ios/**'
+      - 'launcher/remote/**'
+      - 'launcher/source/logo-shield.png'
+      - 'launcher/source/loadscreens/pier_sunset.jpg'
+      - '.github/workflows/bastion-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            mobile/ios
+            launcher/remote
+            launcher/source/logo-shield.png
+            launcher/source/loadscreens/pier_sunset.jpg
+          sparse-checkout-cone-mode: false
+
+      - name: Test protocol, catalog and movement
+        run: swift test --package-path mobile/ios
+
+      - name: Select an iPhone simulator
+        run: |
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
+          python3 - "$RUNNER_TEMP/devices.json" "$GITHUB_ENV" <<'PY'
+          import json, sys
+          devices = json.load(open(sys.argv[1]))["devices"]
+          candidates = [(tuple(map(int, runtime.split("iOS-")[-1].split("-"))), d["udid"])
+                        for runtime, group in devices.items() if "SimRuntime.iOS-" in runtime
+                        for d in group if d["isAvailable"] and d["name"].startswith("iPhone")]
+          if not candidates:
+              raise SystemExit("No available iPhone simulator")
+          with open(sys.argv[2], "a") as output:
+              print("SIMULATOR_ID=" + max(candidates)[1], file=output)
+          PY
+
+      - name: Run launcher and enter the port
+        working-directory: mobile/ios
+        run: |
+          xcodebuild test -project Bastion.xcodeproj -scheme Bastion \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/BastionDerived" \
+            -resultBundlePath "$RUNNER_TEMP/BastionTests.xcresult" CODE_SIGNING_ALLOWED=NO
+
+      - name: Archive native iPhone application
+        working-directory: mobile/ios
+        run: |
+          xcodebuild archive -project Bastion.xcodeproj -scheme Bastion -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Bastion.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO
+          ditto -c -k --keepParent "$RUNNER_TEMP/Bastion.xcarchive" "$RUNNER_TEMP/Bastion-iOS-unsigned.xcarchive.zip"
+          ditto -c -k --keepParent "$RUNNER_TEMP/BastionDerived/Build/Products/Debug-iphonesimulator/Bastion.app" "$RUNNER_TEMP/Bastion-iOS-simulator.zip"
+
+      - name: Save builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bastion-iOS
+          path: |
+            ${{ runner.temp }}/Bastion-iOS-unsigned.xcarchive.zip
+            ${{ runner.temp }}/Bastion-iOS-simulator.zip
+          retention-days: 7
