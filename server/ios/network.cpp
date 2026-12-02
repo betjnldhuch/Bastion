@@ -112,7 +112,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                     || other->getInterior() != p.getInterior() || !other->isStreamedInForPlayer(p)) continue;
                 auto at = other->getPosition();
                 if (glm::distance(pos, at) > 80) continue;
-                nearby.push_back({{"name",utf8(plain(other->getName()))},{"x",at.x},{"y",at.y}});
+                nearby.push_back({{"name",utf8(plain(other->getName()))},{"x",at.x},{"y",at.y},{"z",at.z}});
                 if (nearby.size() == 48) break;
             }
         }
