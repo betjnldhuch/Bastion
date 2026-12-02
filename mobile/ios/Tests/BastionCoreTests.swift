@@ -47,6 +47,26 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(state.dialog?.rows, ["Вокзал\t0", "Дом\t10"])
     }
 
+    func testNearbyPlayerProjectionUsesServerAltitudeAndNorthAxis() throws {
+        let payload = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":1500,"y":-1700,"z":20,"sequence":2,
+         "nearby":[{"name":"Alex_Smith","x":1503,"y":-1696,"z":22},
+                   {"name":"Old_Client","x":1498,"y":-1701},
+                   {"name":"Far_Player","x":1700,"y":-1700,"z":20}],
+         "messages":[],"dialog":null}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        let first = try XCTUnwrap(LocalWorldPoint(player: world.nearby[0], relativeTo: world))
+        XCTAssertEqual(first.x, 3)
+        XCTAssertEqual(first.y, 2)
+        XCTAssertEqual(first.z, -4)
+        let old = try XCTUnwrap(LocalWorldPoint(player: world.nearby[1], relativeTo: world))
+        XCTAssertEqual(old.x, -2)
+        XCTAssertEqual(old.y, 0)
+        XCTAssertEqual(old.z, 1)
+        XCTAssertNil(LocalWorldPoint(player: world.nearby[2], relativeTo: world))
+    }
+
     func testQueryRejectsUnrelatedAndTruncatedReplies() throws {
         let header = ServerQuery.request(address: [127, 0, 0, 1], port: 7777)
         XCTAssertEqual(header, [83,65,77,80,127,0,0,1,97,30,105])
