@@ -73,9 +73,23 @@ struct PortView: View {
                 HStack(alignment: .bottom) {
                     PortStick { port.input = $0 }
                     Spacer()
-                    Button(port.holding ? "Сдать ящик" : "Взять ящик") { port.interact() }
-                        .font(.headline).buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(!port.inRange)
+                    VStack(alignment: .trailing, spacing: 8) {
+                        if port.driving {
+                            Text("\(port.speedKPH) км/ч").font(.headline.monospacedDigit())
+                            Button("Выйти") { port.toggleVehicle() }
+                                .buttonStyle(.borderedProminent).accessibilityIdentifier("exitVehicle")
+                        } else {
+                            Button("Прыжок") { port.jump() }
+                                .buttonStyle(.bordered).disabled(!port.canJump)
+                                .accessibilityIdentifier("portJump")
+                            Button("За руль") { port.toggleVehicle() }
+                                .buttonStyle(.bordered).disabled(!port.canUseVehicle)
+                                .accessibilityIdentifier("enterVehicle")
+                            Button(port.holding ? "Сдать ящик" : "Взять ящик") { port.interact() }
+                                .font(.headline).buttonStyle(.borderedProminent)
+                                .disabled(!port.inRange)
+                        }
+                    }.padding(8).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }.padding(.horizontal, 18).padding(.vertical, 10)
         }
