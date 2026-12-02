@@ -28,12 +28,47 @@ struct PortMapObject: Decodable {
     var obstacle: PortObstacle { PortObstacle(x: x, z: z, width: width, depth: depth, height: height) }
 }
 
+struct PortVertex {
+    let x, y, z: Float
+}
+
+struct PortSurfaceTriangle {
+    let a, b, c: PortVertex
+
+    func height(x: Float, z: Float) -> Float? {
+        let denominator = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
+        guard abs(denominator) > 0.000001 else { return nil }
+        let u = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / denominator
+        let v = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / denominator
+        let w = 1 - u - v
+        guard u >= -0.00001, v >= -0.00001, w >= -0.00001 else { return nil }
+        return a.y * u + b.y * v + c.y * w
+    }
+}
+
 struct PortRamp: Decodable {
     let x, z, width, depth, height: Float
 
+    // A single triangle mesh supplies both the rendered surface and ground collision.
+    var vertices: [PortVertex] {
+        let w = width / 2, d = depth / 2
+        return [PortVertex(x:x-w,y:0,z:z-d), PortVertex(x:x+w,y:0,z:z-d),
+                PortVertex(x:x-w,y:height,z:z), PortVertex(x:x+w,y:height,z:z),
+                PortVertex(x:x-w,y:0,z:z+d), PortVertex(x:x+w,y:0,z:z+d)]
+    }
+
+    static let indices: [Int32] = [0,2,1,1,2,3,2,4,3,3,4,5]
+
     func surface(x px: Float, z pz: Float) -> Float {
         guard abs(px - x) <= width / 2, abs(pz - z) <= depth / 2 else { return 0 }
-        return height * max(0, 1 - 2 * abs(pz - z) / depth)
+        let points = vertices
+        var result: Float = 0
+        for i in stride(from: 0, to: Self.indices.count, by: 3) {
+            let tri = PortSurfaceTriangle(a: points[Int(Self.indices[i])],
+                b: points[Int(Self.indices[i+1])], c: points[Int(Self.indices[i+2])])
+            if let h = tri.height(x: px, z: pz) { result = max(result,h) }
+        }
+        return result
     }
 }
 
@@ -268,7 +303,7 @@ struct PortWorld {
         let ground = map.ground(x: position.x, z: position.z)
         // Solid boxes may support the avatar only when descending from above.
         let surface = map.objects.filter {
-            $0.solid && abs(position.x-$0.x) <= $0.width/2 && abs(position.z-$0.z) <= $0.depth/2
+            $0.solid && abs(position.x-$0.x) <= $0.width/2 + 0.38 && abs(position.z-$0.z) <= $0.depth/2 + 0.38
                 && elevation >= $0.baseY + $0.height - 0.001
         }.map { $0.baseY + $0.height }.max() ?? ground
         let floor = max(ground, surface)
