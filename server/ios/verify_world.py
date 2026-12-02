@@ -91,6 +91,27 @@ def reported_count(port):
     return int.from_bytes(data[12:14], "little")
 
 
+def verify_vehicle_visibility(client):
+    """The test-only side script places a visible, distant and other-world vehicle."""
+    for _ in range(40):
+        time.sleep(0.25)
+        client.state = client.call("state")
+        markers = [line for line in client.state["messages"] if line.startswith("IOS_VEHICLE_FIXTURE ")]
+        if not markers:
+            continue
+        visible, far, hidden = map(int, markers[-1].split()[1:])
+        vehicles = client.state["vehicles"]
+        ids = {car["id"] for car in vehicles}
+        assert far not in ids and hidden not in ids, "Vehicle snapshot must not leak other-world or distant vehicles"
+        if visible not in ids:
+            continue
+        car = next(car for car in vehicles if car["id"] == visible)
+        assert car["model"] == 411 and all(isinstance(car[k], (int, float)) for k in ("x", "y", "z", "angle"))
+        assert len(vehicles) <= 48
+        return
+    raise AssertionError("Expected fixture vehicle did not stream to the native client")
+
+
 def verify(client, udp, server_password):
     nick = "Test_Docker"
     account_password = "Port" + secrets.token_hex(4)
@@ -112,6 +133,7 @@ def verify(client, udp, server_password):
         if client.state["dialog"]:
             client.respond(account_password)
     assert client.state.get("testWalking"), "Test walking should be available after spawn"
+    verify_vehicle_visibility(client)
     start = client.state
     seq = start["sequence"] + 1
     client.call("move", {"dx": 10, "dy": 0, "sequence": seq}, expected=400)
@@ -175,13 +197,37 @@ def run(archive, module, gamemodes, openssl):
         subprocess.run([str(compiler), "rp.pwn", "-i" + str(root / "qawno" / "include"), "-i.",
                         "-o" + str(root / "gamemodes" / "rp.amx"), "-d3", "-;+", "-(+"],
                        cwd=gamemodes, check=True)
+        (root / "filterscripts").mkdir(exist_ok=True)
+        fixture = stage / "ios_vehicle_fixture.pwn"
+        fixture.write_text(
+            '#include <open.mp>\n'
+            'forward IOSFixtureVehicles(playerid);\n'
+            'public OnPlayerSpawn(playerid) { SetTimerEx("IOSFixtureVehicles", 1000, false, "i", playerid); return 1; }\n'
+            'public IOSFixtureVehicles(playerid) {\n'
+            '    if (!IsPlayerConnected(playerid)) return 1;\n'
+            '    new Float:x, Float:y, Float:z, world = GetPlayerVirtualWorld(playerid);\n'
+            '    GetPlayerPos(playerid, x, y, z);\n'
+            '    new near = CreateVehicle(411, x+6.0, y, z, 90.0, 1, 1, -1);\n'
+            '    new far = CreateVehicle(415, x+500.0, y, z, 0.0, 1, 1, -1);\n'
+            '    new hidden = CreateVehicle(429, x-6.0, y, z, 0.0, 1, 1, -1);\n'
+            '    SetVehicleVirtualWorld(near, world); SetVehicleVirtualWorld(far, world);\n'
+            '    SetVehicleVirtualWorld(hidden, world+10000);\n'
+            '    LinkVehicleToInterior(near, GetPlayerInterior(playerid));\n'
+            '    LinkVehicleToInterior(far, GetPlayerInterior(playerid));\n'
+            '    LinkVehicleToInterior(hidden, GetPlayerInterior(playerid));\n'
+            '    new line[96]; format(line, sizeof line, "IOS_VEHICLE_FIXTURE %d %d %d", near, far, hidden);\n'
+            '    SendClientMessage(playerid, -1, line); return 1;\n'
+            '}\n', encoding="ascii")
+        subprocess.run([str(compiler), str(fixture), "-i" + str(root / "qawno" / "include"),
+                        "-o" + str(root / "filterscripts" / "ios_vehicle_fixture.amx"), "-d3", "-;+", "-(+"],
+                       cwd=gamemodes, check=True)
         udp, tcp = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_STREAM)
         server_password = secrets.token_hex(8)
         cfg_path = root / "config.json"
         cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
         cfg.update(announce=False, enable_query=True, password=server_password)
         cfg["network"].update(bind="127.0.0.1", port=udp)
-        cfg["pawn"].update(main_scripts=["rp 1"], side_scripts=[], legacy_plugins=[])
+        cfg["pawn"].update(main_scripts=["rp 1"], side_scripts=["ios_vehicle_fixture"], legacy_plugins=[])
         cfg["rcon"].update(enable=False, password=secrets.token_hex(16))
         cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
         cert, key = stage / "test.crt", stage / "test.key"
