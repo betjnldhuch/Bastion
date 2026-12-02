@@ -129,6 +129,21 @@ def verify(client, udp, server_password):
     time.sleep(0.3)
     client.call("move", {"dx": 1, "dy": 0, "sequence": client.state["sequence"] + 1}, expected=403)
     time.sleep(0.3)
+    client.state = client.call("state")
+    assert 0 <= client.state["health"] <= 100
+    assert 0 <= client.state["armour"] <= 100
+    previous_messages = client.state["messages"]
+    client.state = client.call("chat", {"text": "/invlist", "sequence": client.state["sequence"] + 1})
+    dialog = client.state["dialog"]
+    if dialog:
+        assert dialog["style"] == 5, "Inventory must use the existing tabular Pawn dialog"
+        assert "\t" in dialog["body"]
+        time.sleep(0.2)
+        client.state = client.call("dialog", {"id": dialog["id"], "revision": dialog["revision"],
+            "accepted": False, "row": -1, "text": "", "sequence": client.state["sequence"] + 1})
+    else:
+        assert client.state["messages"] != previous_messages, "Empty inventory must reply through game chat"
+    time.sleep(0.3)
     action = {"text": "/help", "sequence": client.state["sequence"] + 1}
     result = client.call("chat", action)
     assert result["dialog"], "The normal Bastion /help command should open its dialog"
