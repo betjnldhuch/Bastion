@@ -178,6 +178,29 @@ struct LocalWorldPoint: Equatable {
     }
 }
 
+struct GPSWaypoint: Decodable {
+    let x, y, z: Double
+
+    // Bearing uses the same north-up convention as the existing radar.
+    func offset(from world: WorldSnapshot) -> (east: Double, north: Double)? {
+        let east = x - world.x, north = y - world.y
+        guard east.isFinite, north.isFinite, z.isFinite,
+              abs(east) <= 100000, abs(north) <= 100000 else { return nil }
+        return (east, north)
+    }
+
+    func distance(from world: WorldSnapshot) -> Double? {
+        guard let delta = offset(from: world), world.z.isFinite else { return nil }
+        let distance = hypot(hypot(delta.east, delta.north), z-world.z)
+        return distance.isFinite ? distance : nil
+    }
+
+    func bearing(from world: WorldSnapshot) -> Double? {
+        guard let delta = offset(from: world), hypot(delta.east, delta.north) > 0.01 else { return nil }
+        return (atan2(delta.east, delta.north) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+    }
+}
+
 struct WorldSnapshot: Decodable {
     let nick: String
     let spawned: Bool
@@ -189,6 +212,7 @@ struct WorldSnapshot: Decodable {
     let testWalking: Bool?
     let health, armour: Double?
     let vehicles: [NearbyVehicle]?
+    let gps: GPSWaypoint?
 
     var nearestVehicles: [NearbyVehicle] {
         var seen = Set<Int>()

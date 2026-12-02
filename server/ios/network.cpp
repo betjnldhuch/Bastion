@@ -16,7 +16,8 @@
 namespace {
 using namespace std::chrono_literals;
 enum RPC { ChatCommand=50, Spawn=52, Dialog=61, DialogAnswer=62, ClientMessage=93, Chat=101,
-           Spectate=124, ChooseClass=128, RequestSpawn=129, SetPos=12, SetPosZ=13, Health=14, Facing=19, Armour=66 };
+           Spectate=124, ChooseClass=128, RequestSpawn=129, SetPos=12, SetPosZ=13, Health=14, Facing=19, Armour=66,
+           SetMapIcon=56, RemoveMapIcon=144 };
 constexpr int OnFoot = 207;
 constexpr auto idleTimeout = 35s;
 std::string plain(StringView v) { return {v.data(), v.size()}; }
@@ -46,7 +47,7 @@ struct Session {
     int walkWorld = -1, walkInterior = -1;
     int sequence = 0, revision = 0;
     bool kicked = false, spawnOrdered = false;
-    std::optional<Vector3> position;
+    std::optional<Vector3> position, gps;
     std::optional<float> health, armour, angle;
     std::deque<std::string> messages;
     void log(std::string message) {
@@ -148,6 +149,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
                 {"testWalking",canTestWalk(p,s)},{"vehicles",vehicles},
+                {"gps",spawned && s.gps ? Json{{"x",s.gps->x},{"y",s.gps->y},{"z",s.gps->z}} : Json(nullptr)},
                 {"health",s.health.value_or(p.getHealth())},{"armour",s.armour.value_or(p.getArmour())}};
     }
 
@@ -296,6 +298,18 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         } else if (id==SetPos || id==SetPosZ) {
             Vector3 pos;
             if (bs.readPosVEC3(pos)) { s.position=pos; s.walkOrigin.reset(); }
+        } else if (id==SetMapIcon) {
+            // Bastion gps.inc reserves map icon slot 99 (waypoint type 41).
+            uint8_t slot, type;
+            Vector3 point;
+            if (bs.readUINT8(slot) && slot==99 && bs.readVEC3(point) && bs.readUINT8(type)) {
+                if (type==41 && std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z))
+                    s.gps=point;
+                else s.gps.reset();
+            }
+        } else if (id==RemoveMapIcon) {
+            uint8_t slot;
+            if (bs.readUINT8(slot) && slot==99) s.gps.reset();
         } else if (id==Health || id==Armour || id==Facing) {
             float val;
             if (bs.readFLOAT(val) && std::isfinite(val)) (id==Health?s.health:(id==Armour?s.armour:s.angle))=val;

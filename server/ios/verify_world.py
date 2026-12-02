@@ -138,6 +138,20 @@ def verify(client, udp, server_password):
             client.respond(account_password)
     assert client.state.get("testWalking"), "Test walking should be available after spawn"
     verify_vehicle_visibility(client)
+    print("PASS: actual vehicle streaming, hidden world filtering and nearest-first ordering")
+    # Quest_Intro is scheduled by the real mod three seconds after registration.
+    # Consume its explicit welcome window before testing unrelated commands.
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        time.sleep(0.25)
+        client.state = client.call("state")
+        dialog = client.state["dialog"]
+        if dialog:
+            assert dialog["style"] == 0 and dialog["title"] == "\u041f\u0435\u0440\u0432\u044b\u0435 \u0448\u0430\u0433\u0438", dialog
+            client.respond(account_password)
+    assert client.state["dialog"] is None, client.state["dialog"]
+    assert client.state["gps"] is not None, "The existing introductory quest must send a GPS marker"
+    assert all(isinstance(client.state["gps"][k], (int, float)) for k in ("x", "y", "z"))
     start = client.state
     seq = start["sequence"] + 1
     client.call("move", {"dx": 10, "dy": 0, "sequence": seq}, expected=400)
@@ -162,13 +176,13 @@ def verify(client, udp, server_password):
     client.state = client.call("chat", {"text": "/invlist", "sequence": client.state["sequence"] + 1})
     dialog = client.state["dialog"]
     if dialog:
-        assert dialog["style"] == 5, "Inventory must use the existing tabular Pawn dialog"
-        assert "\t" in dialog["body"]
+        assert dialog["style"] == 5 and dialog["title"].startswith("\u0421\u0443\u043c\u043a\u0430"), dialog
+        assert "\t" in dialog["body"] and "\u0412\u043e\u0434\u0430" in dialog["body"], dialog
         time.sleep(0.2)
         client.state = client.call("dialog", {"id": dialog["id"], "revision": dialog["revision"],
             "accepted": False, "row": -1, "text": "", "sequence": client.state["sequence"] + 1})
     else:
-        assert client.state["messages"] != previous_messages, "Empty inventory must reply through game chat"
+        raise AssertionError(("Fixture water must be visible in inventory", previous_messages, client.state["messages"]))
     # The real Pawn gamemode limits commands to one every 500 ms.
     time.sleep(0.65)
     action = {"text": "/help", "sequence": client.state["sequence"] + 1}
@@ -216,6 +230,7 @@ public IOSFixtureVehicles(playerid)
     if (!IsPlayerConnected(playerid)) return 1;
     new Float:x, Float:y, Float:z, world = GetPlayerVirtualWorld(playerid);
     GetPlayerPos(playerid, x, y, z);
+    Inv_Add(playerid, INV_WATER, 1);
     new nearCar = CreateVehicle(411, x+6.0, y, z, 90.0, 1, 1, -1);
     new farCar = CreateVehicle(415, x+500.0, y, z, 0.0, 1, 1, -1);
     new hiddenCar = CreateVehicle(429, x-6.0, y, z, 0.0, 1, 1, -1);

@@ -87,6 +87,19 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertNil(world.nearestVehicles[0].occupied)
     }
 
+    func testGPSWaypointAndLegacySnapshot() throws {
+        let data = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,
+        "nearby":[],"messages":[],"dialog":null,"gps":{"x":103,"y":204,"z":22}}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(data.utf8))
+        let gps = try XCTUnwrap(world.gps)
+        XCTAssertEqual(gps.distance(from: world), 13)
+        XCTAssertEqual(try XCTUnwrap(gps.bearing(from: world)), 36.86989765, accuracy: 0.001)
+        let oldData = data.replacingOccurrences(of: ",\"gps\":{\"x\":103,\"y\":204,\"z\":22}", with: "")
+        XCTAssertNil(try JSONDecoder().decode(WorldSnapshot.self, from: Data(oldData.utf8)).gps)
+    }
+
     func testVehicleSilhouettes() {
         XCTAssertEqual(VehicleSilhouette(model: 411), .sports)
         XCTAssertEqual(VehicleSilhouette(model: 514), .truck)

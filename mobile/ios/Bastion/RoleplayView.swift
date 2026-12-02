@@ -177,6 +177,18 @@ struct RoleplayView: View {
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }.font(.subheadline)
                             }
+                            if let gps = world.gps, let distance = gps.distance(from: world) {
+                                HStack {
+                                    Image(systemName: "location.fill").foregroundStyle(.green)
+                                        .rotationEffect(.degrees(gps.bearing(from: world) ?? 0))
+                                    Text("GPS · \(distance, specifier: "%.0f") м")
+                                        .font(.subheadline.monospacedDigit())
+                                    Spacer()
+                                    if let bearing = gps.bearing(from: world) {
+                                        Text("\(bearing, specifier: "%.0f")°").font(.caption.monospacedDigit())
+                                    }
+                                }.accessibilityIdentifier("onlineGPS")
+                            }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             if world.testWalking == true && world.dialog == nil {
@@ -419,6 +431,17 @@ private struct Radar: View {
                 let py = center.y - CGFloat(other.y - world.y)*step/20
                 ctx.fill(Path(ellipseIn: CGRect(x:px-3,y:py-3,width:6,height:6)),with:.color(.cyan))
                 ctx.draw(Text(other.name).font(.caption2).foregroundColor(.white), at:CGPoint(x:px,y:py-10))
+            }
+            if let gps = world.gps, let offset = gps.offset(from: world) {
+                let dx = CGFloat(offset.east)*step/20, dy = -CGFloat(offset.north)*step/20
+                // Keep distant markers on the edge rather than drawing outside the radar.
+                let limitX = max(1, size.width/2-13), limitY = max(1, size.height/2-13)
+                let scale = max(1, max(abs(dx)/limitX, abs(dy)/limitY))
+                let target = CGPoint(x: center.x+dx/scale, y: center.y+dy/scale)
+                var path = Path()
+                path.move(to: center); path.addLine(to: target)
+                ctx.stroke(path, with: .color(.green.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4,4]))
+                ctx.fill(Path(ellipseIn: CGRect(x:target.x-5,y:target.y-5,width:10,height:10)),with:.color(.green))
             }
             ctx.fill(Path(ellipseIn: CGRect(x:center.x-5,y:center.y-5,width:10,height:10)),with:.color(.orange))
             ctx.draw(Text("С").font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:center.x,y:12))
