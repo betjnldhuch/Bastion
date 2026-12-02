@@ -60,7 +60,13 @@ final class BastionCoreTests: XCTestCase {
         local.sin_addr.s_addr = inet_addr("127.0.0.1")
         let length = socklen_t(MemoryLayout<sockaddr_in>.size)
         let bound = withUnsafePointer(to: &local) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, length) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+                #if canImport(Darwin)
+                return Darwin.bind(fd, address, length)
+                #else
+                return Glibc.bind(fd, address, length)
+                #endif
+            }
         }
         XCTAssertEqual(bound, 0)
         guard bound == 0 else { return }
