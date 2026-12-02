@@ -1,0 +1,406 @@
+{
+  "sw_farmroad01lod": {
+    "axis": "vertical",
+    "shoulder": 0,
+    "road": "dirt",
+    "side": "concrete",
+    "paint": "none"
+  },
+  "cuntetownroad2lod": {
+    "axis": "vertical",
+    "shoulder": 0.22,
+    "road": "asphalt",
+    "side": "dirt",
+    "paint": "yellow"
+  },
+  "roaddirtlod": {
+    "axis": "vertical",
+    "shoulder": 0.22,
+    "road": "asphalt",
+    "side": "dirt",
+    "paint": "yellow"
+  },
+  "cuntetownroad1lod": {
+    "axis": "vertical",
+    "shoulder": 0.23,
+    "road": "pale",
+    "side": "red",
+    "paint": "yellow"
+  },
+  "greypavroadlod": {
+    "axis": "vertical",
+    "shoulder": 0.23,
+    "road": "asphalt",
+    "side": "stone",
+    "paint": "none"
+  },
+  "freewaylaw2_lod": {
+    "axis": "vertical",
+    "shoulder": 0.12,
+    "road": "dark",
+    "side": "concrete",
+    "paint": "divided"
+  },
+  "dualroadlod01": {
+    "axis": "vertical",
+    "shoulder": 0.12,
+    "road": "dark",
+    "side": "concrete",
+    "paint": "divided"
+  },
+  "lawnroad02lod": {
+    "axis": "vertical",
+    "shoulder": 0.12,
+    "road": "dark",
+    "side": "concrete",
+    "paint": "divided"
+  },
+  "lawnroad03lod": {
+    "axis": "vertical",
+    "shoulder": 0.12,
+    "road": "dark",
+    "side": "concrete",
+    "paint": "divided"
+  },
+  "lawhiway_lod": {
+    "axis": "vertical",
+    "shoulder": 0.12,
+    "road": "dark",
+    "side": "concrete",
+    "paint": "divided"
+  },
+  "lan2lodfreeway3": {
+    "axis": "vertical",
+    "shoulder": 0.12,
+    "road": "dark",
+    "side": "concrete",
+    "paint": "divided"
+  },
+  "rodeoroadlod": {
+    "axis": "vertical",
+    "shoulder": 0.2,
+    "road": "asphalt",
+    "side": "stone",
+    "paint": "none"
+  },
+  "lawroad2_lod": {
+    "axis": "vertical",
+    "shoulder": 0.2,
+    "road": "asphalt",
+    "side": "stone",
+    "paint": "none"
+  },
+  "aptarmac_lod": {
+    "axis": "vertical",
+    "shoulder": 0,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "none"
+  },
+  "tarmacplain_lod": {
+    "axis": "vertical",
+    "shoulder": 0,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "none"
+  },
+  "tarmaclod_lan": {
+    "axis": "vertical",
+    "shoulder": 0,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "none"
+  },
+  "lod_freewaysliproads": {
+    "axis": "vertical",
+    "shoulder": 0,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "none"
+  },
+  "freeway_lod": {
+    "axis": "vertical",
+    "shoulder": 0.08,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "highway"
+  },
+  "freewaylae2_lod": {
+    "axis": "vertical",
+    "shoulder": 0.08,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "highway"
+  },
+  "lan2lodfreeway2": {
+    "axis": "vertical",
+    "shoulder": 0.08,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "highway"
+  },
+  "lan2lodfreeway1": {
+    "axis": "vertical",
+    "shoulder": 0.08,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "highway"
+  },
+  "lod_freewayroads": {
+    "axis": "vertical",
+    "shoulder": 0.08,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "highway"
+  },
+  "vgsroad02_lod": {
+    "axis": "vertical",
+    "shoulder": 0.08,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "highway"
+  },
+  "vgsroad02b_lod": {
+    "axis": "vertical",
+    "shoulder": 0.08,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "highway"
+  },
+  "lae2roadiv_lod": {
+    "axis": "vertical",
+    "shoulder": 0.25,
+    "road": "asphalt",
+    "side": "pink",
+    "paint": "yellow"
+  },
+  "pinkpavroadlod": {
+    "axis": "vertical",
+    "shoulder": 0.25,
+    "road": "asphalt",
+    "side": "pink",
+    "paint": "yellow"
+  },
+  "melroadlawnlod": {
+    "axis": "vertical",
+    "shoulder": 0.25,
+    "road": "asphalt",
+    "side": "pink",
+    "paint": "yellow"
+  },
+  "new roadlod": {
+    "axis": "vertical",
+    "shoulder": 0,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "edge"
+  },
+  "vgsroad01_lod": {
+    "axis": "vertical",
+    "shoulder": 0.21,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow"
+  },
+  "roads_sfselod64": {
+    "axis": "vertical",
+    "shoulder": 0.21,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow"
+  },
+  "roads_sfnlod64": {
+    "axis": "vertical",
+    "shoulder": 0.21,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow"
+  },
+  "vegdirtyroad2_lod": {
+    "axis": "vertical",
+    "shoulder": 0.21,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow"
+  },
+  "vgsroad05_lod": {
+    "axis": "vertical",
+    "shoulder": 0.21,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow"
+  },
+  "vgsroadlrge_lod": {
+    "axis": "vertical",
+    "shoulder": 0.21,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow"
+  },
+  "lawnroad01lod": {
+    "axis": "horizontal",
+    "shoulder": 0.2,
+    "road": "asphalt",
+    "side": "stone",
+    "paint": "yellow"
+  },
+  "sfroad1_lod": {
+    "axis": "horizontal",
+    "shoulder": 0.2,
+    "road": "asphalt",
+    "side": "stone",
+    "paint": "yellow"
+  },
+  "sfroad2_lod": {
+    "axis": "vertical",
+    "shoulder": 0.2,
+    "road": "asphalt",
+    "side": "stone",
+    "paint": "yellow"
+  },
+  "lod_des_road1": {
+    "axis": "horizontal",
+    "shoulder": 0.17,
+    "road": "asphalt",
+    "side": "dirt",
+    "paint": "yellow"
+  },
+  "lod_cn2_troad": {
+    "axis": "horizontal",
+    "shoulder": 0,
+    "road": "pale",
+    "side": "concrete",
+    "paint": "yellow"
+  },
+  "greypavroadlinelod": {
+    "axis": "vertical",
+    "shoulder": 0.23,
+    "road": "asphalt",
+    "side": "pink",
+    "paint": "yellow"
+  },
+  "roadnew4_256alod": {
+    "axis": "vertical",
+    "shoulder": 0,
+    "road": "pale",
+    "side": "concrete",
+    "paint": "yellow"
+  },
+  "lod_genroads_sfs": {
+    "axis": "vertical",
+    "shoulder": 0.22,
+    "road": "asphalt",
+    "side": "pink",
+    "paint": "double"
+  },
+  "lod_mountainroad_sfs": {
+    "axis": "vertical",
+    "shoulder": 0.21,
+    "road": "asphalt",
+    "side": "grass",
+    "paint": "yellow"
+  },
+  "lodlastroadbug": {
+    "axis": "vertical",
+    "shoulder": 0.21,
+    "road": "asphalt",
+    "side": "grass",
+    "paint": "yellow"
+  },
+  "lod_freewayconcrete": {
+    "axis": "vertical",
+    "shoulder": 0,
+    "road": "concrete",
+    "side": "concrete",
+    "paint": "none"
+  },
+  "hiwaygravel1_lod": {
+    "axis": "vertical",
+    "shoulder": 0,
+    "road": "dirt",
+    "side": "concrete",
+    "paint": "none"
+  },
+  "vgsroad02c_lod": {
+    "axis": "vertical",
+    "shoulder": 0.06,
+    "road": "asphalt",
+    "side": "grass",
+    "paint": "highway"
+  },
+  "vgshiwaygras_lod": {
+    "axis": "vertical",
+    "shoulder": 0.06,
+    "road": "asphalt",
+    "side": "grass",
+    "paint": "highway"
+  },
+  "striproadlod1_64": {
+    "axis": "vertical",
+    "shoulder": 0.21,
+    "road": "asphalt",
+    "side": "red",
+    "paint": "greenmedian"
+  },
+  "vegroadjunc1_lod": {
+    "axis": "vertical",
+    "shoulder": 0.25,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow",
+    "opening": [
+      "right"
+    ]
+  },
+  "vgstjunction03_lod": {
+    "axis": "vertical",
+    "shoulder": 0.25,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow",
+    "opening": [
+      "right"
+    ]
+  },
+  "vgsroad03_lod": {
+    "axis": "vertical",
+    "shoulder": 0.22,
+    "road": "pale",
+    "side": "stone",
+    "paint": "none"
+  },
+  "vgstjunction04_lod": {
+    "axis": "vertical",
+    "shoulder": 0.24,
+    "road": "dark",
+    "side": "concrete",
+    "paint": "yellow",
+    "opening": [
+      "right"
+    ]
+  },
+  "vgsroadsmcrb_lod": {
+    "axis": "horizontal",
+    "shoulder": 0.24,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow"
+  },
+  "vgstjunction05_lod": {
+    "axis": "horizontal",
+    "shoulder": 0.24,
+    "road": "asphalt",
+    "side": "concrete",
+    "paint": "yellow",
+    "opening": [
+      "left"
+    ]
+  },
+  "vgsn_fmt_road_lod": {
+    "axis": "horizontal",
+    "shoulder": 0.25,
+    "road": "asphalt",
+    "side": "red",
+    "paint": "yellow"
+  }
+}
