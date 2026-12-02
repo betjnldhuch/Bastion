@@ -150,7 +150,7 @@ struct RoleplayView: View {
                                 OnlineWorldViewport(world: world)
                                     .frame(height: 280)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                                Text("3D-прототип · реальные позиции игроков, условная сетка вместо карты")
+                                Text("3D-прототип · позиции игроков и транспорта, условная сетка вместо карты")
                                     .font(.caption2).foregroundStyle(.secondary)
                             } else {
                                 Radar(world: world).frame(height: 200)
@@ -332,6 +332,12 @@ private struct Radar: View {
                 grid.move(to: CGPoint(x: 0,y: center.y+d)); grid.addLine(to: CGPoint(x: size.width,y: center.y+d))
                 ctx.stroke(grid, with: .color(.white.opacity(0.12)))
             }
+            for vehicle in world.vehicles ?? [] {
+                guard let point = LocalWorldPoint(vehicle: vehicle, relativeTo: world) else { continue }
+                let px = center.x + CGFloat(point.x)*step/20
+                let py = center.y + CGFloat(point.z)*step/20
+                ctx.fill(Path(roundedRect: CGRect(x:px-4,y:py-3,width:8,height:6),cornerRadius:1),with:.color(.yellow))
+            }
             for other in world.nearby {
                 let px = center.x + CGFloat(other.x - world.x)*step/20
                 let py = center.y - CGFloat(other.y - world.y)*step/20
@@ -342,7 +348,7 @@ private struct Radar: View {
             ctx.draw(Text("С").font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:center.x,y:12))
         }
         .background(Color(red:0.10,green:0.15,blue:0.16),in: RoundedRectangle(cornerRadius:12))
-        .accessibilityLabel("Рядом игроков: \(world.nearby.count)")
+        .accessibilityLabel("Рядом игроков: \(world.nearby.count), транспорт: \(world.vehicles?.count ?? 0)")
     }
 }
 
@@ -378,6 +384,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private let grid = SCNNode()
         private let own = SCNNode()
         private var others: [String: SCNNode] = [:]
+        private var cars: [Int: SCNNode] = [:]
         private var previousPosition: (Double, Double, Double)?
 
         init() {
@@ -444,6 +451,26 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             for name in Array(others.keys) where !seen.contains(name) {
                 others.removeValue(forKey: name)?.removeFromParentNode()
             }
+            var visibleCars = Set<Int>()
+            for car in (world.vehicles ?? []).prefix(48) {
+                guard let p = LocalWorldPoint(vehicle: car, relativeTo: world),
+                      visibleCars.insert(car.id).inserted else { continue }
+                let existing = cars[car.id]
+                let node = existing ?? vehicleModel()
+                if existing == nil {
+                    scene.rootNode.addChildNode(node)
+                    cars[car.id] = node
+                }
+                SCNTransaction.begin()
+                SCNTransaction.animationDuration = teleported || existing == nil ? 0 : 0.20
+                node.position = SCNVector3(p.x, p.y, p.z)
+                let delta = car.heading - node.eulerAngles.y
+                node.eulerAngles.y += atan2(sin(delta), cos(delta))
+                SCNTransaction.commit()
+            }
+            for id in Array(cars.keys) where !visibleCars.contains(id) {
+                cars.removeValue(forKey: id)?.removeFromParentNode()
+            }
         }
 
         private func addBox(width: CGFloat, height: CGFloat, length: CGFloat,
@@ -453,6 +480,28 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let node = SCNNode(geometry: box)
             node.position = position
             parent.addChildNode(node)
+        }
+
+        private func vehicleModel() -> SCNNode {
+            // Generic placeholder; no model-ID-specific artwork yet.
+            let root = SCNNode()
+            let paint = UIColor(red: 0.73, green: 0.54, blue: 0.24, alpha: 1)
+            addBox(width: 1.8, height: 0.6, length: 3.8,
+                   at: SCNVector3(0, -0.05, 0), color: paint, to: root)
+            addBox(width: 1.55, height: 0.6, length: 1.8,
+                   at: SCNVector3(0, 0.5, 0.2), color: .darkGray, to: root)
+            for x: Float in [-0.84, 0.84] {
+                for z: Float in [-1.22, 1.22] {
+                    let wheel = SCNNode(geometry: SCNCylinder(radius: 0.36, height: 0.25))
+                    wheel.geometry?.firstMaterial?.diffuse.contents = UIColor.black
+                    wheel.eulerAngles.z = .pi / 2
+                    wheel.position = SCNVector3(x, -0.52, z)
+                    root.addChildNode(wheel)
+                }
+                addBox(width: 0.35, height: 0.15, length: 0.04,
+                       at: SCNVector3(x*0.8, 0, -1.92), color: .white, to: root)
+            }
+            return root
         }
 
         private func avatar(color: UIColor) -> SCNNode {
