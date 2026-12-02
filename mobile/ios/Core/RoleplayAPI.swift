@@ -58,6 +58,7 @@ struct WorldSnapshot: Decodable {
     let messages: [String]
     let nearby: [NearbyPlayer]
     let sequence: Int
+    let testWalking: Bool?
 }
 
 struct JoinRequest: Encodable { let nick, serverPassword, installation: String }
@@ -68,6 +69,7 @@ struct DialogRequest: Encodable {
     let text: String
 }
 struct ChatRequest: Encodable { let text: String; let sequence: Int }
+struct MoveRequest: Encodable { let dx, dy: Double; let sequence: Int }
 struct GameLogin: Decodable { let token: String; let state: WorldSnapshot }
 struct EmptyResponse: Decodable { }
 struct GameFailure: Error, LocalizedError {
