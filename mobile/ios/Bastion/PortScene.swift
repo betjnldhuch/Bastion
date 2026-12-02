@@ -353,11 +353,8 @@ final class PortScene: NSObject, ObservableObject {
 
     private func buildRamps() {
         for ramp in world.map.ramps ?? [] {
-            let w = ramp.width / 2, d = ramp.depth / 2
-            let vertices = [SCNVector3(-w,0,-d), SCNVector3(w,0,-d),
-                SCNVector3(-w,ramp.height,0), SCNVector3(w,ramp.height,0),
-                SCNVector3(-w,0,d), SCNVector3(w,0,d)]
-            let indices: [Int32] = [0,2,1,1,2,3,2,4,3,3,4,5]
+            let vertices = ramp.vertices.map { SCNVector3($0.x, $0.y, $0.z) }
+            let indices = PortRamp.indices
             let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices)],
                                        elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
             let mat = SCNMaterial()
@@ -366,7 +363,7 @@ final class PortScene: NSObject, ObservableObject {
             mat.lightingModel = .constant
             geometry.materials = [mat]
             let node = SCNNode(geometry: geometry)
-            node.position = SCNVector3(ramp.x, 0.012, ramp.z)
+            node.position.y = 0.012
             scene.rootNode.addChildNode(node)
         }
     }
