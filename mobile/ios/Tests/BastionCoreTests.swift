@@ -197,6 +197,14 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertThrowsError(try PortMap.decode(Data(repeating: 0, count: 512 * 1024 + 1)))
     }
 
+    func testTriangleHeightInterpolation() throws {
+        let triangle = PortSurfaceTriangle(a: PortVertex(x:0,y:0,z:0),
+            b: PortVertex(x:2,y:2,z:0), c: PortVertex(x:0,y:0,z:2))
+        let h = try XCTUnwrap(triangle.height(x:0.5,z:0.5))
+        XCTAssertEqual(h, 0.5, accuracy: 0.0001)
+        XCTAssertNil(triangle.height(x:2,z:2))
+    }
+
     func testJumpGravityAndTerrain() throws {
         let map = try PortMap.bundled()
         let ramp = try XCTUnwrap(map.ramps?.first)
