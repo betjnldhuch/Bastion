@@ -54,6 +54,39 @@ struct GameDialog: Decodable {
     }
 }
 
+// The same payload consumed by BastionUI.open on Android and PC.
+struct SharedDialogPayload: Encodable {
+    let window = "samp"
+    let button1, button2: String
+    let data: Content
+
+    struct Content: Encodable {
+        let style: Int
+        let caption, text: String
+    }
+
+    init(_ dialog: GameDialog) {
+        button1 = dialog.first
+        button2 = dialog.second
+        data = Content(style: dialog.style, caption: dialog.title, text: dialog.body)
+    }
+
+    static func canPresent(_ dialog: GameDialog) -> Bool {
+        // Keep account/password and custom JSON windows native until their
+        // complete server capability negotiation has been tested.
+        [0, 2, 4, 5].contains(dialog.style) &&
+            !dialog.title.hasPrefix("[ui:") && !dialog.title.hasPrefix("[hud]") &&
+            dialog.body.utf8.count <= 65536 && !dialog.isInventory
+    }
+
+    static func validResponse(button: Int, row: Int, text: String, dialog: GameDialog) -> Bool {
+        guard button == 0 || button == 1, text.utf8.count <= 512,
+              !text.unicodeScalars.contains(where: { $0.value == 0 }) else { return false }
+        if button == 0 { return row == -1 || (dialog.isList && dialog.rows.indices.contains(row)) }
+        return dialog.isList ? dialog.rows.indices.contains(row) : row == -1
+    }
+}
+
 enum InventoryIcon {
     // Shared with the Android/PC inventory artwork in the repository.
     static func asset(for name: String) -> String? {

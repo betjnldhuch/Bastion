@@ -47,6 +47,22 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(state.dialog?.rows, ["Вокзал\t0", "Дом\t10"])
     }
 
+    func testSharedDialogProtocol() throws {
+        let dialog = GameDialog(id: 1, revision: 2, style: 5, title: "Работы",
+            body: "Работа\tОплата\nТакси\t100\nПорт\t200", first: "Выбрать", second: "Назад")
+        XCTAssertTrue(SharedDialogPayload.canPresent(dialog))
+        let bytes = try JSONEncoder().encode(SharedDialogPayload(dialog))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(payload["window"] as? String, "samp")
+        XCTAssertEqual((payload["data"] as? [String: Any])?["text"] as? String, dialog.body)
+        XCTAssertTrue(SharedDialogPayload.validResponse(button: 1, row: 1, text: "Порт", dialog: dialog))
+        XCTAssertFalse(SharedDialogPayload.validResponse(button: 1, row: 2, text: "", dialog: dialog))
+        XCTAssertFalse(SharedDialogPayload.validResponse(button: 2, row: 0, text: "", dialog: dialog))
+        XCTAssertTrue(SharedDialogPayload.validResponse(button: 0, row: -1, text: "", dialog: dialog))
+        XCTAssertFalse(SharedDialogPayload.canPresent(GameDialog(id: 2, revision: 3, style: 3,
+            title: "Вход", body: "", first: "OK", second: "")))
+    }
+
     func testNativeInventoryDialogAndHUD() throws {
         let payload = #"""
         {"nick":"Ivan_Petrov","spawned":true,"x":1,"y":2,"z":3,"sequence":5,

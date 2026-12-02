@@ -1,6 +1,7 @@
 import SwiftUI
 import SceneKit
 import UIKit
+import WebKit
 
 @MainActor
 final class RoleplaySession: ObservableObject {
@@ -100,6 +101,7 @@ struct RoleplayView: View {
     @State private var serverPassword = ""
     @State private var chat = ""
     @State private var show3D = true
+    @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
     @StateObject private var session = RoleplaySession()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -132,8 +134,21 @@ struct RoleplayView: View {
                     if let world = session.state {
                         Text("\(world.nick) · \(server.name)").font(.headline)
                         if let dialog = world.dialog {
-                            ServerDialogForm(dialog: dialog, busy: session.busy) { accepted, row, text in
-                                Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
+                            VStack(alignment: .leading, spacing: 8) {
+                                if SharedDialogPayload.canPresent(dialog) {
+                                    Toggle("Интерфейс Android / ПК", isOn: $sharedDialogs)
+                                        .font(.caption)
+                                }
+                                if sharedDialogs && SharedDialogPayload.canPresent(dialog) {
+                                    SharedDialogWebView(dialog: dialog, busy: session.busy) { accepted, row, text in
+                                        Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
+                                    }.frame(height: 440)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                                } else {
+                                    ServerDialogForm(dialog: dialog, busy: session.busy) { accepted, row, text in
+                                        Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
+                                    }
+                                }
                             }.id(dialog.revision)
                         } else if !world.spawned {
                             HStack { ProgressView(); Text("Сервер готовит персонажа…") }
@@ -284,6 +299,116 @@ struct RoleplayView: View {
     }
 }
 
+// Bundle-only WebKit adapter for the existing Bastion Android/PC dialog renderer.
+private struct SharedDialogWebView: UIViewRepresentable {
+    let dialog: GameDialog
+    let busy: Bool
+    let send: (Bool, Int, String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let controller = config.userContentController
+        controller.add(context.coordinator, name: "bastionResponse")
+        controller.addUserScript(WKUserScript(source: """
+            window.BastionNative = Object.freeze({
+                platform: 'ios',
+                respond: function(button, row, text) {
+                    window.webkit.messageHandlers.bastionResponse.postMessage({
+                        button: Number(button), row: Number(row), text: String(text || '')
+                    });
+                }
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = context.coordinator
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.isScrollEnabled = false
+        if let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "ui") {
+            context.coordinator.page = page
+            // Block remote subresources as well as navigation. Fail closed if
+            // the content rule cannot be compiled; the native toggle remains.
+            let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]"#
+            WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: "BastionLocalDialogs", encodedContentRuleList: rules
+            ) { [weak web, weak coordinator = context.coordinator] list, _ in
+                guard let web, let coordinator, let list, coordinator.page == page else { return }
+                web.configuration.userContentController.add(list)
+                web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent().deletingLastPathComponent())
+            }
+        }
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        if busy { coordinator.sawBusy = true }
+        if !busy && coordinator.sawBusy {
+            coordinator.sawBusy = false
+            coordinator.presented = nil
+            coordinator.responded = false
+        }
+        coordinator.render(web)
+    }
+
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        coordinator.page = nil
+        web.stopLoading()
+        web.navigationDelegate = nil
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "bastionResponse")
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        var parent: SharedDialogWebView
+        var page: URL?
+        var ready = false
+        var presented: Int?
+        var responded = false
+        var sawBusy = false
+
+        init(_ parent: SharedDialogWebView) { self.parent = parent }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(action.targetFrame?.isMainFrame == true &&
+                action.request.url?.standardizedFileURL == page?.standardizedFileURL &&
+                page != nil ? .allow : .cancel)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard webView.url?.standardizedFileURL == page?.standardizedFileURL, page != nil else { return }
+            ready = true
+            render(webView)
+        }
+
+        func render(_ web: WKWebView) {
+            guard ready, !parent.busy, !responded, presented != parent.dialog.revision,
+                  let bytes = try? JSONEncoder().encode(SharedDialogPayload(parent.dialog)),
+                  let payload = String(data: bytes, encoding: .utf8) else { return }
+            presented = parent.dialog.revision
+            web.evaluateJavaScript("window.BastionUI.open(" + payload + ")")
+        }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.name == "bastionResponse", message.frameInfo.isMainFrame,
+                  message.frameInfo.request.url?.standardizedFileURL == page?.standardizedFileURL,
+                  page != nil, ready, !responded, !parent.busy,
+                  presented == parent.dialog.revision,
+                  let data = message.body as? [String: Any],
+                  let button = data["button"] as? Int, let row = data["row"] as? Int,
+                  let text = data["text"] as? String,
+                  SharedDialogPayload.validResponse(button: button, row: row, text: text, dialog: parent.dialog)
+            else { return }
+            responded = true
+            parent.send(button == 1, row, text)
+        }
+    }
+}
+
 private struct ServerDialogForm: View {
     let dialog: GameDialog
     let busy: Bool
@@ -380,7 +505,7 @@ private struct SharedInventoryArtwork: View {
     private var artwork: UIImage? {
         guard let asset = InventoryIcon.asset(for: name) else { return nil }
         if let image = Self.cache.object(forKey: asset as NSString) { return image }
-        guard let url = Bundle.main.url(forResource: asset, withExtension: "png", subdirectory: "items"),
+        guard let url = Bundle.main.url(forResource: asset, withExtension: "png", subdirectory: "ui/items"),
               let image = UIImage(contentsOfFile: url.path) else { return nil }
         Self.cache.countLimit = 24
         Self.cache.totalCostLimit = 24 * 1024 * 1024

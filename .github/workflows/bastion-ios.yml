@@ -7,7 +7,8 @@ on:
       - 'launcher/remote/**'
       - 'launcher/source/logo-shield.png'
       - 'launcher/source/loadscreens/pier_sunset.jpg'
-      - 'mobile/launcher/app/src/main/assets/ui/items/**'
+      - 'mobile/launcher/app/src/main/assets/ui/**'
+      - 'mobile/launcher/app/src/main/assets/fonts/**'
       - '.github/workflows/bastion-ios.yml'
   workflow_dispatch:
 
@@ -43,7 +44,8 @@ jobs:
             launcher/remote
             launcher/source/logo-shield.png
             launcher/source/loadscreens/pier_sunset.jpg
-            mobile/launcher/app/src/main/assets/ui/items
+            mobile/launcher/app/src/main/assets/ui
+            mobile/launcher/app/src/main/assets/fonts
           sparse-checkout-cone-mode: false
 
       - name: Test protocol, catalog and movement
@@ -79,6 +81,9 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Bastion.xcarchive" \
             CODE_SIGNING_ALLOWED=NO
           ditto -c -k --keepParent "$RUNNER_TEMP/Bastion.xcarchive" "$RUNNER_TEMP/Bastion-iOS-unsigned.xcarchive.zip"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/index.html"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/items/burger.png"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/fonts/RussoOne-Regular.ttf"
           mkdir -p "$RUNNER_TEMP/BastionIPA/Payload"
           ditto "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app" "$RUNNER_TEMP/BastionIPA/Payload/Bastion.app"
           (cd "$RUNNER_TEMP/BastionIPA" && zip -qry "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa" Payload)
