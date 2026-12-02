@@ -15,6 +15,8 @@ final class PortScene: NSObject, ObservableObject {
     private var displayLink: CADisplayLink?
     private var previous: CFTimeInterval = 0
     private var phase: Float = 0
+    private var cameraYaw: Float = 0
+    private var cameraZoom: Double = 14
     var input = PortPoint.zero
     @Published private(set) var inRange = false
     @Published private(set) var holding = false
@@ -48,7 +50,11 @@ final class PortScene: NSObject, ObservableObject {
         guard previous != 0 else { return }
         let dt = Float(max(0, min(link.timestamp - previous, 0.08)))
         let before = world.position
-        world.move(input: input, seconds: dt)
+        // The stick follows the camera: up always moves away from the viewer.
+        let c = cos(cameraYaw), s = sin(cameraYaw)
+        let worldInput = PortPoint(x: input.x * c + input.z * s,
+                                   z: -input.x * s + input.z * c)
+        world.move(input: worldInput, seconds: dt)
         let moved = world.position.distance(to: before)
         if moved > 0.0001 {
             phase += moved * 5.5
@@ -67,12 +73,38 @@ final class PortScene: NSObject, ObservableObject {
         refreshWorld()
     }
 
+    func rotateCamera(by radians: Float) {
+        guard radians.isFinite else { return }
+        cameraYaw = (cameraYaw + radians).truncatingRemainder(dividingBy: 2 * .pi)
+        refreshCamera()
+    }
+
+    func zoomCamera(by factor: Double) {
+        guard factor.isFinite, factor > 0 else { return }
+        cameraZoom = min(22, max(9, cameraZoom / factor))
+        refreshCamera()
+    }
+
+    func resetCamera() {
+        cameraYaw = 0
+        cameraZoom = 14
+        refreshCamera()
+    }
+
+    private func refreshCamera() {
+        let p = world.position
+        let focus = SCNVector3(p.x * 0.74, 0.25, p.z * 0.74 - 1)
+        camera.position = SCNVector3(focus.x + sin(cameraYaw) * 12, 12,
+                                     focus.z + cos(cameraYaw) * 12)
+        camera.look(at: focus)
+        camera.camera?.orthographicScale = cameraZoom
+    }
+
     private func refreshWorld() {
         let p = world.position
         avatar.position = SCNVector3(p.x, 0, p.z)
         avatar.eulerAngles.y = world.yaw
-        camera.position = SCNVector3(p.x * 0.74, 12, p.z * 0.74 + 11)
-        camera.look(at: SCNVector3(p.x * 0.74, 0.25, p.z * 0.74 - 1))
+        refreshCamera()
         let target = world.target
         marker.position = SCNVector3(target.x, 0.055, target.z)
         parcel.isHidden = !world.carrying
