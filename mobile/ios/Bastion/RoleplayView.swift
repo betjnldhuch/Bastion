@@ -241,7 +241,34 @@ private struct ServerDialogForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(visibleText(dialog.title)).font(.title3.bold())
-            if dialog.isList {
+            if dialog.isInventory {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 8)], spacing: 8) {
+                    ForEach(Array(dialog.rows.enumerated()), id: \.offset) { index, _ in
+                        let cells = dialog.cells(at: index).map(visibleText)
+                        Button { row = index } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack {
+                                    Image(systemName: InventoryIcon.symbol(for: cells.first ?? ""))
+                                        .font(.title2).foregroundStyle(.orange)
+                                    Spacer()
+                                    Text(cells.count > 1 ? cells[1] : "").font(.caption.monospacedDigit())
+                                }
+                                Text(cells.first ?? "").font(.caption.bold())
+                                if cells.count > 2 {
+                                    Text(cells[2]).font(.caption2).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }.frame(maxWidth: .infinity, minHeight: 85, alignment: .topLeading)
+                                .padding(10)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10)
+                                    .strokeBorder(row == index ? Color.orange : Color.clear, lineWidth: 2))
+                        }.buttonStyle(.plain).disabled(busy)
+                            .accessibilityIdentifier("inventoryRow_\(index)")
+                            .accessibilityAddTraits(row == index ? .isSelected : [])
+                    }
+                }
+            } else if dialog.isList {
                 if dialog.isTable && !dialog.columns.isEmpty {
                     HStack(alignment: .top, spacing: 8) {
                         Color.clear.frame(width: 20, height: 1)
