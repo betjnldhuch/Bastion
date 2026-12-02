@@ -155,6 +155,26 @@
 			isa = "PBXBuildFile";
 			fileRef = B57000000000000000000001;
 		};
+		B57000000000000000000003 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.json";
+			path = "Core/Maps/warehouse-roof.mesh.json";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000004 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000003;
+		};
+		B57000000000000000000005 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text";
+			path = "Core/Maps/roof-metal.ppm";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000006 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000005;
+		};
 		974EE9AE6E71AD40832C4A0D = {
 			isa = "PBXFileReference";
 			lastKnownFileType = "text";
@@ -206,6 +226,8 @@
 				73F8C8E83418FECA47A6D17A,
 				974EE9AE6E71AD40832C4A0D,
 				B57000000000000000000001,
+				B57000000000000000000003,
+				B57000000000000000000005,
 				80206B4F62CADD4838600A79,
 				673C40860E08684031CAC8EA,
 			);
@@ -243,6 +265,8 @@
 				46CCA3DD4E269161DF925FB7,
 				B4DB7E79F651227DDBA5CFE3,
 				B57000000000000000000002,
+				B57000000000000000000004,
+				B57000000000000000000006,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
