@@ -1,6 +1,7 @@
 #include <sdk.hpp>
 #include <Impl/network_impl.hpp>
 #include <Server/Components/Dialogs/dialogs.hpp>
+#include <Server/Components/Checkpoints/checkpoints.hpp>
 #include <Server/Components/Vehicles/vehicles.hpp>
 #include <bitstream.hpp>
 #include <openssl/rand.h>
@@ -146,10 +147,27 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                     {"occupied",v->isOccupied()},{"health",std::isfinite(health)?Json(health):Json(nullptr)}});
             }
         }
+        // Read actual checkpoint state from open.mp, not client-reported completion.
+        Json checkpoint = nullptr, raceCheckpoint = nullptr;
+        if (spawned) {
+            if (auto* data = queryExtension<IPlayerCheckpointData>(p)) {
+                auto encodeCheckpoint = [](const ICheckpointDataBase& cp) -> Json {
+                    if (!cp.isEnabled()) return nullptr;
+                    const auto point = cp.getPosition();
+                    const auto radius = cp.getRadius();
+                    if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)
+                        || !std::isfinite(radius) || radius <= 0) return nullptr;
+                    return {{"x",point.x},{"y",point.y},{"z",point.z},{"radius",radius},{"inside",cp.isPlayerInside()}};
+                };
+                checkpoint = encodeCheckpoint(data->getCheckpoint());
+                raceCheckpoint = encodeCheckpoint(data->getRaceCheckpoint());
+            }
+        }
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
                 {"testWalking",canTestWalk(p,s)},{"vehicles",vehicles},
                 {"gps",spawned && s.gps ? Json{{"x",s.gps->x},{"y",s.gps->y},{"z",s.gps->z}} : Json(nullptr)},
+                {"checkpoint",checkpoint},{"raceCheckpoint",raceCheckpoint},
                 {"health",s.health.value_or(p.getHealth())},{"armour",s.armour.value_or(p.getArmour())}};
     }
 

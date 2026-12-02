@@ -87,6 +87,21 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertNil(world.nearestVehicles[0].occupied)
     }
 
+    func testAuthoritativeCheckpointAndRaceCheckpoint() throws {
+        let data = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,
+        "nearby":[],"messages":[],"dialog":null,
+        "checkpoint":{"x":103,"y":204,"z":10,"radius":2.5,"inside":false},
+        "raceCheckpoint":{"x":100,"y":200,"z":10,"radius":3,"inside":true}}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(data.utf8))
+        XCTAssertEqual(world.checkpoint?.distance(from: world), 5)
+        XCTAssertEqual(world.checkpoint?.radius, 2.5)
+        XCTAssertEqual(world.checkpoint?.inside, false)
+        XCTAssertEqual(world.raceCheckpoint?.inside, true)
+        XCTAssertEqual(world.raceCheckpoint?.distance(from: world), 0)
+    }
+
     func testGPSWaypointAndLegacySnapshot() throws {
         let data = #"""
         {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,

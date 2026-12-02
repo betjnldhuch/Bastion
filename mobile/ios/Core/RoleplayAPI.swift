@@ -201,6 +201,18 @@ struct GPSWaypoint: Decodable {
     }
 }
 
+struct GameCheckpoint: Decodable {
+    let x, y, z, radius: Double
+    let inside: Bool
+
+    var waypoint: GPSWaypoint { GPSWaypoint(x: x, y: y, z: z) }
+
+    func distance(from world: WorldSnapshot) -> Double? {
+        guard radius.isFinite, radius > 0 else { return nil }
+        return waypoint.distance(from: world)
+    }
+}
+
 struct WorldSnapshot: Decodable {
     let nick: String
     let spawned: Bool
@@ -213,6 +225,7 @@ struct WorldSnapshot: Decodable {
     let health, armour: Double?
     let vehicles: [NearbyVehicle]?
     let gps: GPSWaypoint?
+    let checkpoint, raceCheckpoint: GameCheckpoint?
 
     var nearestVehicles: [NearbyVehicle] {
         var seen = Set<Int>()

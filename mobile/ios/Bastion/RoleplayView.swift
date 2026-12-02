@@ -112,6 +112,19 @@ struct RoleplayView: View {
         _address = State(initialValue: published?.url.absoluteString ?? UserDefaults.standard.string(forKey: key) ?? "")
     }
 
+    private func checkpointIndicator(_ title: String, _ checkpoint: GameCheckpoint, world: WorldSnapshot) -> some View {
+        HStack {
+            Image(systemName: checkpoint.inside ? "checkmark.circle.fill" : "flag.checkered")
+                .foregroundStyle(.orange)
+            Text(title).font(.subheadline)
+            Spacer()
+            if let distance = checkpoint.distance(from: world) {
+                Text(checkpoint.inside ? "В зоне" : String(format: "%.0f м", distance))
+                    .font(.caption.monospacedDigit())
+            }
+        }.accessibilityIdentifier(title == "Контрольная точка" ? "onlineCheckpoint" : "onlineRaceCheckpoint")
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -188,6 +201,12 @@ struct RoleplayView: View {
                                         Text("\(bearing, specifier: "%.0f")°").font(.caption.monospacedDigit())
                                     }
                                 }.accessibilityIdentifier("onlineGPS")
+                            }
+                            if let checkpoint = world.checkpoint {
+                                checkpointIndicator("Контрольная точка", checkpoint, world: world)
+                            }
+                            if let checkpoint = world.raceCheckpoint {
+                                checkpointIndicator("Гоночная точка", checkpoint, world: world)
                             }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -442,6 +461,16 @@ private struct Radar: View {
                 path.move(to: center); path.addLine(to: target)
                 ctx.stroke(path, with: .color(.green.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4,4]))
                 ctx.fill(Path(ellipseIn: CGRect(x:target.x-5,y:target.y-5,width:10,height:10)),with:.color(.green))
+            }
+            for checkpoint in [world.checkpoint, world.raceCheckpoint].compactMap({ $0 }) {
+                guard let delta = checkpoint.waypoint.offset(from: world),
+                      checkpoint.distance(from: world) != nil else { continue }
+                let dx = CGFloat(delta.east)*step/20, dy = -CGFloat(delta.north)*step/20
+                let scale = max(1, max(abs(dx)/max(1,size.width/2-13), abs(dy)/max(1,size.height/2-13)))
+                let target = CGPoint(x:center.x+dx/scale,y:center.y+dy/scale)
+                let radius = scale > 1 ? 6 : min(18,max(4,CGFloat(checkpoint.radius)*step/20))
+                ctx.stroke(Path(ellipseIn: CGRect(x:target.x-radius,y:target.y-radius,width:radius*2,height:radius*2)),
+                           with:.color(.red),lineWidth:2)
             }
             ctx.fill(Path(ellipseIn: CGRect(x:center.x-5,y:center.y-5,width:10,height:10)),with:.color(.orange))
             ctx.draw(Text("С").font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:center.x,y:12))
