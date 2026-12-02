@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v12), .iOS(.v16)],
     products: [.library(name: "BastionCore", targets: ["BastionCore"])],
     targets: [
-        .target(name: "BastionCore", path: "Core"),
+        .target(name: "BastionCore", path: "Core", resources: [.copy("Maps")]),
         .testTarget(name: "BastionCoreTests", dependencies: ["BastionCore"], path: "Tests")
     ]
 )
