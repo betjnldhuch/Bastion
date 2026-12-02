@@ -1,0 +1,122 @@
+{
+  "cj_rubbish1": {
+    "index": 0,
+    "color": [
+      123,
+      118,
+      115
+    ]
+  },
+  "hazwaste1_256": {
+    "index": 1,
+    "color": [
+      192,
+      164,
+      5
+    ]
+  },
+  "trash": {
+    "index": 2,
+    "color": [
+      170,
+      146,
+      118
+    ]
+  },
+  "skip_peeling1": {
+    "index": 4,
+    "color": [
+      181,
+      168,
+      140
+    ]
+  },
+  "skip_rubble1": {
+    "index": 5,
+    "color": [
+      106,
+      101,
+      96
+    ]
+  },
+  "sm_quarry_crusher1": {
+    "index": 10,
+    "color": [
+      117,
+      54,
+      35
+    ]
+  },
+  "sm_quarry_crusher2": {
+    "index": 11,
+    "color": [
+      115,
+      56,
+      41
+    ]
+  },
+  "sm_quarry_conv_belt_empty": {
+    "index": 12,
+    "color": [
+      49,
+      45,
+      41
+    ]
+  },
+  "des_quarryrdl": {
+    "index": 13,
+    "color": [
+      137,
+      123,
+      109
+    ]
+  },
+  "des_quarryrd": {
+    "index": 14,
+    "color": [
+      143,
+      131,
+      120
+    ]
+  },
+  "des_quarryrdr": {
+    "index": 15,
+    "color": [
+      137,
+      121,
+      107
+    ]
+  },
+  "sm_quarry_conv_belt": {
+    "index": 16,
+    "color": [
+      87,
+      73,
+      57
+    ]
+  },
+  "quarry_ground1": {
+    "index": 18,
+    "color": [
+      115,
+      110,
+      101
+    ]
+  },
+  "ws_rubble1b": {
+    "index": 19,
+    "color": [
+      109,
+      104,
+      99
+    ]
+  },
+  "sm_quarry_belt_bad": {
+    "index": 20,
+    "color": [
+      82,
+      77,
+      66
+    ]
+  }
+}
