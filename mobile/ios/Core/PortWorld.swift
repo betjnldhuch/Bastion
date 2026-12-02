@@ -28,11 +28,21 @@ struct PortMapObject: Decodable {
     var obstacle: PortObstacle { PortObstacle(x: x, z: z, width: width, depth: depth, height: height) }
 }
 
+struct PortRamp: Decodable {
+    let x, z, width, depth, height: Float
+
+    func surface(x px: Float, z pz: Float) -> Float {
+        guard abs(px - x) <= width / 2, abs(pz - z) <= depth / 2 else { return 0 }
+        return height * max(0, 1 - 2 * abs(pz - z) / depth)
+    }
+}
+
 struct PortMap: Decodable {
     let version: Int
     let halfWidth, halfDepth: Float
     let spawn, pickup, delivery: PortPoint
     let objects: [PortMapObject]
+    var ramps: [PortRamp]? = nil
 
     enum Invalid: Error { case invalidMap, missingResource }
 
@@ -48,6 +58,16 @@ struct PortMap: Decodable {
                   [item.x, item.z, item.baseY].allSatisfy({ $0.isFinite && abs($0) <= 500 }),
                   [item.width, item.depth, item.height].allSatisfy({ (0.02...200).contains($0) }),
                   !item.solid || item.baseY == 0 else { throw Invalid.invalidMap }
+        }
+        guard (map.ramps ?? []).count <= 32 else { throw Invalid.invalidMap }
+        for ramp in map.ramps ?? [] {
+            guard ramp.x.isFinite, ramp.z.isFinite, (1...20).contains(ramp.width),
+                  (2...30).contains(ramp.depth), (0.1...1.5).contains(ramp.height),
+                  ramp.height * 2 / ramp.depth <= 0.5,
+                  abs(ramp.x) + ramp.width / 2 <= map.halfWidth,
+                  abs(ramp.z) + ramp.depth / 2 <= map.halfDepth,
+                  !map.objects.contains(where: { $0.solid && abs($0.x-ramp.x) < ($0.width+ramp.width)/2
+                      && abs($0.z-ramp.z) < ($0.depth+ramp.depth)/2 }) else { throw Invalid.invalidMap }
         }
         guard [map.spawn, map.pickup, map.delivery].allSatisfy({ map.isWalkable(x: $0.x, z: $0.z) }) else {
             throw Invalid.invalidMap
@@ -65,12 +85,15 @@ struct PortMap: Decodable {
         return try decode(Data(contentsOf: url))
     }
 
-    func isWalkable(x: Float, z: Float) -> Bool {
-        let radius: Float = 0.38
+    func ground(x: Float, z: Float) -> Float {
+        (ramps ?? []).map { $0.surface(x: x, z: z) }.max() ?? 0
+    }
+
+    func isWalkable(x: Float, z: Float, radius: Float = 0.38, feet: Float = 0) -> Bool {
         guard x.isFinite, z.isFinite,
               abs(x) <= halfWidth - radius, abs(z) <= halfDepth - radius else { return false }
         return !objects.contains {
-            $0.solid && abs(x - $0.x) < $0.width / 2 + radius && abs(z - $0.z) < $0.depth / 2 + radius
+            $0.solid && feet < $0.baseY + $0.height && abs(x - $0.x) < $0.width / 2 + radius && abs(z - $0.z) < $0.depth / 2 + radius
         }
     }
 
@@ -200,28 +223,123 @@ struct PortWorld {
     init(map: PortMap = .training) {
         self.map = map
         position = map.spawn
+        elevation = map.ground(x: map.spawn.x, z: map.spawn.z)
     }
     private(set) var carrying = false
     private(set) var delivered = 0
     private(set) var yaw: Float = 0
+    private(set) var elevation: Float = 0
+    private(set) var verticalSpeed: Float = 0
+    private(set) var grounded = true
+    private(set) var driving = false
+    private(set) var vehiclePosition = PortPoint(x: 3, z: 7)
+    private(set) var vehicleYaw: Float = 0
+    private(set) var vehicleSpeed: Float = 0
 
     var target: PortPoint { carrying ? map.delivery : map.pickup }
-    var canInteract: Bool { position.distance(to: target) < 1.65 }
+    var canInteract: Bool { !driving && grounded && position.distance(to: target) < 1.65 }
+    var canUseVehicle: Bool { driving || (!carrying && grounded && position.distance(to: vehiclePosition) < 2.6) }
 
     mutating func move(input: PortPoint, seconds: Float) {
         guard input.x.isFinite, input.z.isFinite, seconds.isFinite, seconds > 0 else { return }
+        let dt = min(seconds, 0.08)
         let length = hypot(input.x, input.z)
-        guard length > 0.07 else { return }
-        let distance = min(seconds, 0.08) * (carrying ? 3.1 : 4.2) / max(1, length)
-        let x = position.x + input.x * distance
-        let z = position.z + input.z * distance
-        if isWalkable(x: x, z: position.z) { position.x = x }
-        if isWalkable(x: position.x, z: z) { position.z = z }
-        yaw = atan2(-input.x, -input.z)
+        guard length.isFinite else { return }
+        if driving {
+            drive(input: input, length: length, seconds: dt)
+            return
+        }
+        if length > 0.07 {
+            let distance = dt * (carrying ? 3.1 : 4.2) / max(1, length)
+            // Substeps prevent crossing thin colliders at low frame rates.
+            let steps = max(1, Int(ceil(hypot(input.x * distance, input.z * distance) / 0.08)))
+            for _ in 0..<steps {
+                let x = position.x + input.x * distance / Float(steps)
+                let z = position.z + input.z * distance / Float(steps)
+                if canStep(x: x, z: position.z) { position.x = x }
+                if canStep(x: position.x, z: z) { position.z = z }
+                if grounded {
+                    let ground = map.ground(x: position.x, z: position.z)
+                    if abs(elevation-ground) <= 0.16 { elevation = ground }
+                }
+            }
+            yaw = atan2(-input.x, -input.z)
+        }
+        let ground = map.ground(x: position.x, z: position.z)
+        // Solid boxes may support the avatar only when descending from above.
+        let surface = map.objects.filter {
+            $0.solid && abs(position.x-$0.x) <= $0.width/2 && abs(position.z-$0.z) <= $0.depth/2
+                && elevation >= $0.baseY + $0.height - 0.001
+        }.map { $0.baseY + $0.height }.max() ?? ground
+        let floor = max(ground, surface)
+        if grounded && elevation > floor + 0.001 { grounded = false }
+        if !grounded {
+            verticalSpeed -= 9.81 * dt
+            elevation += verticalSpeed * dt
+            if elevation <= floor {
+                elevation = floor
+                verticalSpeed = 0
+                grounded = true
+            }
+        } else { elevation = floor }
     }
 
-    private func isWalkable(x: Float, z: Float) -> Bool {
-        map.isWalkable(x: x, z: z)
+    private func canStep(x: Float, z: Float) -> Bool {
+        let ground = map.ground(x: x, z: z)
+        return ground <= elevation + (grounded ? 0.16 : 0)
+            && map.isWalkable(x: x, z: z, feet: elevation)
+    }
+
+    @discardableResult
+    mutating func jump() -> Bool {
+        guard grounded, !carrying, !driving else { return false }
+        grounded = false
+        verticalSpeed = 4.4
+        return true
+    }
+
+    @discardableResult
+    mutating func toggleVehicle() -> Bool {
+        guard canUseVehicle else { return false }
+        if driving {
+            guard vehicleSpeed < 0.3 else { return false }
+            for offset in [PortPoint(x: 1.7,z: 0), PortPoint(x: -1.7,z: 0),
+                           PortPoint(x: 0,z: 1.7), PortPoint(x: 0,z: -1.7)] {
+                let x = vehiclePosition.x + offset.x, z = vehiclePosition.z + offset.z
+                if map.isWalkable(x: x, z: z) {
+                    position = PortPoint(x: x, z: z)
+                    elevation = map.ground(x: x, z: z)
+                    driving = false
+                    return true
+                }
+            }
+            return false
+        }
+        guard map.isWalkable(x: vehiclePosition.x, z: vehiclePosition.z, radius: 1.2) else { return false }
+        driving = true
+        position = vehiclePosition
+        elevation = map.ground(x: position.x, z: position.z)
+        vehicleSpeed = 0
+        return true
+    }
+
+    private mutating func drive(input: PortPoint, length: Float, seconds dt: Float) {
+        let target = length > 0.07 ? min(1, length) * 6 : 0
+        vehicleSpeed += min(3 * dt, max(-7 * dt, target - vehicleSpeed))
+        if length > 0.07 { vehicleYaw = atan2(-input.x, -input.z) }
+        let distance = vehicleSpeed * dt
+        let steps = max(1, Int(ceil(distance / 0.08)))
+        for _ in 0..<steps {
+            let x = vehiclePosition.x - sin(vehicleYaw) * distance / Float(steps)
+            let z = vehiclePosition.z - cos(vehicleYaw) * distance / Float(steps)
+            let ground = map.ground(x: x, z: z)
+            if map.isWalkable(x: x, z: z, radius: 1.2) && abs(ground - elevation) <= 0.12 {
+                vehiclePosition = PortPoint(x: x, z: z)
+                elevation = ground
+            } else { vehicleSpeed = 0; break }
+        }
+        position = vehiclePosition
+        yaw = vehicleYaw
     }
 
     @discardableResult
