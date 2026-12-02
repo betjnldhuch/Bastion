@@ -129,8 +129,15 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         // quaternion used by open.mp for outgoing packets.
         bs.writeVEC4(Vector4(rotation.q.w,rotation.q.x,rotation.q.y,rotation.q.z));
         bs.writeVEC3(pos); bs.writeVEC3(Vector3(0)); bs.writeFLOAT(health);
-        bs.writeCompressedPercentPair(Vector2(std::clamp(s.health.value_or(p.getHealth()),0.f,100.f),
-                                            std::clamp(s.armour.value_or(p.getArmour()),0.f,100.f)));
+        // open.mp-network's readCompressedPercentPair() reads TWO uint8_t values.
+        // Its writeCompressedPercentPair() is the asymmetric outgoing format
+        // (one nibble per value). Using it here shortened the incoming packet
+        // by one byte and shifted weapon, siren, trailer and hydra fields.
+        auto percent=[](float v) -> uint8_t {
+            return std::isfinite(v) ? static_cast<uint8_t>(std::clamp(v,0.f,100.f)) : 0;
+        };
+        bs.writeUINT8(percent(s.health.value_or(p.getHealth())));
+        bs.writeUINT8(percent(s.armour.value_or(p.getArmour())));
         bs.writeUINT8(p.getArmedWeapon() & 63); bs.writeUINT8(0); bs.writeUINT8(0);
         bs.writeUINT16(0); bs.writeUINT32(0);
         s.health.reset(); s.armour.reset(); s.angle.reset();
@@ -384,11 +391,19 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 s.driveExitOrdered=false;
                 s.driveOrigin=car->getPosition();
                 s.lastMove=s.touched;
-                if (!sendDriver(*p,s,*car,car->getPosition(),car->getZAngle()) ||
-                    !currentTestCar(*p,s)) {
-                    // Keep the origin until sync has acknowledged any forced exit.
+                if (!sendDriver(*p,s,*car,car->getPosition(),car->getZAngle())) {
+                    // No retry with a different packet/vehicle or bypass of Pawn.
                     if (p->getState()!=PlayerState_Driver) s.driveOrigin.reset();
-                    return errorReply(409,"Сервер отклонил посадку.");
+                    else s.driveExitOrdered=true;
+                    core_->logLn(LogLevel::Message,"[BastionIOS] Test driver packet rejected.");
+                    return errorReply(409,"Сервер отклонил пакет посадки.");
+                }
+                if (!currentTestCar(*p,s)) {
+                    if (p->getState()!=PlayerState_Driver) s.driveOrigin.reset();
+                    else s.driveExitOrdered=true;
+                    core_->logLn(LogLevel::Message,"[BastionIOS] Test driver entry denied after callbacks: state=%d, exit=%d",
+                        int(p->getState()),int(s.driveExitOrdered));
+                    return errorReply(409,"Игровой мод не разрешил посадку.");
                 }
             } else if (action=="step") {
                 auto* car=currentTestCar(*p,s);
@@ -441,8 +456,11 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 sendDriver(p,s,*car,car->getPosition(),car->getZAngle());
                 return;
             }
-            s.driveOrigin.reset();
-            sendOnFoot(p,s);
+            // A rejected or server-cancelled driver session must not keep
+            // sending vehicle packets. Retain the origin until on-foot sync
+            // succeeds so the next tick can acknowledge an interrupted exit.
+            s.driveExitOrdered=true;
+            if (sendOnFoot(p,s)) s.driveOrigin.reset();
             return;
         }
         if (!playing(p)) return;

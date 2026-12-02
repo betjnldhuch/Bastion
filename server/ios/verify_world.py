@@ -129,7 +129,11 @@ def verify_drive(client):
         if client.state["testDrive"]["canEnter"]:
             break
     assert client.state["virtualWorld"] == 987654 and client.state["testDrive"]["canEnter"], client.state
+    before = client.state
     client.state = client.call("drive", {"action": "enter", "sequence": client.state["sequence"] + 1})
+    # The incoming driver packet carries health and armour as separate bytes.
+    assert abs(client.state["health"] - before["health"]) < 1.01, (before["health"], client.state["health"])
+    assert abs(client.state["armour"] - before["armour"]) < 1.01, (before["armour"], client.state["armour"])
     car_id = client.state["testDrive"]["vehicleID"]
     assert isinstance(car_id, int) and client.state["testDrive"]["canControl"], client.state
     assert not client.state["testWalking"]
@@ -142,6 +146,9 @@ def verify_drive(client):
     car = next(car for car in client.state["vehicles"] if car["id"] == car_id)
     assert abs(car["x"] - start["x"] - 0.35) < 0.05 and car["occupied"], car
     assert abs(client.state["x"] - car["x"]) < 0.01
+    assert abs(car["health"] - start["health"]) < 0.01, car
+    assert abs(client.state["health"] - before["health"]) < 1.01
+    assert abs(client.state["armour"] - before["armour"]) < 1.01
     replay = client.call("drive", action)
     assert abs(replay["x"] - client.state["x"]) < 0.01
     time.sleep(0.3)
