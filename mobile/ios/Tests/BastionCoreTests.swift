@@ -197,6 +197,60 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertThrowsError(try PortMap.decode(Data(repeating: 0, count: 512 * 1024 + 1)))
     }
 
+    func testJumpGravityAndTerrain() throws {
+        let map = try PortMap.bundled()
+        let ramp = try XCTUnwrap(map.ramps?.first)
+        XCTAssertEqual(map.ground(x: ramp.x, z: ramp.z), ramp.height, accuracy: 0.001)
+        XCTAssertEqual(map.ground(x: ramp.x, z: ramp.z + ramp.depth/2), 0, accuracy: 0.001)
+        var world = PortWorld(map: map)
+        XCTAssertTrue(world.jump())
+        XCTAssertFalse(world.jump())
+        for _ in 0..<10 { world.move(input: .zero, seconds: 0.03) }
+        XCTAssertGreaterThan(world.elevation, 0.5)
+        XCTAssertFalse(world.grounded)
+        for _ in 0..<60 { world.move(input: .zero, seconds: 0.03) }
+        XCTAssertTrue(world.grounded)
+        XCTAssertEqual(world.elevation, 0, accuracy: 0.001)
+        for _ in 0..<200 {
+            let dx = ramp.x - world.position.x
+            let dz = ramp.z + ramp.depth/2 + 0.3 - world.position.z
+            if hypot(dx,dz) < 0.08 { break }
+            world.move(input: PortPoint(x: dx,z: dz), seconds: 0.05)
+        }
+        for _ in 0..<200 {
+            let dx = ramp.x - world.position.x, dz = ramp.z - world.position.z
+            if hypot(dx,dz) < 0.08 { break }
+            world.move(input: PortPoint(x: dx,z: dz), seconds: 0.05)
+        }
+        XCTAssertGreaterThan(world.elevation, 0.5)
+    }
+
+    func testVehicleEntryDrivingBrakingAndExit() {
+        var world = PortWorld()
+        XCTAssertFalse(world.toggleVehicle())
+        for _ in 0..<120 {
+            let dx = world.vehiclePosition.x - world.position.x
+            let dz = world.vehiclePosition.z - world.position.z
+            if hypot(dx,dz) < 1.8 { break }
+            world.move(input: PortPoint(x: dx,z: dz), seconds: 0.05)
+        }
+        XCTAssertTrue(world.toggleVehicle())
+        XCTAssertTrue(world.driving)
+        XCTAssertFalse(world.jump())
+        XCTAssertFalse(world.interact())
+        let start = world.vehiclePosition
+        for _ in 0..<12 { world.move(input: PortPoint(x: -1,z: 0), seconds: 0.05) }
+        XCTAssertLessThan(world.vehiclePosition.x, start.x)
+        XCTAssertGreaterThan(world.vehicleSpeed, 0.3)
+        XCTAssertFalse(world.toggleVehicle())
+        for _ in 0..<300 { world.move(input: PortPoint(x: -1,z: 0), seconds: 0.05) }
+        XCTAssertGreaterThanOrEqual(world.vehiclePosition.x, -world.map.halfWidth + 1.2)
+        for _ in 0..<40 { world.move(input: .zero, seconds: 0.05) }
+        XCTAssertEqual(world.vehicleSpeed, 0, accuracy: 0.001)
+        XCTAssertTrue(world.toggleVehicle())
+        XCTAssertFalse(world.driving)
+    }
+
     func testPortMovementAndDelivery() {
         var world = PortWorld()
         XCTAssertFalse(world.interact())
