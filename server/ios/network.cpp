@@ -120,7 +120,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         }
         // Only send vehicles already streamed to this player by open.mp.
         if (spawned && vehicles_) {
-            for (auto* v : vehicles_->entries()) {
+            for (auto* v : *vehicles_) {
                 if (v->getVirtualWorld() != p.getVirtualWorld() || v->getInterior() != p.getInterior()
                     || !v->isStreamedInForPlayer(p) || v->isDead() || v->isRespawning()) continue;
                 const auto at = v->getPosition();

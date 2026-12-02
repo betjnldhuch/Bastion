@@ -175,6 +175,16 @@
 			isa = "PBXBuildFile";
 			fileRef = B57000000000000000000005;
 		};
+		B57000000000000000000007 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "folder";
+			path = "../launcher/app/src/main/assets/ui/items";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000008 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000007;
+		};
 		974EE9AE6E71AD40832C4A0D = {
 			isa = "PBXFileReference";
 			lastKnownFileType = "text";
@@ -228,6 +238,7 @@
 				B57000000000000000000001,
 				B57000000000000000000003,
 				B57000000000000000000005,
+				B57000000000000000000007,
 				80206B4F62CADD4838600A79,
 				673C40860E08684031CAC8EA,
 			);
@@ -267,6 +278,7 @@
 				B57000000000000000000002,
 				B57000000000000000000004,
 				B57000000000000000000006,
+				B57000000000000000000008,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

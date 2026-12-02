@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneKit
+import UIKit
 
 @MainActor
 final class RoleplaySession: ObservableObject {
@@ -248,8 +249,7 @@ private struct ServerDialogForm: View {
                         Button { row = index } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack {
-                                    Image(systemName: InventoryIcon.symbol(for: cells.first ?? ""))
-                                        .font(.title2).foregroundStyle(.orange)
+                                    SharedInventoryArtwork(name: cells.first ?? "")
                                     Spacer()
                                     Text(cells.count > 1 ? cells[1] : "").font(.caption.monospacedDigit())
                                 }
@@ -318,6 +318,34 @@ private struct ServerDialogForm: View {
         let value = dialog.isList && dialog.rows.indices.contains(row) ? visibleText(dialog.rows[row]).components(separatedBy: "\t").first ?? "" : text
         text = ""
         send(accepted, dialog.isList ? row : -1, value)
+    }
+}
+
+private struct SharedInventoryArtwork: View {
+    let name: String
+    private static let cache = NSCache<NSString, UIImage>()
+
+    private var artwork: UIImage? {
+        guard let asset = InventoryIcon.asset(for: name) else { return nil }
+        if let image = Self.cache.object(forKey: asset as NSString) { return image }
+        guard let url = Bundle.main.url(forResource: asset, withExtension: "png", subdirectory: "items"),
+              let image = UIImage(contentsOfFile: url.path) else { return nil }
+        Self.cache.countLimit = 24
+        Self.cache.totalCostLimit = 24 * 1024 * 1024
+        Self.cache.setObject(image, forKey: asset as NSString,
+                             cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
+        return image
+    }
+
+    var body: some View {
+        Group {
+            if let artwork {
+                Image(uiImage: artwork).resizable().scaledToFit()
+            } else {
+                Image(systemName: InventoryIcon.symbol(for: name))
+                    .font(.title2).foregroundStyle(.orange)
+            }
+        }.frame(width: 48, height: 48).accessibilityHidden(true)
     }
 }
 

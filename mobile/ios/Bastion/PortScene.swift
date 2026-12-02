@@ -18,6 +18,7 @@ final class PortScene: NSObject, ObservableObject {
     private var textures: [String: UIImage] = [:]
     private lazy var streaming = PortStreamingIndex(map: world.map)
     private var activeSectors: [PortSector: SCNNode] = [:]
+    private var lastSector: PortSector?
     private lazy var roofGeometry = loadRoof()
     private var displayLink: CADisplayLink?
     private var previous: CFTimeInterval = 0
@@ -309,6 +310,9 @@ final class PortScene: NSObject, ObservableObject {
     }
 
     private func updateMapSectors() {
+        let center = PortSector(point: world.position)
+        guard center != lastSector else { return }
+        lastSector = center
         let wanted = streaming.visible(near: world.position, previous: Set(activeSectors.keys))
         for sector in Array(activeSectors.keys) where !wanted.contains(sector) {
             activeSectors.removeValue(forKey: sector)?.removeFromParentNode()

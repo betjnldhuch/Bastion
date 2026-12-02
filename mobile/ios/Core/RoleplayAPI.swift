@@ -55,6 +55,35 @@ struct GameDialog: Decodable {
 }
 
 enum InventoryIcon {
+    // Shared with the Android/PC inventory artwork in the repository.
+    static func asset(for name: String) -> String? {
+        switch name.lowercased() {
+        case "бургер": return "burger"
+        case "хот-дог": return "hotdog"
+        case "аптечка": return "medkit"
+        case "ремкомплект": return "repair_kit"
+        case "пицца": return "pizza"
+        case "вода": return "water"
+        case "пиво": return "beer"
+        case "сигареты": return "cigarettes"
+        case "бинт": return "bandage"
+        case "цветы": return "flowers"
+        case "игральные кости": return "dice"
+        case "маска": return "mask"
+        case "материалы": return "materials"
+        case "семена конопли": return "seeds"
+        case "марихуана": return "weed"
+        case "кокаин": return "cocaine"
+        case "рыба": return "fish"
+        case "домкрат": return "jack"
+        case "паспорт": return "passport"
+        case "медкарта": return "medcard"
+        case "лицензии": return "licenses"
+        case "канистра бензина": return "canister"
+        default: return name.lowercased().hasPrefix("одежда:") ? "outfit" : nil
+        }
+    }
+
     static func symbol(for name: String) -> String {
         switch name.lowercased() {
         case "бургер", "хот-дог", "пицца": return "fork.knife"

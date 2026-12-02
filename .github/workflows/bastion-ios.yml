@@ -7,6 +7,7 @@ on:
       - 'launcher/remote/**'
       - 'launcher/source/logo-shield.png'
       - 'launcher/source/loadscreens/pier_sunset.jpg'
+      - 'mobile/launcher/app/src/main/assets/ui/items/**'
       - '.github/workflows/bastion-ios.yml'
   workflow_dispatch:
 
@@ -30,6 +31,7 @@ jobs:
             launcher/remote
             launcher/source/logo-shield.png
             launcher/source/loadscreens/pier_sunset.jpg
+            mobile/launcher/app/src/main/assets/ui/items
           sparse-checkout-cone-mode: false
 
       - name: Test protocol, catalog and movement
