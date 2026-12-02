@@ -20,6 +20,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  core-linux:
+    runs-on: ubuntu-latest
+    container: swift:5.10-jammy
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: mobile/ios
+          sparse-checkout-cone-mode: false
+      - name: Test Swift core independently of the macOS simulator queue
+        run: swift test --package-path mobile/ios
+
   build:
     runs-on: macos-15-intel
     timeout-minutes: 35

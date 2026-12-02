@@ -103,6 +103,27 @@ enum InventoryIcon {
     }
 }
 
+// Original low-poly stand-ins; IDs select a silhouette, not imported GTA assets.
+enum VehicleSilhouette: String {
+    case sedan, sports, truck, bus, motorcycle, boat, aircraft
+
+    init(model: Int) {
+        switch model {
+        case 411, 415, 429, 451, 477, 480, 494, 502, 503, 506, 541, 555, 558, 559, 560, 562, 565, 587, 602, 603:
+            self = .sports
+        case 403, 408, 414, 422, 433, 443, 455, 456, 478, 482, 498, 499, 514, 515, 524, 525, 530, 531, 532, 543, 552, 578, 582, 588, 600, 609:
+            self = .truck
+        case 431, 437: self = .bus
+        case 448, 461, 462, 463, 468, 471, 481, 509, 510, 521, 522, 523, 581, 586:
+            self = .motorcycle
+        case 430, 446, 452, 453, 454, 472, 473, 484, 493, 595: self = .boat
+        case 417, 425, 447, 460, 464, 465, 469, 476, 487, 488, 497, 511, 512, 513, 519, 520, 548, 553, 563, 577, 592, 593:
+            self = .aircraft
+        default: self = .sedan
+        }
+    }
+}
+
 struct NearbyVehicle: Decodable {
     let id, model: Int
     let x, y, z, angle: Double

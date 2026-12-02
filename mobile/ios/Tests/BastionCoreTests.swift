@@ -70,6 +70,16 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(Set(RoleplayShortcut.allCases.map(\.rawValue)).count, RoleplayShortcut.allCases.count)
     }
 
+    func testVehicleSilhouettes() {
+        XCTAssertEqual(VehicleSilhouette(model: 411), .sports)
+        XCTAssertEqual(VehicleSilhouette(model: 514), .truck)
+        XCTAssertEqual(VehicleSilhouette(model: 431), .bus)
+        XCTAssertEqual(VehicleSilhouette(model: 522), .motorcycle)
+        XCTAssertEqual(VehicleSilhouette(model: 446), .boat)
+        XCTAssertEqual(VehicleSilhouette(model: 487), .aircraft)
+        XCTAssertEqual(VehicleSilhouette(model: 400), .sedan)
+    }
+
     func testVehicleSnapshotAndInventoryIcons() throws {
         let payload = #"""
         {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":3,

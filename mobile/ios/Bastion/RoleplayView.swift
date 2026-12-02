@@ -510,8 +510,13 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             for car in (world.vehicles ?? []).prefix(48) {
                 guard let p = LocalWorldPoint(vehicle: car, relativeTo: world),
                       visibleCars.insert(car.id).inserted else { continue }
+                // Pool IDs can be reused after a vehicle is destroyed.
+                if let old = cars[car.id], old.name != String(car.model) {
+                    old.removeFromParentNode()
+                    cars.removeValue(forKey: car.id)
+                }
                 let existing = cars[car.id]
-                let node = existing ?? vehicleModel()
+                let node = existing ?? vehicleModel(model: car.model)
                 if existing == nil {
                     scene.rootNode.addChildNode(node)
                     cars[car.id] = node
@@ -537,14 +542,67 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             parent.addChildNode(node)
         }
 
-        private func vehicleModel() -> SCNNode {
-            // Generic placeholder; no model-ID-specific artwork yet.
+        private func vehicleModel(model: Int) -> SCNNode {
             let root = SCNNode()
+            root.name = String(model)
+            let kind = VehicleSilhouette(model: model)
             let paint = UIColor(red: 0.73, green: 0.54, blue: 0.24, alpha: 1)
+            if kind == .motorcycle {
+                addBox(width: 0.4, height: 0.45, length: 1.65,
+                       at: SCNVector3(0,0.12,0), color: paint, to: root)
+                addBox(width: 0.45, height: 0.12, length: 0.55,
+                       at: SCNVector3(0,0.42,0.3), color: .darkGray, to: root)
+                for z: Float in [-0.78,0.78] {
+                    let wheel = SCNNode(geometry: SCNCylinder(radius: 0.31, height: 0.15))
+                    wheel.geometry?.firstMaterial?.diffuse.contents = UIColor.black
+                    wheel.eulerAngles.z = .pi / 2
+                    wheel.position = SCNVector3(0,-0.25,z)
+                    root.addChildNode(wheel)
+                }
+                return root
+            }
+            if kind == .boat {
+                addBox(width: 2.1, height: 0.55, length: 4.8,
+                       at: SCNVector3(0,-0.1,0), color: paint, to: root)
+                addBox(width: 1.5, height: 0.65, length: 1.8,
+                       at: SCNVector3(0,0.4,0.5), color: .white, to: root)
+                return root
+            }
+            if kind == .aircraft {
+                addBox(width: 1.3, height: 1.1, length: 5.2,
+                       at: SCNVector3(0,0,0), color: paint, to: root)
+                addBox(width: 7.5, height: 0.16, length: 1.4,
+                       at: SCNVector3(0,0,0), color: .lightGray, to: root)
+                addBox(width: 0.18, height: 1.2, length: 0.9,
+                       at: SCNVector3(0,0.65,2.1), color: paint, to: root)
+                return root
+            }
+            if kind == .truck || kind == .bus {
+                let length: Float = kind == .bus ? 10 : 6
+                addBox(width: 2.5, height: 1.5, length: CGFloat(length),
+                       at: SCNVector3(0,0.15,0), color: paint, to: root)
+                if kind == .truck {
+                    addBox(width: 2.35, height: 1.2, length: 1.9,
+                           at: SCNVector3(0,1.3,-1.8), color: .darkGray, to: root)
+                } else {
+                    addBox(width: 2.52, height: 0.7, length: CGFloat(length-0.8),
+                           at: SCNVector3(0,1.12,0), color: .darkGray, to: root)
+                }
+                for x: Float in [-1.17,1.17] {
+                    for z in [-length*0.32,length*0.32] {
+                        let wheel = SCNNode(geometry: SCNCylinder(radius: 0.5, height: 0.3))
+                        wheel.geometry?.firstMaterial?.diffuse.contents = UIColor.black
+                        wheel.eulerAngles.z = .pi / 2
+                        wheel.position = SCNVector3(x,-0.62,z)
+                        root.addChildNode(wheel)
+                    }
+                }
+                return root
+            }
             addBox(width: 1.8, height: 0.6, length: 3.8,
                    at: SCNVector3(0, -0.05, 0), color: paint, to: root)
-            addBox(width: 1.55, height: 0.6, length: 1.8,
-                   at: SCNVector3(0, 0.5, 0.2), color: .darkGray, to: root)
+            addBox(width: 1.55, height: kind == .sports ? 0.38 : 0.6, length: 1.8,
+                   at: SCNVector3(0, kind == .sports ? 0.36 : 0.5, 0.2), color: .darkGray, to: root)
             for x: Float in [-0.84, 0.84] {
                 for z: Float in [-1.22, 1.22] {
                     let wheel = SCNNode(geometry: SCNCylinder(radius: 0.36, height: 0.25))
