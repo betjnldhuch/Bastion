@@ -98,11 +98,36 @@ def verify(client, udp, server_password):
     time.sleep(2.2)
     client.join(nick, server_password)
     assert not client.state["spawned"] and client.state["dialog"]
+    client.call("move", {"dx": 1, "dy": 0, "sequence": 1}, expected=403)
     client.call("chat", {"text": "/stats", "sequence": 1}, expected=403)
     client.to_spawn(account_password)
     assert reported_count(udp) == 1, "The ordinary open.mp query should see the native player"
     assert sum(abs(client.state[k]) for k in ("x", "y", "z")) > 1
-    time.sleep(0.25)
+    for _ in range(20):
+        time.sleep(0.25)
+        client.state = client.call("state")
+        if client.state.get("testWalking"):
+            break
+        if client.state["dialog"]:
+            client.respond(account_password)
+    assert client.state.get("testWalking"), "Test walking should be available after spawn"
+    start = client.state
+    seq = start["sequence"] + 1
+    client.call("move", {"dx": 10, "dy": 0, "sequence": seq}, expected=400)
+    time.sleep(0.3)
+    move = {"dx": 1, "dy": 0, "sequence": seq}
+    client.state = client.call("move", move)
+    assert abs(client.state["x"] - start["x"] - 0.45) < 0.06
+    assert abs(client.state["y"] - start["y"]) < 0.01
+    assert abs(client.state["z"] - start["z"]) < 0.01
+    replay = client.call("move", move)
+    assert replay["sequence"] == seq and abs(replay["x"] - client.state["x"]) < 0.01
+    for _ in range(3):
+        time.sleep(0.3)
+        client.state = client.call("move", {"dx": 1, "dy": 0, "sequence": client.state["sequence"] + 1})
+    time.sleep(0.3)
+    client.call("move", {"dx": 1, "dy": 0, "sequence": client.state["sequence"] + 1}, expected=403)
+    time.sleep(0.3)
     action = {"text": "/help", "sequence": client.state["sequence"] + 1}
     result = client.call("chat", action)
     assert result["dialog"], "The normal Bastion /help command should open its dialog"
@@ -147,7 +172,7 @@ def run(archive, module, gamemodes, openssl):
                         "-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1",
                         "-keyout",str(key),"-out",str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         env = dict(os.environ, BASTION_IOS_CERT=str(cert), BASTION_IOS_KEY=str(key),
-                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp))
+                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp), BASTION_IOS_TEST_WALK="1")
         log = stage / "startup.log"
         with log.open("wb") as output:
             proc = subprocess.Popen([str(root / "omp-server.exe")],cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT)
