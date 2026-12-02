@@ -1,4 +1,5 @@
 import SceneKit
+import UIKit
 import SwiftUI
 
 @MainActor
@@ -12,6 +13,7 @@ final class PortScene: NSObject, ObservableObject {
     private let marker = SCNNode()
     private let palletBox = SCNNode()
     private var world = PortWorld()
+    private var textures: [String: UIImage] = [:]
     private var displayLink: CADisplayLink?
     private var previous: CFTimeInterval = 0
     private var phase: Float = 0
@@ -161,49 +163,96 @@ final class PortScene: NSObject, ObservableObject {
         root.addChildNode(sun)
 
         box((110, 0.3, 100), (0, -0.79, 0), 0x274e5a)
-        box((PortWorld.halfWidth * 2, 0.65, PortWorld.halfDepth * 2), (0, -0.325, 0), 0x66635b)
+        let floor = box((world.map.halfWidth * 2, 0.65, world.map.halfDepth * 2), (0, -0.325, 0), 0x66635b)
+        applyTexture(.concrete, to: floor, repeatCount: 6)
         for side: Float in [-1, 1] {
-            box((0.15, 0.08, 19.6), (side * 7.8, 0.03, 0), 0xc39b46)
+            box((0.15, 0.08, world.map.halfDepth * 2 - 0.4), (side * (world.map.halfWidth - 0.2), 0.03, 0), 0xc39b46)
             for i in -2...2 {
-                box((0.35, 0.62, 0.35), (side * 7.65, 0.31, Float(i) * 4.15), 0x393d41, bevel: 0.055)
+                box((0.35, 0.62, 0.35), (side * (world.map.halfWidth - 0.35), 0.31, Float(i) * world.map.halfDepth * 0.415), 0x393d41, bevel: 0.055)
             }
         }
         for i in -3...3 {
-            box((0.10, 0.012, 1.25), (0.02, 0.012, Float(i) * 2.7), 0xc1ac74)
+            box((0.10, 0.012, 1.25), (0.02, 0.012, Float(i) * world.map.halfDepth * 0.27), 0xc1ac74)
         }
-        for (index, item) in PortWorld.obstacles.enumerated() {
-            let colors = [0x78544a, 0x536574, 0x40635f]
-            box((item.width, item.height, item.depth), (item.x, item.height / 2, item.z), colors[index], bevel: 0.035)
-            for rib in 1...7 {
-                let x = item.x - item.width / 2 + Float(rib) * item.width / 8
-                box((0.05, item.height - 0.12, 0.035), (x, item.height / 2, item.z + item.depth / 2), 0x303b40)
-            }
-        }
-        // Original dockside crane and warehouses outside the walkable quay.
-        for x: Float in [-9.9, -8.6] { box((0.26, 6.1, 0.26), (x, 2.55, -7), 0xa9763c) }
-        box((5.6, 0.3, 0.48), (-8.1, 5.45, -7), 0xc29651)
-        box((0.055, 2.2, 0.055), (-5.5, 4.25, -7), 0x30383b)
-        for i in 0..<5 {
-            let x = Float(i) * 5.4 - 14
-            let h: Float = [3.6, 5.3, 3.1, 6.1, 4.4][i]
-            box((4.1, h, 3.9), (x, h / 2 - 0.25, -18.5), 0x665f58)
-            for j in 0..<3 {
-                box((0.50, 0.6, 0.045), (x - 1.15 + Float(j) * 1.12, h * 0.65, -16.53), 0xe6b96f)
-            }
-        }
+        buildMapObjects()
 
-        let pickup = PortWorld.pickup
+        let pickup = world.map.pickup
         palletBox.position = SCNVector3(pickup.x, 0, pickup.z)
         root.addChildNode(palletBox)
         box((0.83, 0.62, 0.68), (0, 0.32, 0), 0xad783d, parent: palletBox, bevel: 0.035)
         box((0.13, 0.64, 0.7), (0, 0.33, 0), 0xe2bd78, parent: palletBox)
-        let destination = PortWorld.delivery
+        let destination = world.map.delivery
         box((1.75, 0.065, 1.6), (destination.x, 0.033, destination.z), 0x795632)
         let ring = SCNTorus(ringRadius: 0.96, pipeRadius: 0.048)
         ring.firstMaterial?.diffuse.contents = color(0xffc45e)
         ring.firstMaterial?.emission.contents = color(0xa16d25)
         marker.geometry = ring
         root.addChildNode(marker)
+    }
+
+    private func materialColor(_ material: PortMaterial) -> UIColor {
+        switch material {
+        case .redSteel: return color(0x78544a)
+        case .blueSteel: return color(0x536574)
+        case .greenSteel: return color(0x40635f)
+        case .goldSteel: return color(0xb18846)
+        case .darkSteel: return color(0x30383b)
+        case .concrete: return color(0x66635b)
+        }
+    }
+
+    private func texture(_ material: PortMaterial) -> UIImage {
+        if let existing = textures[material.rawValue] { return existing }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128), format: format).image { context in
+            let cg = context.cgContext
+            cg.setFillColor(materialColor(material).cgColor)
+            cg.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
+            // Original deterministic surface details, no imported game textures.
+            for i in 0..<384 {
+                let x = (i * 73 + 19) % 128
+                let y = (i * 47 + i / 3) % 128
+                let opacity: CGFloat = material == .concrete ? 0.10 : 0.06
+                cg.setFillColor((i.isMultiple(of: 2) ? UIColor.white : UIColor.black).withAlphaComponent(opacity).cgColor)
+                cg.fill(CGRect(x: CGFloat(x), y: CGFloat(y), width: 2, height: material == .concrete ? 2 : 5))
+            }
+        }
+        textures[material.rawValue] = image
+        return image
+    }
+
+    private func applyTexture(_ material: PortMaterial, to node: SCNNode, repeatCount: Float = 1) {
+        guard let surface = node.geometry?.firstMaterial else { return }
+        surface.diffuse.contents = texture(material)
+        surface.diffuse.wrapS = .repeat
+        surface.diffuse.wrapT = .repeat
+        surface.diffuse.contentsTransform = SCNMatrix4MakeScale(repeatCount, repeatCount, 1)
+        surface.roughness.contents = material == .concrete ? 0.95 : 0.65
+    }
+
+    private func buildMapObjects() {
+        for item in world.map.objects {
+            let node = box((item.width, item.height, item.depth),
+                           (item.x, item.baseY + item.height / 2, item.z), 0xffffff,
+                           bevel: item.model == .container ? 0.035 : 0)
+            node.name = item.id
+            applyTexture(item.material, to: node, repeatCount: item.model == .warehouse ? 3 : 1)
+            if item.model == .container && item.height > 0.2 {
+                for rib in 1...7 {
+                    let x = item.x - item.width / 2 + Float(rib) * item.width / 8
+                    box((0.05, item.height - 0.12, 0.035),
+                        (x, item.baseY + item.height / 2, item.z + item.depth / 2), 0x303b40)
+                }
+            } else if item.model == .warehouse {
+                for j in 0..<3 {
+                    box((0.50, 0.6, 0.045),
+                        (item.x + Float(j - 1) * item.width / 4,
+                         item.baseY + item.height * 0.65, item.z + item.depth / 2 + 0.025), 0xe6b96f)
+                }
+            }
+        }
     }
 
     private func buildCharacter() {
