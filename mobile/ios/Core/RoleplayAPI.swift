@@ -48,6 +48,24 @@ struct GameDialog: Decodable {
 struct NearbyPlayer: Decodable {
     let name: String
     let x, y: Double
+    let z: Double?
+}
+
+// A local floating origin avoids large world coordinates in the renderer.
+// open.mp Z is vertical; SceneKit Y is vertical and north points towards -Z.
+struct LocalWorldPoint: Equatable {
+    let x, y, z: Float
+
+    init?(player: NearbyPlayer, relativeTo world: WorldSnapshot) {
+        let dx = player.x - world.x
+        let dy = (player.z ?? world.z) - world.z
+        let dz = world.y - player.y
+        guard dx.isFinite, dy.isFinite, dz.isFinite,
+              hypot(hypot(dx, dy), dz) <= 81 else { return nil }
+        x = Float(dx)
+        y = Float(dy)
+        z = Float(dz)
+    }
 }
 
 struct WorldSnapshot: Decodable {
