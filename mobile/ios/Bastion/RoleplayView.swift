@@ -125,6 +125,23 @@ struct RoleplayView: View {
                             HStack { ProgressView(); Text("Сервер готовит персонажа…") }
                         }
                         if world.spawned {
+                            RoleplayHUD(world: world)
+                            if world.dialog == nil {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                                    ForEach(RoleplayShortcut.allCases, id: \.rawValue) { shortcut in
+                                        Button {
+                                            Task { await session.chat(shortcut.rawValue) }
+                                        } label: {
+                                            VStack(spacing: 5) {
+                                                Image(systemName: shortcut.icon).font(.title3)
+                                                Text(shortcut.title).font(.caption2.weight(.semibold))
+                                            }.frame(maxWidth: .infinity, minHeight: 44)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .accessibilityIdentifier("rpShortcut_" + String(shortcut.rawValue.dropFirst()))
+                                    }
+                                }.disabled(session.busy)
+                            }
                             Picker("Вид", selection: $show3D) {
                                 Text("3D").tag(true)
                                 Text("Радар").tag(false)
@@ -225,16 +242,35 @@ private struct ServerDialogForm: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(visibleText(dialog.title)).font(.title3.bold())
             if dialog.isList {
-                if let header = dialog.listHeader { Text(visibleText(header)).font(.caption.bold()) }
+                if dialog.isTable && !dialog.columns.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        Color.clear.frame(width: 20, height: 1)
+                        ForEach(Array(dialog.columns.prefix(8).enumerated()), id: \.offset) { _, cell in
+                            Text(visibleText(cell)).font(.caption2.bold())
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
                 ForEach(Array(dialog.rows.enumerated()), id: \.offset) { index, line in
                     Button {
                         row = index
                     } label: {
-                        HStack {
+                        HStack(alignment: .top, spacing: 8) {
                             Image(systemName: row == index ? "checkmark.circle.fill" : "circle")
-                            Text(visibleText(line).replacingOccurrences(of: "\t", with: "   "))
-                        }
-                    }.buttonStyle(.plain)
+                                .frame(width: 20)
+                                .foregroundStyle(row == index ? Color.orange : Color.secondary)
+                            if dialog.isTable {
+                                ForEach(Array(dialog.cells(at: index).prefix(8).enumerated()), id: \.offset) { _, cell in
+                                    Text(visibleText(cell)).font(.caption)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            } else {
+                                Text(visibleText(line)).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }.padding(.vertical, 8).padding(.horizontal, 4)
+                            .background(row == index ? Color.orange.opacity(0.13) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain).disabled(busy)
                 }
             } else {
                 Text(visibleText(dialog.body))
@@ -246,6 +282,7 @@ private struct ServerDialogForm: View {
             }
             HStack {
                 Button(visibleText(dialog.first.isEmpty ? "Готово" : dialog.first)) { respond(true) }.buttonStyle(.borderedProminent)
+                    .disabled(dialog.isList && !dialog.rows.indices.contains(row))
                 if !dialog.second.isEmpty { Button(visibleText(dialog.second)) { respond(false) }.buttonStyle(.bordered) }
             }.disabled(busy)
         }.padding(14).background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
@@ -254,6 +291,31 @@ private struct ServerDialogForm: View {
         let value = dialog.isList && dialog.rows.indices.contains(row) ? visibleText(dialog.rows[row]).components(separatedBy: "\t").first ?? "" : text
         text = ""
         send(accepted, dialog.isList ? row : -1, value)
+    }
+}
+
+private struct RoleplayHUD: View {
+    let world: WorldSnapshot
+    var body: some View {
+        VStack(spacing: 8) {
+            meter("Здоровье", icon: "heart.fill", amount: world.health, tint: .red)
+            meter("Броня", icon: "shield.fill", amount: world.armour, tint: .cyan)
+        }.padding(12)
+            .background(Color(red: 0.11, green: 0.12, blue: 0.15), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func meter(_ title: String, icon: String, amount: Double?, tint: Color) -> some View {
+        let value = amount.flatMap { $0.isFinite ? $0 : nil }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+                Text(value.map { String(format: "%.0f", $0) } ?? "—").monospacedDigit()
+            }.font(.caption.weight(.semibold))
+            if let value {
+                ProgressView(value: min(100, max(0, value)), total: 100).tint(tint)
+            }
+        }.foregroundStyle(.white)
     }
 }
 
