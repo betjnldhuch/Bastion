@@ -51,6 +51,20 @@ struct GameDialog: Decodable {
     }
 }
 
+struct NearbyVehicle: Decodable {
+    let id, model: Int
+    let x, y, z, angle: Double
+
+    var heading: Float {
+        Float(angle.truncatingRemainder(dividingBy: 360) * .pi / 180)
+    }
+
+    var isValid: Bool {
+        (0...65535).contains(id) && (400...611).contains(model)
+            && [x,y,z,angle].allSatisfy { $0.isFinite }
+    }
+}
+
 struct NearbyPlayer: Decodable {
     let name: String
     let x, y: Double
@@ -63,9 +77,18 @@ struct LocalWorldPoint: Equatable {
     let x, y, z: Float
 
     init?(player: NearbyPlayer, relativeTo world: WorldSnapshot) {
-        let dx = player.x - world.x
-        let dy = (player.z ?? world.z) - world.z
-        let dz = world.y - player.y
+        self.init(x: player.x, y: player.y, z: player.z ?? world.z, relativeTo: world)
+    }
+
+    init?(vehicle: NearbyVehicle, relativeTo world: WorldSnapshot) {
+        guard vehicle.isValid else { return nil }
+        self.init(x: vehicle.x, y: vehicle.y, z: vehicle.z, relativeTo: world)
+    }
+
+    private init?(x: Double, y: Double, z: Double, relativeTo world: WorldSnapshot) {
+        let dx = x - world.x
+        let dy = z - world.z
+        let dz = world.y - y
         guard dx.isFinite, dy.isFinite, dz.isFinite,
               hypot(hypot(dx, dy), dz) <= 81 else { return nil }
         x = Float(dx)
@@ -84,6 +107,7 @@ struct WorldSnapshot: Decodable {
     let sequence: Int
     let testWalking: Bool?
     let health, armour: Double?
+    let vehicles: [NearbyVehicle]?
 }
 
 enum RoleplayShortcut: String, CaseIterable {
