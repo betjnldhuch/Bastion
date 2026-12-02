@@ -246,6 +246,24 @@ struct GameCheckpoint: Decodable {
     }
 }
 
+// Same north-up world extent as forum/static/map.js and the 12x12 radar tiles.
+struct BastionMapProjection {
+    static let minimum = -3000.0
+    static let maximum = 3000.0
+    static let extent = maximum - minimum
+
+    static func normalized(x: Double, y: Double) -> (u: Double, v: Double)? {
+        guard x.isFinite, y.isFinite, (minimum...maximum).contains(x),
+              (minimum...maximum).contains(y) else { return nil }
+        return ((x-minimum)/extent, (maximum-y)/extent)
+    }
+
+    static func world(u: Double, v: Double) -> (x: Double, y: Double)? {
+        guard u.isFinite, v.isFinite, (0...1).contains(u), (0...1).contains(v) else { return nil }
+        return (minimum+u*extent, maximum-v*extent)
+    }
+}
+
 struct WorldSnapshot: Decodable {
     let nick: String
     let spawned: Bool
@@ -259,6 +277,11 @@ struct WorldSnapshot: Decodable {
     let vehicles: [NearbyVehicle]?
     let gps: GPSWaypoint?
     let checkpoint, raceCheckpoint: GameCheckpoint?
+    let virtualWorld, interior: Int?
+
+    var usesOutdoorMap: Bool {
+        virtualWorld == 0 && interior == 0 && BastionMapProjection.normalized(x: x, y: y) != nil
+    }
 
     var nearestVehicles: [NearbyVehicle] {
         var seen = Set<Int>()

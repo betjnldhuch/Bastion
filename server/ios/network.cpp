@@ -165,6 +165,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         }
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
+                {"virtualWorld",p.getVirtualWorld()},{"interior",p.getInterior()},
                 {"testWalking",canTestWalk(p,s)},{"vehicles",vehicles},
                 {"gps",spawned && s.gps ? Json{{"x",s.gps->x},{"y",s.gps->y},{"z",s.gps->z}} : Json(nullptr)},
                 {"checkpoint",checkpoint},{"raceCheckpoint",raceCheckpoint},

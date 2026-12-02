@@ -118,6 +118,30 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(world.raceCheckpoint?.distance(from: world), 0)
     }
 
+    func testSharedMapProjectionAndWorldIsolation() throws {
+        let nw = try XCTUnwrap(BastionMapProjection.normalized(x: -3000,y: 3000))
+        XCTAssertEqual(nw.u,0)
+        XCTAssertEqual(nw.v,0)
+        let se = try XCTUnwrap(BastionMapProjection.normalized(x: 3000,y: -3000))
+        XCTAssertEqual(se.u,1)
+        XCTAssertEqual(se.v,1)
+        let point = try XCTUnwrap(BastionMapProjection.normalized(x: 1800,y: -1500))
+        XCTAssertEqual(point.u,0.8,accuracy:0.00001)
+        XCTAssertEqual(point.v,0.75,accuracy:0.00001)
+        let roundTrip = try XCTUnwrap(BastionMapProjection.world(u:point.u,v:point.v))
+        XCTAssertEqual(roundTrip.x,1800,accuracy:0.00001)
+        XCTAssertEqual(roundTrip.y,-1500,accuracy:0.00001)
+        XCTAssertNil(BastionMapProjection.normalized(x:3001,y:0))
+        XCTAssertNil(BastionMapProjection.normalized(x:.nan,y:0))
+        let base = #"{"nick":"Ivan_Petrov","spawned":true,"x":1800,"y":-1500,"z":10,"sequence":0,"nearby":[],"messages":[],"dialog":null"#
+        for (fields, allowed) in [(",\"virtualWorld\":0,\"interior\":0",true),
+            (",\"virtualWorld\":1,\"interior\":0",false),
+            (",\"virtualWorld\":0,\"interior\":1",false),("",false)] {
+            let world = try JSONDecoder().decode(WorldSnapshot.self, from:Data((base+fields+"}").utf8))
+            XCTAssertEqual(world.usesOutdoorMap,allowed)
+        }
+    }
+
     func testGPSWaypointAndLegacySnapshot() throws {
         let data = #"""
         {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,

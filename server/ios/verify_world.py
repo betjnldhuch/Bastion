@@ -129,6 +129,7 @@ def verify(client, udp, server_password):
     client.to_spawn(account_password)
     assert reported_count(udp) == 1, "The ordinary open.mp query should see the native player"
     assert sum(abs(client.state[k]) for k in ("x", "y", "z")) > 1
+    assert isinstance(client.state["virtualWorld"], int) and isinstance(client.state["interior"], int)
     for _ in range(20):
         time.sleep(0.25)
         client.state = client.call("state")

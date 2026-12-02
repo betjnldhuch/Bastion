@@ -2,6 +2,7 @@ import SwiftUI
 import SceneKit
 import UIKit
 import WebKit
+import ImageIO
 
 @MainActor
 final class RoleplaySession: ObservableObject {
@@ -100,7 +101,8 @@ struct RoleplayView: View {
     @State private var address: String
     @State private var serverPassword = ""
     @State private var chat = ""
-    @State private var show3D = true
+    @State private var viewMode = 0
+    @State private var mapZoom = 1.0
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
     @StateObject private var session = RoleplaySession()
     @Environment(\.dismiss) private var dismiss
@@ -171,18 +173,33 @@ struct RoleplayView: View {
                                     }
                                 }.disabled(session.busy)
                             }
-                            Picker("Вид", selection: $show3D) {
-                                Text("3D").tag(true)
-                                Text("Радар").tag(false)
+                            Picker("Вид", selection: $viewMode) {
+                                Text("3D").tag(0)
+                                Text("Радар").tag(1)
+                                Text("Карта").tag(2)
                             }.pickerStyle(.segmented)
-                            if show3D {
+                            if viewMode == 0 {
                                 OnlineWorldViewport(world: world)
                                     .frame(height: 280)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                                 Text("3D-прототип · позиции игроков и транспорта, условная сетка вместо карты")
                                     .font(.caption2).foregroundStyle(.secondary)
+                            } else if viewMode == 1 {
+                                Radar(world: world, span: 400).frame(height: 230)
+                                Text("Север сверху · 400 м по короткой стороне")
+                                    .font(.caption2).foregroundStyle(.secondary)
                             } else {
-                                Radar(world: world).frame(height: 200)
+                                Radar(world: world, span: BastionMapProjection.extent / mapZoom,
+                                      overview: true).aspectRatio(1, contentMode: .fit)
+                                HStack {
+                                    Text("Масштаб").font(.caption)
+                                    Slider(value: $mapZoom, in: 1...8, step: 0.5)
+                                    Text("\(mapZoom, specifier: "%.1f")×").font(.caption.monospacedDigit())
+                                }
+                            }
+                            if viewMode != 0 && !world.usesOutdoorMap {
+                                Text("Внутренний или отдельный мир · используется координатная сетка")
+                                    .font(.caption2).foregroundStyle(.secondary)
                             }
                             if !world.nearestVehicles.isEmpty {
                                 DisclosureGroup("Транспорт рядом") {
@@ -553,16 +570,48 @@ private struct RoleplayHUD: View {
 
 private struct Radar: View {
     let world: WorldSnapshot
+    let span: Double
+    var overview = false
+
+    // Shared project map, downsampled once rather than decoding on every snapshot.
+    private static let artwork: UIImage? = {
+        guard let url = Bundle.main.url(forResource: "preview", withExtension: "png"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0,
+                  [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                   kCGImageSourceThumbnailMaxPixelSize: 2048,
+                   kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
+              thumbnail.width == thumbnail.height else { return nil }
+        return UIImage(cgImage: thumbnail)
+    }()
+
     var body: some View {
         Canvas { ctx, size in
-            let center = CGPoint(x: size.width/2, y: size.height/2)
-            let step = min(size.width, size.height) / 8
+            let screenCenter = CGPoint(x: size.width/2, y: size.height/2)
+            let scale = min(size.width, size.height) / CGFloat(span)
+            guard scale.isFinite, scale > 0 else { return }
+            let showMap = world.usesOutdoorMap && Self.artwork != nil
+            let global = overview && span >= BastionMapProjection.extent && showMap
+            let focusX = global ? 0 : world.x
+            let focusY = global ? 0 : world.y
+            func project(_ x: Double, _ y: Double) -> CGPoint {
+                CGPoint(x:screenCenter.x+CGFloat(x-focusX)*scale,
+                        y:screenCenter.y-CGFloat(y-focusY)*scale)
+            }
+            let center = project(world.x,world.y)
+            let step = scale * 20
+            if showMap, let artwork = Self.artwork {
+                let origin = project(BastionMapProjection.minimum,BastionMapProjection.maximum)
+                let side = CGFloat(BastionMapProjection.extent)*scale
+                ctx.draw(Image(uiImage: artwork), in: CGRect(x:origin.x,y:origin.y,width:side,height:side))
+            }
+            let gridStep = min(size.width,size.height)/8
             for i in -4...4 {
-                let d = CGFloat(i)*step
+                let d = CGFloat(i)*gridStep
                 var grid = Path()
                 grid.move(to: CGPoint(x: center.x+d,y: 0)); grid.addLine(to: CGPoint(x: center.x+d,y: size.height))
                 grid.move(to: CGPoint(x: 0,y: center.y+d)); grid.addLine(to: CGPoint(x: size.width,y: center.y+d))
-                ctx.stroke(grid, with: .color(.white.opacity(0.12)))
+                if !showMap { ctx.stroke(grid, with: .color(.white.opacity(0.12))) }
             }
             for vehicle in world.nearestVehicles {
                 guard let point = LocalWorldPoint(vehicle: vehicle, relativeTo: world) else { continue }
@@ -571,6 +620,7 @@ private struct Radar: View {
                 ctx.fill(Path(roundedRect: CGRect(x:px-4,y:py-3,width:8,height:6),cornerRadius:1),with:.color(.yellow))
             }
             for other in world.nearby {
+                guard LocalWorldPoint(player: other, relativeTo: world) != nil else { continue }
                 let px = center.x + CGFloat(other.x - world.x)*step/20
                 let py = center.y - CGFloat(other.y - world.y)*step/20
                 ctx.fill(Path(ellipseIn: CGRect(x:px-3,y:py-3,width:6,height:6)),with:.color(.cyan))
@@ -579,9 +629,8 @@ private struct Radar: View {
             if let gps = world.gps, let offset = gps.offset(from: world) {
                 let dx = CGFloat(offset.east)*step/20, dy = -CGFloat(offset.north)*step/20
                 // Keep distant markers on the edge rather than drawing outside the radar.
-                let limitX = max(1, size.width/2-13), limitY = max(1, size.height/2-13)
-                let scale = max(1, max(abs(dx)/limitX, abs(dy)/limitY))
-                let target = CGPoint(x: center.x+dx/scale, y: center.y+dy/scale)
+                let target = CGPoint(x:min(max(10,center.x+dx),max(10,size.width-10)),
+                                     y:min(max(10,center.y+dy),max(10,size.height-10)))
                 var path = Path()
                 path.move(to: center); path.addLine(to: target)
                 ctx.stroke(path, with: .color(.green.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4,4]))
@@ -591,9 +640,9 @@ private struct Radar: View {
                 guard let delta = checkpoint.waypoint.offset(from: world),
                       checkpoint.distance(from: world) != nil else { continue }
                 let dx = CGFloat(delta.east)*step/20, dy = -CGFloat(delta.north)*step/20
-                let scale = max(1, max(abs(dx)/max(1,size.width/2-13), abs(dy)/max(1,size.height/2-13)))
-                let target = CGPoint(x:center.x+dx/scale,y:center.y+dy/scale)
-                let radius = scale > 1 ? 6 : min(18,max(4,CGFloat(checkpoint.radius)*step/20))
+                let target = CGPoint(x:min(max(10,center.x+dx),max(10,size.width-10)),
+                                     y:min(max(10,center.y+dy),max(10,size.height-10)))
+                let radius = min(18,max(4,CGFloat(checkpoint.radius)*step/20))
                 ctx.stroke(Path(ellipseIn: CGRect(x:target.x-radius,y:target.y-radius,width:radius*2,height:radius*2)),
                            with:.color(.red),lineWidth:2)
             }
@@ -601,6 +650,7 @@ private struct Radar: View {
             ctx.draw(Text("С").font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:center.x,y:12))
         }
         .background(Color(red:0.10,green:0.15,blue:0.16),in: RoundedRectangle(cornerRadius:12))
+        .clipShape(RoundedRectangle(cornerRadius:12))
         .accessibilityLabel("Рядом игроков: \(world.nearby.count), транспорт: \(world.vehicles?.count ?? 0)")
     }
 }

@@ -195,6 +195,16 @@
 			isa = "PBXBuildFile";
 			fileRef = B57000000000000000000009;
 		};
+		B57000000000000000000011 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "image.png";
+			path = "../../client-mods/map/preview.png";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000012 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000011;
+		};
 		974EE9AE6E71AD40832C4A0D = {
 			isa = "PBXFileReference";
 			lastKnownFileType = "text";
@@ -250,6 +260,7 @@
 				B57000000000000000000005,
 				B57000000000000000000007,
 				B57000000000000000000009,
+				B57000000000000000000011,
 				80206B4F62CADD4838600A79,
 				673C40860E08684031CAC8EA,
 			);
@@ -291,6 +302,7 @@
 				B57000000000000000000006,
 				B57000000000000000000008,
 				B57000000000000000000010,
+				B57000000000000000000012,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
