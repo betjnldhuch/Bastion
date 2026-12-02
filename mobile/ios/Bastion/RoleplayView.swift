@@ -1,4 +1,5 @@
 import SwiftUI
+import SceneKit
 
 @MainActor
 final class RoleplaySession: ObservableObject {
@@ -97,6 +98,7 @@ struct RoleplayView: View {
     @State private var address: String
     @State private var serverPassword = ""
     @State private var chat = ""
+    @State private var show3D = true
     @StateObject private var session = RoleplaySession()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -123,7 +125,19 @@ struct RoleplayView: View {
                             HStack { ProgressView(); Text("Сервер готовит персонажа…") }
                         }
                         if world.spawned {
-                            Radar(world: world).frame(height: 200)
+                            Picker("Вид", selection: $show3D) {
+                                Text("3D").tag(true)
+                                Text("Радар").tag(false)
+                            }.pickerStyle(.segmented)
+                            if show3D {
+                                OnlineWorldViewport(world: world)
+                                    .frame(height: 280)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                Text("3D-прототип · реальные позиции игроков, условная сетка вместо карты")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            } else {
+                                Radar(world: world).frame(height: 200)
+                            }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             if world.testWalking == true && world.dialog == nil {
@@ -267,5 +281,146 @@ private struct Radar: View {
         }
         .background(Color(red:0.10,green:0.15,blue:0.16),in: RoundedRectangle(cornerRadius:12))
         .accessibilityLabel("Рядом игроков: \(world.nearby.count)")
+    }
+}
+
+
+// A visualization of server snapshots, not a map or a physics simulation.
+private struct OnlineWorldViewport: UIViewRepresentable {
+    let world: WorldSnapshot
+
+    func makeCoordinator() -> SceneModel { SceneModel() }
+
+    func makeUIView(context: Context) -> SCNView {
+        let view = SCNView()
+        view.scene = context.coordinator.scene
+        view.pointOfView = context.coordinator.camera
+        view.backgroundColor = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
+        view.antialiasingMode = .multisampling2X
+        view.preferredFramesPerSecond = 30
+        view.allowsCameraControl = true
+        view.defaultCameraController.interactionMode = .orbitTurntable
+        view.defaultCameraController.target = SCNVector3(0, 0, 0)
+        view.accessibilityLabel = "Трёхмерная схема игроков"
+        view.accessibilityIdentifier = "onlineWorld3D"
+        return view
+    }
+
+    func updateUIView(_ uiView: SCNView, context: Context) {
+        context.coordinator.update(world)
+    }
+
+    final class SceneModel {
+        let scene = SCNScene()
+        let camera = SCNNode()
+        private let grid = SCNNode()
+        private let own = SCNNode()
+        private var others: [String: SCNNode] = [:]
+        private var previousPosition: (Double, Double, Double)?
+
+        init() {
+            scene.background.contents = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
+            camera.camera = SCNCamera()
+            camera.camera?.usesOrthographicProjection = true
+            camera.camera?.orthographicScale = 15
+            camera.camera?.zFar = 250
+            camera.position = SCNVector3(0, 18, 24)
+            camera.look(at: SCNVector3(0, 0, 0))
+            scene.rootNode.addChildNode(camera)
+            let ambient = SCNNode()
+            ambient.light = SCNLight()
+            ambient.light?.type = .ambient
+            ambient.light?.intensity = 650
+            scene.rootNode.addChildNode(ambient)
+            let light = SCNNode()
+            light.light = SCNLight()
+            light.light?.type = .directional
+            light.light?.intensity = 850
+            light.eulerAngles = SCNVector3(-0.9, -0.5, 0)
+            scene.rootNode.addChildNode(light)
+
+            scene.rootNode.addChildNode(grid)
+            let lineColor = UIColor(red: 0.20, green: 0.25, blue: 0.30, alpha: 1)
+            for i in -17...17 {
+                let p = Float(i) * 5
+                addBox(width: 170, height: 0.015, length: 0.035,
+                       at: SCNVector3(0, -0.06, p), color: lineColor, to: grid)
+                addBox(width: 0.035, height: 0.015, length: 170,
+                       at: SCNVector3(p, -0.06, 0), color: lineColor, to: grid)
+            }
+            own.addChildNode(avatar(color: UIColor(red: 0.79, green: 0.64, blue: 0.29, alpha: 1)))
+            scene.rootNode.addChildNode(own)
+        }
+
+        func update(_ world: WorldSnapshot) {
+            guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
+            // Anchor the local avatar at the origin while the grid and peers follow actual coordinates.
+            grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),
+                                       -0.9, Float(world.y.truncatingRemainder(dividingBy: 5)))
+            var seen = Set<String>()
+            let teleported = previousPosition.map {
+                hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10
+            } ?? true
+            previousPosition = (world.x, world.y, world.z)
+            for player in world.nearby {
+                guard let point = LocalWorldPoint(player: player, relativeTo: world),
+                      seen.insert(player.name).inserted else { continue }
+                let target = SCNVector3(point.x, point.y, point.z)
+                if let node = others[player.name] {
+                    SCNTransaction.begin()
+                    SCNTransaction.animationDuration = teleported ? 0 : 0.20
+                    node.position = target
+                    SCNTransaction.commit()
+                } else {
+                    let node = avatar(color: UIColor(red: 0.22, green: 0.72, blue: 0.82, alpha: 1))
+                    node.addChildNode(nameplate(player.name))
+                    node.position = target
+                    scene.rootNode.addChildNode(node)
+                    others[player.name] = node
+                }
+            }
+            for name in Array(others.keys) where !seen.contains(name) {
+                others.removeValue(forKey: name)?.removeFromParentNode()
+            }
+        }
+
+        private func addBox(width: CGFloat, height: CGFloat, length: CGFloat,
+                            at position: SCNVector3, color: UIColor, to parent: SCNNode) {
+            let box = SCNBox(width: width, height: height, length: length, chamferRadius: 0)
+            box.firstMaterial?.diffuse.contents = color
+            let node = SCNNode(geometry: box)
+            node.position = position
+            parent.addChildNode(node)
+        }
+
+        private func avatar(color: UIColor) -> SCNNode {
+            let root = SCNNode()
+            addBox(width: 0.52, height: 0.62, length: 0.30,
+                   at: SCNVector3(0, 0.13, 0), color: color, to: root)
+            addBox(width: 0.34, height: 0.34, length: 0.34,
+                   at: SCNVector3(0, 0.62, 0), color: UIColor(red: 0.72, green: 0.59, blue: 0.48, alpha: 1), to: root)
+            for side: Float in [-1, 1] {
+                addBox(width: 0.19, height: 0.65, length: 0.23,
+                       at: SCNVector3(side * 0.14, -0.52, 0), color: .darkGray, to: root)
+                addBox(width: 0.16, height: 0.52, length: 0.22,
+                       at: SCNVector3(side * 0.34, 0.12, 0), color: color, to: root)
+            }
+            return root
+        }
+
+        private func nameplate(_ name: String) -> SCNNode {
+            let text = SCNText(string: String(name.prefix(24)), extrusionDepth: 0)
+            text.font = UIFont.systemFont(ofSize: 1, weight: .semibold)
+            text.flatness = 0.2
+            text.firstMaterial?.diffuse.contents = UIColor.white
+            text.firstMaterial?.lightingModel = .constant
+            let node = SCNNode(geometry: text)
+            let bounds = node.boundingBox
+            node.pivot = SCNMatrix4MakeTranslation((bounds.min.x + bounds.max.x) / 2, bounds.min.y, 0)
+            node.scale = SCNVector3(0.28, 0.28, 0.28)
+            node.position = SCNVector3(0, 1.05, 0)
+            node.constraints = [SCNBillboardConstraint()]
+            return node
+        }
     }
 }
