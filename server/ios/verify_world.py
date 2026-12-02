@@ -99,6 +99,7 @@ def verify(client, udp, server_password):
     client.join(nick, server_password)
     assert not client.state["spawned"] and client.state["dialog"]
     client.call("move", {"dx": 1, "dy": 0, "sequence": 1}, expected=403)
+    time.sleep(0.2)
     client.call("chat", {"text": "/stats", "sequence": 1}, expected=403)
     client.to_spawn(account_password)
     assert reported_count(udp) == 1, "The ordinary open.mp query should see the native player"
