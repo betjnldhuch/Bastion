@@ -22,6 +22,10 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(enter.isEnabled)
         enter.tap()
         XCTAssertTrue(app.staticTexts["portTitle"].waitForExistence(timeout: 8))
+        let reset = app.buttons["resetPortCamera"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        reset.tap()
+        XCTAssertTrue(app.staticTexts["portTitle"].exists)
         app.buttons["exitPort"].tap()
         XCTAssertTrue(enter.waitForExistence(timeout: 6))
     }
