@@ -249,7 +249,18 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 return errorReply(409,"Окно уже изменилось.");
             auto input=gameText(call.data.value("text",std::string()),128);
             if (!input || row < -1 || row > 32766) return errorReply(400,"Проверь введённый текст.");
-            NetworkBitStream bs; bs.writeINT16(dialogID); bs.writeUINT8(call.data.value("accepted",false)?1:0);
+            const bool accepted = call.data.value("accepted", false);
+            if (!accepted && row == -1) {
+                int activeID;
+                DialogStyle style;
+                StringView title, body, first, second;
+                dialogs->get(activeID, style, title, body, first, second);
+                // A dismissed HTML list can have no selection. open.mp still
+                // expects a valid list index when the right button is used.
+                if (!body.empty() && (style == DialogStyle_LIST || style == DialogStyle_TABLIST
+                    || style == DialogStyle_TABLIST_HEADERS)) row = 0;
+            }
+            NetworkBitStream bs; bs.writeINT16(dialogID); bs.writeUINT8(accepted?1:0);
             bs.writeINT16(row); bs.writeDynStr8(view(*input));
             if (!receive(*p,DialogAnswer,bs)) return errorReply(409,"Сервер отклонил ответ.");
         } else if (call.operation=="move") {

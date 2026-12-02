@@ -179,8 +179,12 @@ def verify(client, udp, server_password):
         assert dialog["style"] == 5 and dialog["title"].startswith("\u0421\u0443\u043c\u043a\u0430"), dialog
         assert "\t" in dialog["body"] and "\u0412\u043e\u0434\u0430" in dialog["body"], dialog
         time.sleep(0.2)
-        client.state = client.call("dialog", {"id": dialog["id"], "revision": dialog["revision"],
-            "accepted": False, "row": -1, "text": "", "sequence": client.state["sequence"] + 1})
+        answer = {"id": dialog["id"], "revision": dialog["revision"], "row": -1,
+                  "text": "", "sequence": client.state["sequence"] + 1}
+        client.call("dialog", dict(answer, accepted=True), expected=409)
+        time.sleep(0.2)
+        client.state = client.call("dialog", dict(answer, accepted=False))
+        assert client.state["dialog"] is None, "Cancelling the inventory must close it"
     else:
         raise AssertionError(("Fixture water must be visible in inventory", previous_messages, client.state["messages"]))
     # The real Pawn gamemode limits commands to one every 500 ms.
