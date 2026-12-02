@@ -47,6 +47,29 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(state.dialog?.rows, ["Вокзал\t0", "Дом\t10"])
     }
 
+    func testNativeInventoryDialogAndHUD() throws {
+        let payload = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":1,"y":2,"z":3,"sequence":5,
+        "health":83.5,"armour":25,"nearby":[],"messages":[],
+        "dialog":{"id":12,"revision":3,"style":5,"title":"Сумка",
+        "body":"Вещь\tКоличество\tОписание\nВода\t2/5\tПить\nПаспорт\t1/1\tДокумент\n",
+        "first":"Выбрать","second":"Закрыть"}}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        let dialog = try XCTUnwrap(world.dialog)
+        XCTAssertEqual(world.health, 83.5)
+        XCTAssertEqual(world.armour, 25)
+        XCTAssertTrue(dialog.isTable)
+        XCTAssertEqual(dialog.columns, ["Вещь", "Количество", "Описание"])
+        XCTAssertEqual(dialog.rows.count, 2)
+        XCTAssertEqual(dialog.cells(at: 0), ["Вода", "2/5", "Пить"])
+        XCTAssertEqual(dialog.cells(at: 1), ["Паспорт", "1/1", "Документ"])
+        XCTAssertTrue(dialog.cells(at: 2).isEmpty)
+        XCTAssertEqual(RoleplayShortcut.inventory.rawValue, "/invlist")
+        XCTAssertEqual(RoleplayShortcut.cars.rawValue, "/cars")
+        XCTAssertEqual(Set(RoleplayShortcut.allCases.map(\.rawValue)).count, RoleplayShortcut.allCases.count)
+    }
+
     func testNearbyPlayerProjectionUsesServerAltitudeAndNorthAxis() throws {
         let payload = #"""
         {"nick":"Ivan_Petrov","spawned":true,"x":1500,"y":-1700,"z":20,"sequence":2,
