@@ -16,6 +16,12 @@ final class LauncherStore: ObservableObject {
     private var queryID = UUID()
     private let defaults = UserDefaults.standard
     private let base = URL(string: "https://raw.githubusercontent.com/betjnldhuch/Bastion/main/launcher/remote/")!
+    private let catalogSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 6
+        config.timeoutIntervalForResource = 10
+        return URLSession(configuration: config)
+    }()
 
     init() {
         servers = cached("servers.ini", parser: Catalog.servers)
@@ -82,9 +88,9 @@ final class LauncherStore: ObservableObject {
     }
 
     private func fetch<T>(_ name: String, parser: (String) -> [T]) async throws -> [T] {
-        var request = URLRequest(url: base.appendingPathComponent(name), timeoutInterval: 6)
+        var request = URLRequest(url: base.appendingPathComponent(name))
         request.cachePolicy = .reloadRevalidatingCacheData
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await catalogSession.bytes(for: request)
         let limit = 256 * 1024
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               response.expectedContentLength <= Int64(limit) else { throw URLError(.badServerResponse) }
@@ -96,20 +102,35 @@ final class LauncherStore: ObservableObject {
         guard let text = String(data: data, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
         let items = parser(text)
         guard !items.isEmpty else { throw URLError(.cannotParseResponse) }
+        try Task.checkCancellation()
         try? data.write(to: cacheURL(name), options: .atomic)
         return items
+    }
+
+    private func refreshServers() async -> Bool {
+        guard let items = try? await fetch("servers.ini", parser: Catalog.servers),
+              !Task.isCancelled else { return false }
+        servers = items
+        reconcileSelection()
+        return true
+    }
+
+    private func refreshNews() async -> Bool {
+        guard let items = try? await fetch("news.txt", parser: Catalog.news),
+              !Task.isCancelled else { return false }
+        news = items
+        return true
     }
 
     func refresh() async {
         guard !updating else { return }
         updating = true
         defer { updating = false }
-        async let serverResult = try? fetch("servers.ini", parser: Catalog.servers)
-        async let newsResult = try? fetch("news.txt", parser: Catalog.news)
+        async let serverResult = refreshServers()
+        async let newsResult = refreshNews()
         let (fetchedServers, fetchedNews) = await (serverResult, newsResult)
-        if let fetchedServers { servers = fetchedServers; reconcileSelection() }
-        if let fetchedNews { news = fetchedNews }
-        catalogNotice = fetchedServers == nil || fetchedNews == nil ? "Часть данных показана из сохранённой копии." : nil
+        guard !Task.isCancelled else { return }
+        catalogNotice = fetchedServers && fetchedNews ? nil : "Часть данных показана из сохранённой копии."
     }
 
     func probe() async {
