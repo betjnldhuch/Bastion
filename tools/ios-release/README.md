@@ -21,3 +21,9 @@ bash tools/ios-release/export-ipa.sh registered TEAM_ID BUNDLE_ID 3 "$HOME/Deskt
 Команда сохраняет подписанный `Bastion-registered.ipa` в новую папку. Для TestFlight замени `registered` на `testflight` и укажи новую папку. Выбери Bundle ID приложения из App Store Connect и свободный номер сборки. Экспорт сохраняет `Bastion-testflight.ipa` локально. Загрузи файл в App Store Connect через Transporter, затем назначь сборку группе в TestFlight.
 
 Скрипт использует учётную запись в Xcode, проверяет подпись приложения, срок и назначение встроенного профиля, команду, Bundle ID и номер сборки. Закрытые ключи остаются в связке ключей Mac.
+
+## TestFlight из GitHub Actions
+
+Для выпуска без локальной сборки создай приложение в App Store Connect и настрой один раз секреты репозитория. `APPLE_CERTIFICATE_P12_BASE64` содержит экспортированный сертификат **Apple Distribution** с закрытым ключом в P12 (base64), `APPLE_CERTIFICATE_PASSWORD` — пароль этого P12. `APPLE_APPSTORE_PROFILE_BASE64` содержит профиль **App Store Connect** в base64 для того же сертификата и точного Bundle ID. Подготовь командный API-ключ App Store Connect с доступом к загрузке сборок. Запиши идентификаторы в `ASC_KEY_ID` и `ASC_ISSUER_ID`, а содержимое P8 в base64 — в `ASC_API_KEY_BASE64`. Эти данные вводятся владельцем в настройках GitHub.
+
+В **Actions → Bastion TestFlight → Run workflow** выбери **main** и укажи новый номер сборки. Облачный Mac соберёт приложение, проверит подпись и передаст IPA в App Store Connect. После обработки у Apple назначь сборку группе в TestFlight. Для внешних тестеров может потребоваться бета-проверка Apple. Ссылку приглашения создаёт владелец группы. Участники устанавливают Bastion через TestFlight.

@@ -1,0 +1,74 @@
+name: Bastion TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Новый номер сборки в App Store Connect (например 3)'
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - 'tools/ios-release/**'
+      - '.github/workflows/ios-testflight.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/ios-release
+          persist-credentials: false
+      - run: |
+          xcrun --find altool
+          test -x /usr/libexec/PlistBuddy
+          bash -n tools/ios-release/cloud-sign.sh
+          bash -n tools/ios-release/export-ipa.sh
+          python3 -m unittest discover -s tools/ios-release
+  upload:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /mobile/ios/
+            /tools/ios-release/
+            /launcher/remote/
+            /client-mods/map/preview.png
+            /launcher/source/logo-shield.png
+            /launcher/source/loadscreens/pier_sunset.jpg
+            /mobile/launcher/app/src/main/assets/ui/
+            /mobile/launcher/app/src/main/assets/fonts/
+      - name: Export and verify signed IPA
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_APPSTORE_PROFILE_BASE64: ${{ secrets.APPLE_APPSTORE_PROFILE_BASE64 }}
+        run: bash tools/ios-release/cloud-sign.sh "$BUILD_NUMBER" "$RUNNER_TEMP/BastionExport"
+      - name: Send build to App Store Connect for TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_API_KEY_BASE64: ${{ secrets.ASC_API_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ $ASC_KEY_ID =~ ^[A-Z0-9]{10}$ && $ASC_ISSUER_ID =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]
+          work=$(mktemp -d "$RUNNER_TEMP/bastion-upload.XXXXXX")
+          trap 'rm -rf "$work" "$RUNNER_TEMP/BastionExport"' EXIT
+          cd "$work"
+          mkdir private_keys
+          export API_PRIVATE_KEYS_DIR="$work/private_keys"
+          printf '%s' "${ASC_API_KEY_BASE64:?}" | base64 -D > "private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          unset ASC_API_KEY_BASE64
+          xcrun altool --upload-app -t ios -f "$RUNNER_TEMP/BastionExport/Bastion-testflight.ipa" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"

@@ -25,22 +25,38 @@ done
 [[ ! -e "$dest" && ! -L "$dest" ]] || { echo 'Выбери новую папку для результата.' >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+style=automatic
+archive_sign=( -allowProvisioningUpdates CODE_SIGN_STYLE=Automatic )
+export_sign=( -allowProvisioningUpdates )
+profile="${BASTION_IOS_PROFILE_UUID:-}"
+identity="${BASTION_IOS_CERT_SHA1:-}"
+if [[ -n $profile || -n $identity ]]; then
+  [[ $profile =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ && $identity =~ ^[[:xdigit:]]{40}$ ]] || usage
+  style=manual
+  archive_sign=( CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=$identity" "PROVISIONING_PROFILE_SPECIFIER=$profile" )
+  export_sign=()
+fi
 cat > "$work/export.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
   <key>method</key><string>$method</string>
   <key>destination</key><string>export</string>
   <key>teamID</key><string>$team</string>
-  <key>signingStyle</key><string>automatic</string>
+  <key>signingStyle</key><string>$style</string>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>
 PLIST
+if [[ $style == manual ]]; then
+  /usr/libexec/PlistBuddy -c "Add :signingCertificate string $identity" "$work/export.plist"
+  /usr/libexec/PlistBuddy -c "Add :provisioningProfiles dict" "$work/export.plist"
+  /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$bundle string $profile" "$work/export.plist"
+fi
 xcodebuild archive -project "$root/mobile/ios/Bastion.xcodeproj" -scheme Bastion \
   -configuration Release -destination 'generic/platform=iOS' -archivePath "$work/Bastion.xcarchive" \
-  -allowProvisioningUpdates DEVELOPMENT_TEAM="$team" PRODUCT_BUNDLE_IDENTIFIER="$bundle" \
-  CURRENT_PROJECT_VERSION="$build" CODE_SIGN_STYLE=Automatic
+  "${archive_sign[@]}" DEVELOPMENT_TEAM="$team" PRODUCT_BUNDLE_IDENTIFIER="$bundle" \
+  CURRENT_PROJECT_VERSION="$build"
 xcodebuild -exportArchive -archivePath "$work/Bastion.xcarchive" -exportPath "$work/export" \
-  -exportOptionsPlist "$work/export.plist" -allowProvisioningUpdates
+  -exportOptionsPlist "$work/export.plist" ${export_sign[@]+"${export_sign[@]}"}
 
 ipas=("$work"/export/*.ipa)
 [[ ${#ipas[@]} -eq 1 && -f "${ipas[0]}" ]] || { echo 'Xcode не вернул один IPA.' >&2; exit 1; }
