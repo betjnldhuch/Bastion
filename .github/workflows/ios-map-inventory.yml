@@ -32,8 +32,9 @@ jobs:
         shell: pwsh
         run: |
           $sources = @(Get-ChildItem launcher/source/*.cs -Exclude Secrets.cs | ForEach-Object FullName)
+          $sources += (Resolve-Path tools/ios-map/FetchArchive.cs).Path
           $csc = "$env:WINDIR/Microsoft.NET/Framework/v4.0.30319/csc.exe"
-          & $csc /nologo /codepage:65001 /target:exe /main:BastionLauncher.FetchArchive "/out:$env:RUNNER_TEMP/FetchArchive.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll @sources tools/ios-map/FetchArchive.cs
+          & $csc /nologo /codepage:65001 /target:exe /main:BastionLauncher.FetchArchive "/out:$env:RUNNER_TEMP/FetchArchive.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll @sources
       - name: Read configured mobile archive, report only aggregate counts
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: pwsh
