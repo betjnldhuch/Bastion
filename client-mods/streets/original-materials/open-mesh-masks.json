@@ -230,5 +230,278 @@
   "vgsnelec_fence_lod": {
     "vegasnlod4": "vgsNelec_fencea_lod",
     "vgsseleclod": "vgsNelec_fencea_lod"
+  },
+  "boatrailing_128": {
+    "dkcargoshp_las2": "boatrailingalpha_128",
+    "freight_sfe": "boatrailingalpha_128",
+    "frieghter2sfe": "boatrailingalpha_128"
+  },
+  "coasty_fencet_sfe": {
+    "coastground": "coasty_fencea_sfe",
+    "ferrybit_sfw": "coasty_fencea_sfe",
+    "hrbr_sfn": "coasty_fencea_sfe",
+    "hrbr_sfw": "coasty_fencea_sfe",
+    "lombard": "coasty_fencea_sfe",
+    "mulhousclahills": "coasty_fencea_sfe",
+    "pier69": "coasty_fencea_sfe",
+    "sfvictorian2": "coasty_fencea_sfe",
+    "vegass_jetty": "coasty_fencea_sfe",
+    "vgsecoast": "coasty_fencea_sfe"
+  },
+  "compcourtrail1": {
+    "lawland2": "compcourtrail1_m"
+  },
+  "compcourtrail1_m": {
+    "lae2_alphabits": "compcourtrail1_m",
+    "lae2coast_alpha": "compcourtrail1_m"
+  },
+  "compfence3_lae": {
+    "eastbeach3c_lae2": "compfence3_LAe_m"
+  },
+  "dam_genrail": {
+    "dam_genroom": "dam_genrail_m",
+    "dk_midbuilds": "dam_genrail_m",
+    "lahills_wiresnshit3": "dam_genrail_m",
+    "sw_brewery": "dam_genrail_m"
+  },
+  "des_indrails": {
+    "blackwestran1_lae2": "des_indrails_m",
+    "eastlstr_lae2": "des_indrails_m",
+    "laealpha": "des_indrails_m",
+    "mulveg2lahills": "des_indrails_m",
+    "oldwest": "des_indrails_m"
+  },
+  "des_rails1": {
+    "a51_alpha": "des_rails1_m",
+    "a51_ext": "des_rails1_m",
+    "ce_traintrack1": "des_rails1_m",
+    "cos_bankblock1": "des_rails1_m",
+    "dam_genroom": "des_rails1_m",
+    "des_nstuff": "des_rails1_m",
+    "des_ranch": "des_rails1_m",
+    "des_se1": "des_rails1_m",
+    "des_stownstrip1": "des_rails1_m",
+    "des_telescopestuff": "des_rails1_m",
+    "desn_trainstuff": "des_rails1_m",
+    "eastbeach09_lae2": "des_rails1_m",
+    "jettycw": "des_rails1_m",
+    "milbase": "des_rails1_m",
+    "refinery": "des_rails1_m",
+    "samsite_sfxrf": "des_rails1_m",
+    "sw_block12": "des_rails1_m"
+  },
+  "des_woodrails": {
+    "cs_mountaintop": "des_woodrails_m",
+    "cxref_desert": "des_woodrails_m",
+    "des_ranch": "des_woodrails_m",
+    "mullho03_lahills": "des_woodrails_m"
+  },
+  "dt_bridge_rail_texture": {
+    "hrbr_sfn": "dt_bridge_rail_alpha",
+    "libhelipad_lan2": "dt_bridge_rail_alpha",
+    "odnrooft": "dt_bridge_rail_alpha",
+    "roofbit_lawn": "dt_bridge_rail_alpha",
+    "sfe_copchop": "dt_bridge_rail_alpha",
+    "sfn_helipad": "dt_bridge_rail_alpha"
+  },
+  "fence_64": {
+    "a51_stores": "fence_64a",
+    "bev_law2": "fence_64a",
+    "car_ship_sfse": "fence_64a",
+    "des_telescopestuff": "fence_64a",
+    "factorycuntw": "fence_64a",
+    "filmstud": "fence_64a",
+    "gravblok01_lahills": "fence_64a",
+    "lae2coast_alpha": "fence_64a",
+    "lawalphav": "fence_64a",
+    "lawwhitebuilds": "fence_64a",
+    "maingatetxd": "fence_64a",
+    "milbase": "fence_64a",
+    "samsite_sfxrf": "fence_64a",
+    "santamonhus": "fence_64a",
+    "studio01_lawn": "fence_64a",
+    "sunrise10_lawn": "fence_64a",
+    "vegasbuild": "fence_64a",
+    "vegasdwntwn1": "fence_64a",
+    "vgncnstrct1": "fence_64a",
+    "vgnpwrmainbld": "fence_64a",
+    "vgnpwroutbld2": "fence_64a",
+    "vgnpwroutbld3": "fence_64a",
+    "vgsecnstrct01": "fence_64a",
+    "vgsncircon": "fence_64a"
+  },
+  "fencekb_64h": {
+    "airport_las": "fence_opac_64h",
+    "bendytunnel_sfse": "fence_opac_64h",
+    "chgatedes": "fence_opac_64h",
+    "chgatex": "fence_opac_64h",
+    "ctgtxx": "fence_opac_64h",
+    "electricgate": "fence_opac_64h",
+    "fences": "fence_opac_64h",
+    "laealpha": "fence_opac_64h",
+    "vgndwntwn1": "fence_opac_64h",
+    "vgnmall": "fence_opac_64h"
+  },
+  "fire_esc_fence": {
+    "beafron2_law2": "fire_esc_fence_a",
+    "bigshap_sfw": "fire_esc_fence_a",
+    "carrierint_sfs": "fire_esc_fence_a",
+    "cehillhse14": "fire_esc_fence_a",
+    "crackfactwalkb": "fire_esc_fence_a",
+    "cranes_dyn2_cj": "fire_esc_fence_a",
+    "cunte_block1": "fire_esc_fence_a",
+    "cunte_wires": "fire_esc_fence_a",
+    "cwestfac": "fire_esc_fence_a",
+    "des_xoilfield": "fire_esc_fence_a",
+    "desn2_stud": "fire_esc_fence_a",
+    "docg01alfa_lahills": "fire_esc_fence_a",
+    "factorycuntw": "fire_esc_fence_a",
+    "fishwarf": "fire_esc_fence_a",
+    "idlewood6_tr": "fire_esc_fence_a",
+    "imrancomp_las2": "fire_esc_fence_a",
+    "lahillshilhs1b": "fire_esc_fence_a",
+    "lahillshilhs1d": "fire_esc_fence_a",
+    "lahillshilhs1z": "fire_esc_fence_a",
+    "lahillshilhse": "fire_esc_fence_a",
+    "lasxrefdock": "fire_esc_fence_a",
+    "law2misc_lax": "fire_esc_fence_a",
+    "lawnapartxref": "fire_esc_fence_a",
+    "lawnstripm": "fire_esc_fence_a",
+    "olympic01": "fire_esc_fence_a",
+    "pyr_roof": "fire_esc_fence_a",
+    "sancliff_law2": "fire_esc_fence_a",
+    "stadbridge_sfs": "fire_esc_fence_a",
+    "sunset1alp_lan2": "fire_esc_fence_a",
+    "sunstrans_law2": "fire_esc_fence_a",
+    "telewirelawn": "fire_esc_fence_a",
+    "tikimotel": "fire_esc_fence_a",
+    "vegasdwntwn1": "fire_esc_fence_a",
+    "vegenmotel": "fire_esc_fence_a",
+    "vgnabatoir": "fire_esc_fence_a",
+    "vgncoast": "fire_esc_fence_a",
+    "vgncondos1": "fire_esc_fence_a",
+    "vgndwntwn22": "fire_esc_fence_a",
+    "vgnfirestat": "fire_esc_fence_a",
+    "vgnfrates": "fire_esc_fence_a",
+    "vgnhelipad1": "fire_esc_fence_a",
+    "vgnhseing1": "fire_esc_fence_a",
+    "vgnpwrmainbld": "fire_esc_fence_a",
+    "vgnpwroutbld2": "fire_esc_fence_a",
+    "vgnpwroutbld3": "fire_esc_fence_a",
+    "vgnpwrwhse": "fire_esc_fence_a",
+    "vgnshopnmall": "fire_esc_fence_a",
+    "vgntamotel": "fire_esc_fence_a",
+    "vgnvrock": "fire_esc_fence_a",
+    "vgnxrefhse1": "fire_esc_fence_a",
+    "vgsewrehse": "fire_esc_fence_a",
+    "vgspumphse": "fire_esc_fence_a",
+    "vgssstadrail": "fire_esc_fence_a",
+    "vgssstairs1": "fire_esc_fence_a",
+    "vgsswrehse03": "fire_esc_fence_a",
+    "vgsxrefpart1": "fire_esc_fence_a",
+    "vgwestboiga1": "fire_esc_fence_a",
+    "warehus_las2": "fire_esc_fence_a",
+    "wc_lift_sfse": "fire_esc_fence_a",
+    "wiresetc_las2": "fire_esc_fence_a"
+  },
+  "lasjmfence1": {
+    "airprtrunway_las": "lasjmfence1a",
+    "beach_las2": "lasjmfence1a",
+    "chemgrnd_las2": "lasjmfence1a",
+    "des_dinerw": "lasjmfence1a",
+    "ebeach_veg": "lasjmfence1a",
+    "freeway2_las": "lasjmfence1a",
+    "freeway2_las2": "lasjmfence1a",
+    "freeway_las": "lasjmfence1a",
+    "ground5_las": "lasjmfence1a",
+    "laealpha": "lasjmfence1a",
+    "lahills_wiresnshit3": "lasjmfence1a",
+    "lasground_las2": "lasjmfence1a",
+    "roads_tunnellahills": "lasjmfence1a",
+    "stormdrain_las2": "lasjmfence1a",
+    "wiresetc2_las": "lasjmfence1a",
+    "wiresetc_las": "lasjmfence1a",
+    "wiresetc_las2": "lasjmfence1a"
+  },
+  "metfence2_64hv": {
+    "libertyhi3": ""
+  },
+  "pinkfence_law": {
+    "cunte_house1": "pinkfence_m_law"
+  },
+  "plasfence1_256": {
+    "cw_changemecs_t": "plasfence1_256a",
+    "mtbfencecs_t": "plasfence1_256a"
+  },
+  "plasfence2_256": {
+    "cw_changemecs_t": "plasfence2_256a",
+    "mtbfencecs_t": "plasfence2_256a"
+  },
+  "railhi_64v": {
+    "libertyhi": ""
+  },
+  "sl_galleryrail1": {
+    "lanlacma_tr_lan2": "sl_galleryrail1a"
+  },
+  "sl_griddyfence_sml": {
+    "cityhall_tr_lan": "sl_griddyfence_sml_m"
+  },
+  "sl_hiriserail1": {
+    "simcondo_sfe": "sl_hiriserail1alpha"
+  },
+  "sl_hiriserail2": {
+    "simcondo_sfe": "sl_hiriserail2alpha"
+  },
+  "sl_laexporail": {
+    "civic01_lan": "sl_laexporailalpha",
+    "glenpark7_lae": "sl_laexporailalpha",
+    "stapl": "sl_laexporailalpha"
+  },
+  "sl_rustyrailing": {
+    "airwelcomesign_sfse": "sl_rustyrailing_alpha",
+    "dingbat01_la": "sl_rustyrailing_alpha",
+    "ggbridge_sfn": "sl_rustyrailing_alpha",
+    "goldengate_sfw": "sl_rustyrailing_alpha",
+    "landsfw": "sl_rustyrailing_alpha",
+    "lanfireesc_tr": "sl_rustyrailing_alpha",
+    "roadbridge_sfse": "sl_rustyrailing_alpha",
+    "rodeo05_law2": "sl_rustyrailing_alpha",
+    "vgssairportcpark": "sl_rustyrailing_alpha",
+    "xrf_refineryla": "sl_rustyrailing_alpha"
+  },
+  "sw_fence03": {
+    "counte_b2": "sw_fence02_m"
+  },
+  "vegasfence01_64": {
+    "motel01": "vegasfence01a_64",
+    "residnce01": "vegasfence01a_64",
+    "vagabond": "vegasfence01a_64",
+    "vgs_shops": "vegasfence01a_64",
+    "vgsswarhse04": "vegasfence01a_64"
+  },
+  "ws_griddyfence": {
+    "airfence_sfse": "ws_griddyfence_m",
+    "airprtrunway_las": "ws_griddyfence_m",
+    "arsex": "ws_griddyfence_m",
+    "elecfence_bar": "ws_griddyfence_m",
+    "fedmint_sfs": "ws_griddyfence_m",
+    "navybasefence": "ws_griddyfence_m",
+    "vgsselecfence": "ws_griddyfence_m"
+  },
+  "ws_griddyfence_64": {
+    "vegasnefnc": "ws_griddyfence_m_64",
+    "vgsn_fncelec_pst": "ws_griddyfence_m_64"
+  },
+  "ws_grilleshade": {
+    "mall_sfse": "ws_grilleshade_m",
+    "silicon2_sfse": "ws_grilleshade_m",
+    "wiresnshit": "ws_grilleshade_m"
+  },
+  "ws_screenedfence_big": {
+    "oc_flats_gnd_sfs": "ws_screenedfencebig_M"
+  },
+  "wslod_elecfence": {
+    "lod_sfs2": "wslod_elecfence_M",
+    "lod_sfse": "wslod_elecfence_M"
   }
 }
