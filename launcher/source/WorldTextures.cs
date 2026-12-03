@@ -61,7 +61,7 @@ namespace BastionLauncher
         {
             bool modLoader = File.Exists(Path.Combine(gta, "modloader.asi"));
             using (ZipArchive bundle = ZipFile.OpenRead(zip))
-            using (FileStream archive = new FileStream(img, FileMode.Open, modLoader ? FileAccess.Read : FileAccess.ReadWrite, FileShare.None))
+            using (FileStream archive = OpenGameArchive(img, modLoader ? FileAccess.Read : FileAccess.ReadWrite))
             {
                 int count;
                 var directory = ReadDir(archive, out count).ToDictionary(e => e.Name, StringComparer.OrdinalIgnoreCase);
