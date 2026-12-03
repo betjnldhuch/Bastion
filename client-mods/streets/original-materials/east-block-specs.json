@@ -1,0 +1,530 @@
+{
+  "sw_door18": {
+    "index": 1,
+    "color": [
+      66,
+      73,
+      68
+    ]
+  },
+  "sjmlahus28": {
+    "index": 2,
+    "color": [
+      82,
+      82,
+      30
+    ]
+  },
+  "snpdwhit3": {
+    "index": 3,
+    "color": [
+      57,
+      63,
+      49
+    ]
+  },
+  "sw_wind16": {
+    "index": 4,
+    "color": [
+      73,
+      65,
+      57
+    ]
+  },
+  "downtsign2_la": {
+    "index": 5,
+    "color": [
+      214,
+      146,
+      148
+    ]
+  },
+  "alleydoor6": {
+    "index": 6,
+    "color": [
+      87,
+      92,
+      90
+    ]
+  },
+  "downtsign1_la": {
+    "index": 7,
+    "color": [
+      189,
+      190,
+      181
+    ]
+  },
+  "sw_wind05": {
+    "index": 8,
+    "color": [
+      82,
+      62,
+      57
+    ]
+  },
+  "downtwin16": {
+    "index": 10,
+    "color": [
+      132,
+      132,
+      123
+    ]
+  },
+  "downtshop5_lan": {
+    "index": 11,
+    "color": [
+      99,
+      97,
+      99
+    ]
+  },
+  "badmarb1_lan": {
+    "index": 12,
+    "color": [
+      137,
+      136,
+      123
+    ]
+  },
+  "downtshop9_lan": {
+    "index": 13,
+    "color": [
+      55,
+      60,
+      49
+    ]
+  },
+  "downtshop8_lan": {
+    "index": 14,
+    "color": [
+      41,
+      48,
+      41
+    ]
+  },
+  "downtwin9det": {
+    "index": 15,
+    "color": [
+      173,
+      158,
+      150
+    ]
+  },
+  "sfe_nicearch6": {
+    "index": 16,
+    "color": [
+      173,
+      121,
+      109
+    ]
+  },
+  "sfe_nicearch5": {
+    "index": 17,
+    "color": [
+      173,
+      121,
+      107
+    ]
+  },
+  "sanpedpawn1a": {
+    "index": 18,
+    "color": [
+      189,
+      109,
+      90
+    ]
+  },
+  "santall4": {
+    "index": 19,
+    "color": [
+      85,
+      82,
+      84
+    ]
+  },
+  "pediments1": {
+    "index": 21,
+    "color": [
+      134,
+      135,
+      131
+    ]
+  },
+  "downtwin5": {
+    "index": 22,
+    "color": [
+      148,
+      139,
+      132
+    ]
+  },
+  "downtshop1_lan": {
+    "index": 23,
+    "color": [
+      79,
+      67,
+      60
+    ]
+  },
+  "sanpedpawn2c": {
+    "index": 24,
+    "color": [
+      82,
+      69,
+      27
+    ]
+  },
+  "sanpshop2": {
+    "index": 26,
+    "color": [
+      99,
+      105,
+      99
+    ]
+  },
+  "lasclean1": {
+    "index": 27,
+    "color": [
+      74,
+      73,
+      66
+    ]
+  },
+  "sanpedton1": {
+    "index": 28,
+    "color": [
+      132,
+      102,
+      90
+    ]
+  },
+  "gangshop11_lae": {
+    "index": 29,
+    "color": [
+      139,
+      134,
+      115
+    ]
+  },
+  "downtsign9_la": {
+    "index": 30,
+    "color": [
+      156,
+      164,
+      165
+    ]
+  },
+  "column1_lan": {
+    "index": 31,
+    "color": [
+      148,
+      146,
+      142
+    ]
+  },
+  "bricksign1_lae": {
+    "index": 32,
+    "color": [
+      131,
+      132,
+      140
+    ]
+  },
+  "hillshop2_la": {
+    "index": 33,
+    "color": [
+      90,
+      92,
+      82
+    ]
+  },
+  "sjmhicut1las": {
+    "index": 34,
+    "color": [
+      90,
+      74,
+      51
+    ]
+  },
+  "hillshop1_la": {
+    "index": 35,
+    "color": [
+      148,
+      138,
+      126
+    ]
+  },
+  "sanpedpawn1d": {
+    "index": 36,
+    "color": [
+      216,
+      186,
+      74
+    ]
+  },
+  "sanpedpawn1": {
+    "index": 37,
+    "color": [
+      211,
+      182,
+      66
+    ]
+  },
+  "sjmlashop5": {
+    "index": 38,
+    "color": [
+      115,
+      79,
+      24
+    ]
+  },
+  "carlot1": {
+    "index": 39,
+    "color": [
+      112,
+      101,
+      107
+    ]
+  },
+  "scumshop01_lae": {
+    "index": 40,
+    "color": [
+      107,
+      109,
+      107
+    ]
+  },
+  "ladtbuilding3": {
+    "index": 41,
+    "color": [
+      140,
+      142,
+      123
+    ]
+  },
+  "comptsign3_lae": {
+    "index": 42,
+    "color": [
+      148,
+      166,
+      165
+    ]
+  },
+  "wareh3_lae": {
+    "index": 43,
+    "color": [
+      181,
+      166,
+      153
+    ]
+  },
+  "liqdel1": {
+    "index": 44,
+    "color": [
+      154,
+      154,
+      107
+    ]
+  },
+  "las69str2": {
+    "index": 45,
+    "color": [
+      231,
+      99,
+      206
+    ]
+  },
+  "gangshop9_lae": {
+    "index": 46,
+    "color": [
+      74,
+      85,
+      90
+    ]
+  },
+  "niteclb3_lae": {
+    "index": 47,
+    "color": [
+      57,
+      60,
+      46
+    ]
+  },
+  "niteclb1_lae": {
+    "index": 48,
+    "color": [
+      156,
+      203,
+      178
+    ]
+  },
+  "ja_multisign_lae2": {
+    "index": 49,
+    "color": [
+      148,
+      125,
+      87
+    ]
+  },
+  "hollywin03_law": {
+    "index": 50,
+    "color": [
+      148,
+      125,
+      107
+    ]
+  },
+  "hillshop3_la": {
+    "index": 51,
+    "color": [
+      74,
+      86,
+      82
+    ]
+  },
+  "snpedpost1": {
+    "index": 52,
+    "color": [
+      170,
+      166,
+      165
+    ]
+  },
+  "snpedpost1a": {
+    "index": 53,
+    "color": [
+      181,
+      174,
+      167
+    ]
+  },
+  "snpedpost1b": {
+    "index": 54,
+    "color": [
+      128,
+      113,
+      123
+    ]
+  },
+  "asanpdshpsh1": {
+    "index": 55,
+    "color": [
+      197,
+      195,
+      183
+    ]
+  },
+  "sanpshop4": {
+    "index": 56,
+    "color": [
+      123,
+      103,
+      96
+    ]
+  },
+  "lastat4": {
+    "index": 57,
+    "color": [
+      231,
+      227,
+      231
+    ]
+  },
+  "wareh2_lae": {
+    "index": 58,
+    "color": [
+      123,
+      133,
+      131
+    ]
+  },
+  "waresigns1_lae": {
+    "index": 59,
+    "color": [
+      189,
+      170,
+      175
+    ]
+  },
+  "wareh1_lae": {
+    "index": 60,
+    "color": [
+      206,
+      178,
+      183
+    ]
+  },
+  "venfood01_law": {
+    "index": 61,
+    "color": [
+      239,
+      180,
+      68
+    ]
+  },
+  "gangsign2_lae": {
+    "index": 62,
+    "color": [
+      156,
+      166,
+      184
+    ]
+  },
+  "laskyscraper5": {
+    "index": 63,
+    "color": [
+      148,
+      117,
+      106
+    ]
+  },
+  "lastripx2": {
+    "index": 65,
+    "color": [
+      107,
+      65,
+      66
+    ]
+  },
+  "lasclean4": {
+    "index": 66,
+    "color": [
+      198,
+      203,
+      205
+    ]
+  },
+  "lasclean5": {
+    "index": 67,
+    "color": [
+      206,
+      211,
+      214
+    ]
+  },
+  "santaco6za": {
+    "index": 69,
+    "color": [
+      107,
+      52,
+      43
+    ]
+  },
+  "asanpdshpsh1c": {
+    "index": 71,
+    "color": [
+      109,
+      127,
+      140
+    ]
+  },
+  "siliconvalleywins4": {
+    "index": 72,
+    "color": [
+      41,
+      44,
+      41
+    ]
+  }
+}

@@ -1,0 +1,186 @@
+{
+  "airconfrnt1_128": {
+    "index": 0,
+    "color": [
+      123,
+      127,
+      132
+    ]
+  },
+  "ws_controltowerwin1": {
+    "index": 1,
+    "color": [
+      49,
+      67,
+      49
+    ]
+  },
+  "airconditioner02_128": {
+    "index": 2,
+    "color": [
+      128,
+      125,
+      134
+    ]
+  },
+  "electrics01": {
+    "index": 3,
+    "color": [
+      239,
+      228,
+      231
+    ]
+  },
+  "ws_generatorside": {
+    "index": 4,
+    "color": [
+      156,
+      152,
+      41
+    ]
+  },
+  "aircon": {
+    "index": 5,
+    "color": [
+      156,
+      162,
+      156
+    ]
+  },
+  "was_scrpyd_switch": {
+    "index": 6,
+    "color": [
+      107,
+      124,
+      90
+    ]
+  },
+  "fusebox1_128": {
+    "index": 7,
+    "color": [
+      132,
+      113,
+      99
+    ]
+  },
+  "airconditioner01_128": {
+    "index": 8,
+    "color": [
+      192,
+      185,
+      189
+    ]
+  },
+  "ab_dialsswitches": {
+    "index": 9,
+    "color": [
+      140,
+      142,
+      140
+    ]
+  },
+  "generatorside1_128": {
+    "index": 10,
+    "color": [
+      148,
+      138,
+      132
+    ]
+  },
+  "ws_controlpanel1": {
+    "index": 11,
+    "color": [
+      140,
+      142,
+      137
+    ]
+  },
+  "electricbox256": {
+    "index": 12,
+    "color": [
+      115,
+      125,
+      123
+    ]
+  },
+  "generatorfront1_256": {
+    "index": 13,
+    "color": [
+      153,
+      144,
+      132
+    ]
+  },
+  "electricity_64": {
+    "index": 14,
+    "color": [
+      222,
+      215,
+      165
+    ]
+  },
+  "sfxref_aircon3": {
+    "index": 15,
+    "color": [
+      181,
+      180,
+      181
+    ]
+  },
+  "sfxref_aircon4": {
+    "index": 16,
+    "color": [
+      165,
+      162,
+      165
+    ]
+  },
+  "sfxref_aircon2": {
+    "index": 17,
+    "color": [
+      173,
+      170,
+      165
+    ]
+  },
+  "sfxref_aircon1": {
+    "index": 18,
+    "color": [
+      183,
+      182,
+      189
+    ]
+  },
+  "fusebox2_128": {
+    "index": 19,
+    "color": [
+      132,
+      113,
+      98
+    ]
+  },
+  "redparkmeter": {
+    "index": 20,
+    "color": [
+      148,
+      28,
+      33
+    ]
+  },
+  "parkmeter_128": {
+    "index": 21,
+    "color": [
+      49,
+      70,
+      71
+    ]
+  },
+  "airconfrnt2_128": {
+    "index": 22,
+    "color": [
+      181,
+      180,
+      167
+    ]
+  }
+}

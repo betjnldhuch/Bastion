@@ -47,7 +47,7 @@ namespace BastionLauncher
         public long TotalSize { get { long t = 0; foreach (PackFile f in Files) t += f.Size; return t; } }
     }
 
-    static class ClientPack
+    static partial class ClientPack
     {
         const long MaxFile = 1073741824L;       // 1 ГБ на файл
         const int Sector = 2048;

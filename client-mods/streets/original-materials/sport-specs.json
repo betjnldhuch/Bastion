@@ -1,0 +1,82 @@
+{
+  "tenniscourt1_256": {
+    "index": 0,
+    "color": [
+      148,
+      154,
+      82
+    ]
+  },
+  "golf_fairway1": {
+    "index": 1,
+    "color": [
+      109,
+      135,
+      49
+    ]
+  },
+  "basketballcourt1": {
+    "index": 2,
+    "color": [
+      132,
+      129,
+      123
+    ]
+  },
+  "bballboard3_256": {
+    "index": 3,
+    "color": [
+      222,
+      231,
+      231
+    ]
+  },
+  "bball_fake_light": {
+    "index": 8,
+    "color": [
+      82,
+      36,
+      24
+    ]
+  },
+  "golf_fairway2": {
+    "index": 10,
+    "color": [
+      107,
+      122,
+      51
+    ]
+  },
+  "bballbck_kb": {
+    "index": 11,
+    "color": [
+      222,
+      215,
+      214
+    ]
+  },
+  "golf_fairway3": {
+    "index": 14,
+    "color": [
+      107,
+      127,
+      51
+    ]
+  },
+  "bballboard2_256": {
+    "index": 15,
+    "color": [
+      93,
+      89,
+      123
+    ]
+  },
+  "golf_hvygras_cpark": {
+    "index": 16,
+    "color": [
+      90,
+      98,
+      60
+    ]
+  }
+}

@@ -1,0 +1,194 @@
+{
+  "roof06l256": {
+    "index": 0,
+    "color": [
+      189,
+      181,
+      175
+    ]
+  },
+  "roof04l256": {
+    "index": 1,
+    "color": [
+      159,
+      154,
+      148
+    ]
+  },
+  "roof10l256": {
+    "index": 2,
+    "color": [
+      82,
+      76,
+      63
+    ]
+  },
+  "roof01l256": {
+    "index": 3,
+    "color": [
+      120,
+      105,
+      93
+    ]
+  },
+  "roof11l256": {
+    "index": 4,
+    "color": [
+      123,
+      109,
+      96
+    ]
+  },
+  "roof09l256": {
+    "index": 5,
+    "color": [
+      156,
+      146,
+      129
+    ]
+  },
+  "roof05l256": {
+    "index": 6,
+    "color": [
+      165,
+      154,
+      144
+    ]
+  },
+  "pier69_roof1": {
+    "index": 7,
+    "color": [
+      90,
+      89,
+      74
+    ]
+  },
+  "cityhallroof": {
+    "index": 8,
+    "color": [
+      123,
+      109,
+      99
+    ]
+  },
+  "aroofbit93": {
+    "index": 9,
+    "color": [
+      99,
+      101,
+      99
+    ]
+  },
+  "roofthing2_sfe": {
+    "index": 10,
+    "color": [
+      66,
+      64,
+      65
+    ]
+  },
+  "rooftiles4b": {
+    "index": 11,
+    "color": [
+      57,
+      28,
+      20
+    ]
+  },
+  "comptroof2": {
+    "index": 12,
+    "color": [
+      90,
+      97,
+      98
+    ]
+  },
+  "roof12l": {
+    "index": 13,
+    "color": [
+      57,
+      56,
+      51
+    ]
+  },
+  "sl_presroofedg01": {
+    "index": 14,
+    "color": [
+      132,
+      69,
+      57
+    ]
+  },
+  "aroofbit92": {
+    "index": 15,
+    "color": [
+      107,
+      113,
+      123
+    ]
+  },
+  "club_roofwin_sfw": {
+    "index": 16,
+    "color": [
+      109,
+      113,
+      115
+    ]
+  },
+  "otb_rooftile2": {
+    "index": 17,
+    "color": [
+      214,
+      207,
+      206
+    ]
+  },
+  "fishroof": {
+    "index": 18,
+    "color": [
+      123,
+      115,
+      106
+    ]
+  },
+  "cityhall_roof": {
+    "index": 19,
+    "color": [
+      107,
+      172,
+      164
+    ]
+  },
+  "sw_roofbit1": {
+    "index": 20,
+    "color": [
+      66,
+      117,
+      140
+    ]
+  },
+  "pagodaroof4": {
+    "index": 21,
+    "color": [
+      131,
+      37,
+      38
+    ]
+  },
+  "sjmroof1": {
+    "index": 22,
+    "color": [
+      123,
+      109,
+      96
+    ]
+  },
+  "roof06l_64": {
+    "index": 23,
+    "color": [
+      189,
+      182,
+      178
+    ]
+  }
+}

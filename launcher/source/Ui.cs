@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 //  Bastion Online Launcher — окно (дизайн v2)
 //  Тёмный минимализм, оранжевый только на акцентах.
 //  Фон: случайная сцена по времени суток (LoadScreens.cs).
@@ -1303,7 +1303,7 @@ namespace BastionLauncher
                 return;
             }
 
-            if (!packChecked && cfg.EffectiveClientPackUrl.Length > 0)
+            if (!packChecked)
             {
                 SyncPack(gta, false, true);
                 return;
@@ -1649,7 +1649,7 @@ namespace BastionLauncher
         {
             string url = cfg.EffectiveClientPackUrl;
             if (installing) return;
-            if (url.Length == 0) { if (full) SetStatus("Пакет файлов Bastion не настроен."); return; }
+
             installing = true;
             string label = play.Text;
             play.Text = "ПРОВЕРКА…"; play.Enabled = false; play.Invalidate();
@@ -1660,7 +1660,7 @@ namespace BastionLauncher
                 try
                 {
                     PackManifest m;
-                    try { m = ClientPack.Fetch(url); }
+                    try { m = url.Length == 0 ? null : ClientPack.Fetch(url); }
                     catch (System.Net.WebException) { offline = true; m = null; }
                     if (m != null)
                     {
@@ -1671,6 +1671,8 @@ namespace BastionLauncher
                         info = n > 0 ? "Файлы игры обновлены (" + n + "), версия пакета " + m.Version + "."
                                      : "Файлы игры в порядке, версия пакета " + m.Version + ".";
                     }
+                    ClientPack.SyncWorld(gta, delegate (string msg) { BeginInvoke(new MethodInvoker(delegate { SetStatus(msg); })); });
+                    if (info == null) info = "Текстуры карты обновлены.";
                 }
                 catch (Exception ex) { error = ex.Message; }
                 try

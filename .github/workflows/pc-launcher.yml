@@ -128,7 +128,7 @@ jobs:
           & $csc /nologo /codepage:65001 /target:winexe /platform:x86 /optimize+ `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll `
             /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /win32icon:bastion.ico /resource:logo-banner.png,logo-banner.png /resource:logo-shield.png,logo-shield.png @res `
-            /out:..\BastionLauncher.exe Core.cs Ui.cs Installer.cs Updater.cs ClientPack.cs UiPack.cs LoadScreens.cs Home.cs Secrets.cs
+            /out:..\BastionLauncher.exe Core.cs Ui.cs Installer.cs Updater.cs ClientPack.cs WorldTextures.cs UiPack.cs LoadScreens.cs Home.cs Secrets.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package BastionLauncher folder

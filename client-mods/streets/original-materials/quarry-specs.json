@@ -1,0 +1,326 @@
+{
+  "sw_stones": {
+    "finish": "aggregate",
+    "color": [
+      117,
+      109,
+      95
+    ],
+    "index": 0
+  },
+  "stones256128": {
+    "finish": "aggregate",
+    "color": [
+      123,
+      106,
+      90
+    ],
+    "index": 1
+  },
+  "stones256": {
+    "finish": "aggregate",
+    "color": [
+      123,
+      106,
+      90
+    ],
+    "index": 2
+  },
+  "mountainskree_stones256": {
+    "finish": "aggregate",
+    "color": [
+      123,
+      113,
+      95
+    ],
+    "index": 6
+  },
+  "redstones01_256": {
+    "finish": "aggregate",
+    "color": [
+      123,
+      92,
+      90
+    ],
+    "index": 9
+  },
+  "greystones01_128": {
+    "finish": "aggregate",
+    "color": [
+      123,
+      116,
+      120
+    ],
+    "index": 18
+  },
+  "golf_gravelpath": {
+    "finish": "aggregate",
+    "color": [
+      110,
+      117,
+      106
+    ],
+    "index": 21
+  },
+  "est_gen_stone": {
+    "finish": "aggregate",
+    "color": [
+      164,
+      162,
+      150
+    ],
+    "index": 25
+  },
+  "sandstonemixb": {
+    "finish": "aggregate",
+    "color": [
+      123,
+      121,
+      106
+    ],
+    "index": 26
+  },
+  "desclifftypebsmix": {
+    "finish": "cliff",
+    "color": [
+      82,
+      77,
+      60
+    ],
+    "index": 4
+  },
+  "cuntbrncliffbtmbmp": {
+    "finish": "cliff",
+    "color": [
+      90,
+      85,
+      68
+    ],
+    "index": 7
+  },
+  "cuntbrnclifftop": {
+    "finish": "cliff",
+    "color": [
+      77,
+      73,
+      60
+    ],
+    "index": 8
+  },
+  "lasclifface": {
+    "finish": "cliff",
+    "color": [
+      107,
+      87,
+      66
+    ],
+    "index": 13
+  },
+  "redclifftop256": {
+    "finish": "cliff",
+    "color": [
+      115,
+      73,
+      63
+    ],
+    "index": 17
+  },
+  "cunt_toprock": {
+    "finish": "cliff",
+    "color": [
+      82,
+      86,
+      82
+    ],
+    "index": 19
+  },
+  "cunt_botrock": {
+    "finish": "cliff",
+    "color": [
+      98,
+      101,
+      95
+    ],
+    "index": 20
+  },
+  "desclifftypebs": {
+    "finish": "cliff",
+    "color": [
+      82,
+      73,
+      62
+    ],
+    "index": 28
+  },
+  "cliffmid1": {
+    "finish": "cliff",
+    "color": [
+      68,
+      64,
+      57
+    ],
+    "index": 30
+  },
+  "cliffmid4": {
+    "finish": "cliff",
+    "color": [
+      63,
+      60,
+      54
+    ],
+    "index": 31
+  },
+  "rockwall2_lae2": {
+    "finish": "cliff",
+    "color": [
+      123,
+      101,
+      82
+    ],
+    "index": 34
+  },
+  "rockwall1_lae2": {
+    "finish": "cliff",
+    "color": [
+      107,
+      89,
+      82
+    ],
+    "index": 35
+  },
+  "cst_rock_undersea_sfw": {
+    "finish": "cliff",
+    "color": [
+      123,
+      119,
+      123
+    ],
+    "index": 39
+  },
+  "cst_rocksea_sfw": {
+    "finish": "cliff",
+    "color": [
+      131,
+      125,
+      126
+    ],
+    "index": 40
+  },
+  "newrockgrass_sfw": {
+    "finish": "turf",
+    "color": [
+      134,
+      132,
+      126
+    ],
+    "index": 14
+  },
+  "brngrss2stones": {
+    "finish": "turf",
+    "color": [
+      123,
+      109,
+      82
+    ],
+    "index": 15
+  },
+  "sfn_rockhole": {
+    "finish": "turf",
+    "color": [
+      120,
+      120,
+      85
+    ],
+    "index": 22
+  },
+  "ws_traingravelblend": {
+    "finish": "turf",
+    "color": [
+      90,
+      102,
+      74
+    ],
+    "index": 24
+  },
+  "redcliffroof_la": {
+    "finish": "turf",
+    "color": [
+      115,
+      113,
+      77
+    ],
+    "index": 27
+  },
+  "brngrss2stonesb": {
+    "finish": "turf",
+    "color": [
+      115,
+      107,
+      79
+    ],
+    "index": 29
+  },
+  "golf_grassrock": {
+    "finish": "turf",
+    "color": [
+      111,
+      115,
+      87
+    ],
+    "index": 32
+  },
+  "ws_bigstones": {
+    "finish": "courses",
+    "color": [
+      173,
+      172,
+      165
+    ],
+    "index": 5
+  },
+  "stonesandkb2_128": {
+    "finish": "courses",
+    "color": [
+      137,
+      125,
+      107
+    ],
+    "index": 12
+  },
+  "fakestone1_la": {
+    "finish": "paving",
+    "color": [
+      145,
+      133,
+      110
+    ],
+    "index": 3
+  },
+  "sl_flagstone1": {
+    "finish": "paving",
+    "color": [
+      165,
+      164,
+      165
+    ],
+    "index": 10
+  },
+  "stoneclad1": {
+    "finish": "paving",
+    "color": [
+      206,
+      195,
+      170
+    ],
+    "index": 11
+  },
+  "ws_stoneblock": {
+    "finish": "paving",
+    "color": [
+      172,
+      162,
+      156
+    ],
+    "index": 16
+  }
+}

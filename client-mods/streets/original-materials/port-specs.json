@@ -1,0 +1,122 @@
+{
+  "freighter1": {
+    "index": 0,
+    "color": [
+      173,
+      170,
+      173
+    ]
+  },
+  "freighter5": {
+    "index": 1,
+    "color": [
+      164,
+      164,
+      165
+    ]
+  },
+  "cargo_gir2": {
+    "index": 2,
+    "color": [
+      57,
+      73,
+      41
+    ]
+  },
+  "gen_freight": {
+    "index": 3,
+    "color": [
+      132,
+      77,
+      18
+    ]
+  },
+  "cargo7_128": {
+    "index": 4,
+    "color": [
+      24,
+      24,
+      16
+    ]
+  },
+  "freighter1b": {
+    "index": 5,
+    "color": [
+      90,
+      101,
+      107
+    ]
+  },
+  "cargo_gir3": {
+    "index": 6,
+    "color": [
+      66,
+      89,
+      49
+    ]
+  },
+  "cargo_ceil2": {
+    "index": 7,
+    "color": [
+      57,
+      76,
+      49
+    ]
+  },
+  "cargo_top1": {
+    "index": 8,
+    "color": [
+      24,
+      40,
+      5
+    ]
+  },
+  "cargo_wall2": {
+    "index": 9,
+    "color": [
+      38,
+      56,
+      24
+    ]
+  },
+  "was_scrpyd_trk_contnr_sd": {
+    "index": 11,
+    "color": [
+      107,
+      90,
+      74
+    ]
+  },
+  "cargodoor_128": {
+    "index": 12,
+    "color": [
+      156,
+      154,
+      148
+    ]
+  },
+  "747_freight1": {
+    "index": 13,
+    "color": [
+      112,
+      125,
+      134
+    ]
+  },
+  "cargo1_128": {
+    "index": 14,
+    "color": [
+      33,
+      48,
+      76
+    ]
+  },
+  "cargo3_128": {
+    "index": 15,
+    "color": [
+      33,
+      48,
+      82
+    ]
+  }
+}

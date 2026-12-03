@@ -1,0 +1,90 @@
+{
+  "cj_o2tank": {
+    "color": [
+      41,
+      36,
+      41
+    ],
+    "variant": 1
+  },
+  "oilband_64": {
+    "color": [
+      123,
+      142,
+      153
+    ],
+    "variant": 2
+  },
+  "barrel_64hv": {
+    "color": [
+      109,
+      104,
+      101
+    ],
+    "variant": 3
+  },
+  "ap_fuel2": {
+    "color": [
+      156,
+      182,
+      183
+    ],
+    "variant": 7
+  },
+  "ap_fuel4": {
+    "color": [
+      175,
+      186,
+      189
+    ],
+    "variant": 8
+  },
+  "ap_fuel3": {
+    "color": [
+      214,
+      227,
+      235
+    ],
+    "variant": 9
+  },
+  "cj_oil_drum_l0": {
+    "color": [
+      62,
+      59,
+      60
+    ],
+    "variant": 11
+  },
+  "plasticdrum1_128": {
+    "color": [
+      8,
+      106,
+      239
+    ],
+    "variant": 12
+  },
+  "tankslas2_001": {
+    "color": [
+      117,
+      138,
+      148
+    ],
+    "variant": 15
+  },
+  "las2_drum1": {
+    "color": [
+      165,
+      162,
+      156
+    ],
+    "variant": 16
+  },
+  "plant_tank": {
+    "color": [
+      106,
+      118,
+      132
+    ],
+    "variant": 17
+  }
+}

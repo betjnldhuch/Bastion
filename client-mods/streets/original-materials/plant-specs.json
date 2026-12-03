@@ -1,0 +1,138 @@
+{
+  "bark04s64": {
+    "finish": "bark",
+    "color": [
+      68,
+      57,
+      51
+    ]
+  },
+  "cj_bark": {
+    "finish": "bark",
+    "color": [
+      90,
+      82,
+      76
+    ]
+  },
+  "dryhedge_128": {
+    "finish": "hedge",
+    "color": [
+      82,
+      95,
+      73
+    ]
+  },
+  "hedge": {
+    "finish": "hedge",
+    "color": [
+      63,
+      59,
+      38
+    ]
+  },
+  "hedge1": {
+    "finish": "hedge",
+    "color": [
+      99,
+      121,
+      49
+    ]
+  },
+  "hedge1_law": {
+    "finish": "hedge",
+    "color": [
+      73,
+      65,
+      45
+    ]
+  },
+  "hedge2": {
+    "finish": "hedge",
+    "color": [
+      68,
+      61,
+      35
+    ]
+  },
+  "hedge2_128": {
+    "finish": "hedge",
+    "color": [
+      74,
+      109,
+      73
+    ]
+  },
+  "hedge2_256": {
+    "finish": "hedge",
+    "color": [
+      49,
+      93,
+      57
+    ]
+  },
+  "kbbark_test1": {
+    "finish": "bark",
+    "color": [
+      184,
+      162,
+      153
+    ]
+  },
+  "newhedgea": {
+    "finish": "hedge",
+    "color": [
+      90,
+      96,
+      49
+    ]
+  },
+  "oakbark64": {
+    "finish": "bark",
+    "color": [
+      100,
+      94,
+      73
+    ]
+  },
+  "sm_bark_light": {
+    "finish": "bark",
+    "color": [
+      159,
+      156,
+      156
+    ]
+  },
+  "sm_redwood_bark": {
+    "finish": "bark",
+    "color": [
+      90,
+      65,
+      60
+    ]
+  },
+  "sprucebark": {
+    "finish": "bark",
+    "color": [
+      137,
+      126,
+      115
+    ]
+  },
+  "trunk5": {
+    "finish": "bark",
+    "color": [
+      87,
+      68,
+      65
+    ]
+  },
+  "veg_hedge1_256": {
+    "finish": "hedge",
+    "color": [
+      99,
+      122,
+      49
+    ]
+  }
+}
