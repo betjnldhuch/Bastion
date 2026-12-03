@@ -15,7 +15,7 @@ def normalized(name):
     return PurePosixPath(name.replace("\\", "/").lower())
 
 
-def inspect(archive):
+def inspect(archive, *, read_extensions=(), visit=None):
     loose, packed = Counter(), Counter()
     containers = Counter()
     with ZipFile(archive) as package:
@@ -24,6 +24,8 @@ def inspect(archive):
             ext = name.suffix[1:]
             if ext in EXTENSIONS:
                 loose[ext] += 1
+            if ext in read_extensions and 0 < info.file_size <= 64 * 1024 * 1024:
+                visit(ext, package.read(info))
             if ext != "img":
                 continue
             with package.open(info) as stream:
@@ -48,6 +50,7 @@ def inspect(archive):
                     minimum_offset = 0
                     version = "ver1"
             entries = Counter()
+            wanted = []
             for offset, streaming, archive_size, raw in ENTRY.iter_unpack(table):
                 sectors = (archive_size or streaming) if version == "ver2" else (streaming + (archive_size << 16))
                 if not sectors or offset * 2048 < minimum_offset or (offset + sectors) * 2048 > info.file_size:
@@ -56,6 +59,13 @@ def inspect(archive):
                 ext = normalized(raw.split(b"\0", 1)[0].decode("ascii", "replace")).suffix[1:]
                 if ext in EXTENSIONS:
                     entries[ext] += 1
+                if ext in read_extensions and sectors <= 32768:
+                    wanted.append((offset * 2048, sectors * 2048, ext))
+            if wanted:
+                with package.open(info) as content:
+                    for start, length, kind in sorted(wanted):
+                        content.seek(start)
+                        visit(kind, content.read(length))
             containers[version] += 1
             packed.update(entries)
     return {"zip": dict(sorted(loose.items())), "inside_img": dict(sorted(packed.items())),

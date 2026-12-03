@@ -26,6 +26,7 @@ jobs:
           sparse-checkout: |
             /launcher/source/*.cs
             /tools/ios-map/
+            /server/gamemodes/bastion/config.inc
       - name: Test ZIP and IMG directory inventory
         run: python -m unittest discover -s tools/ios-map -p "test_*.py"
       - name: Compile the standard archive downloader
@@ -53,6 +54,8 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             Get-ChildItem env:BASTION_* | Remove-Item
             python tools/ios-map/inspect_archive.py $archive
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            python tools/ios-map/spawn_surface.py $archive server/gamemodes/bastion/config.inc
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           } finally {
             Remove-Item $work.FullName -Recurse -Force
