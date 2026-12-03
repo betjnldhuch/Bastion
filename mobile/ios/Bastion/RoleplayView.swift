@@ -741,7 +741,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         view.allowsCameraControl = true
         view.defaultCameraController.interactionMode = .orbitTurntable
         view.defaultCameraController.target = SCNVector3(0, 0, 0)
-        view.accessibilityLabel = "Трёхмерная схема игроков"
+        view.accessibilityLabel = "Игроки, транспорт и цели на трёхмерной схеме"
         view.accessibilityIdentifier = "onlineWorld3D"
         return view
     }
@@ -755,6 +755,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         let camera = SCNNode()
         private let grid = SCNNode()
         private let own = SCNNode()
+        private let gpsMarker = SCNNode(geometry: SCNCone(topRadius: 0.42, bottomRadius: 0, height: 1.2))
+        private let checkpointRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.09))
+        private let raceRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.14))
         private var others: [String: SCNNode] = [:]
         private var cars: [Int: SCNNode] = [:]
         private var previousPosition: (Double, Double, Double)?
@@ -791,9 +794,20 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             own.addChildNode(avatar(color: UIColor(red: 0.79, green: 0.64, blue: 0.29, alpha: 1)))
             scene.rootNode.addChildNode(own)
+            for (marker, color) in [(gpsMarker, UIColor.systemYellow), (checkpointRing, .systemOrange), (raceRing, .systemTeal)] {
+                marker.geometry?.firstMaterial?.diffuse.contents = color
+                marker.geometry?.firstMaterial?.lightingModel = .constant
+                marker.isHidden = true
+                scene.rootNode.addChildNode(marker)
+            }
         }
 
         func update(_ world: WorldSnapshot) {
+            let gps = world.gps.flatMap { LocalWorldPoint(waypoint: $0, relativeTo: world) }
+            gpsMarker.isHidden = gps == nil
+            if let gps { gpsMarker.position = SCNVector3(gps.x, gps.y + 0.6, gps.z) }
+            updateRing(checkpointRing, world.checkpoint, world: world)
+            updateRing(raceRing, world.raceCheckpoint, world: world)
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
             // Anchor the local avatar at the origin while the grid and peers follow actual coordinates.
             grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),
@@ -862,6 +876,20 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             for id in Array(cars.keys) where !visibleCars.contains(id) {
                 cars.removeValue(forKey: id)?.removeFromParentNode()
             }
+        }
+
+        private func updateRing(_ node: SCNNode, _ checkpoint: GameCheckpoint?, world: WorldSnapshot) {
+            guard let checkpoint, checkpoint.radius.isFinite, checkpoint.radius > 0,
+                  checkpoint.radius <= 2 * LocalWorldPoint.visibleRadius,
+                  let point = LocalWorldPoint(waypoint: checkpoint.waypoint, relativeTo: world),
+                  let ring = node.geometry as? SCNTorus else {
+                node.isHidden = true
+                return
+            }
+            ring.ringRadius = CGFloat(checkpoint.radius)
+            ring.pipeRadius = min(checkpoint.inside ? 0.18 : 0.09, ring.ringRadius / 3)
+            node.position = SCNVector3(point.x, point.y, point.z)
+            node.isHidden = false
         }
 
         private func addBox(width: CGFloat, height: CGFloat, length: CGFloat,

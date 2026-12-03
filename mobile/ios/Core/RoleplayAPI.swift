@@ -190,10 +190,15 @@ struct NearbyPlayer: Decodable {
 // A local floating origin avoids large world coordinates in the renderer.
 // open.mp Z is vertical; SceneKit Y is vertical and north points towards -Z.
 struct LocalWorldPoint: Equatable {
+    static let visibleRadius = 81.0
     let x, y, z: Float
 
     init?(player: NearbyPlayer, relativeTo world: WorldSnapshot) {
         self.init(x: player.x, y: player.y, z: player.z ?? world.z, relativeTo: world)
+    }
+
+    init?(waypoint: GPSWaypoint, relativeTo world: WorldSnapshot) {
+        self.init(x: waypoint.x, y: waypoint.y, z: waypoint.z, relativeTo: world)
     }
 
     init?(vehicle: NearbyVehicle, relativeTo world: WorldSnapshot) {
@@ -206,7 +211,7 @@ struct LocalWorldPoint: Equatable {
         let dy = z - world.z
         let dz = world.y - y
         guard dx.isFinite, dy.isFinite, dz.isFinite,
-              hypot(hypot(dx, dy), dz) <= 81 else { return nil }
+              hypot(hypot(dx, dy), dz) <= Self.visibleRadius else { return nil }
         self.x = Float(dx)
         self.y = Float(dy)
         self.z = Float(dz)

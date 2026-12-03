@@ -183,6 +183,12 @@ final class BastionCoreTests: XCTestCase {
         """#
         let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(data.utf8))
         let gps = try XCTUnwrap(world.gps)
+        let point = try XCTUnwrap(LocalWorldPoint(waypoint: gps, relativeTo: world))
+        XCTAssertEqual(point.x, 3)
+        XCTAssertEqual(point.y, 12)
+        XCTAssertEqual(point.z, -4)
+        XCTAssertNil(LocalWorldPoint(waypoint: GPSWaypoint(x: world.x + 82, y: world.y, z: world.z), relativeTo: world))
+        XCTAssertNil(LocalWorldPoint(waypoint: GPSWaypoint(x: world.x, y: world.y, z: .nan), relativeTo: world))
         XCTAssertEqual(gps.distance(from: world), 13)
         XCTAssertEqual(try XCTUnwrap(gps.bearing(from: world)), 36.86989765, accuracy: 0.001)
         let oldData = data.replacingOccurrences(of: ",\"gps\":{\"x\":103,\"y\":204,\"z\":22}", with: "")
