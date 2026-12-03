@@ -5,6 +5,13 @@ on:
     paths:
       - 'server/ios/**'
       - '.github/workflows/bastion-ios-server.yml'
+      - 'tools/ios-map/**'
+  push:
+    branches: [main]
+    paths:
+      - 'server/ios/**'
+      - 'tools/ios-map/**'
+      - '.github/workflows/bastion-ios-server.yml'
   workflow_dispatch:
 
 permissions:
@@ -19,9 +26,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            server/ios
-            server/gamemodes
+            /server/ios/
+            /server/gamemodes/
+            /tools/ios-map/
+            /launcher/source/*.cs
       - name: Validate integration test syntax before compiling
         run: python -m py_compile server/ios/verify_world.py
       - uses: actions/cache@v4
@@ -43,6 +54,38 @@ jobs:
           $package = Join-Path $env:RUNNER_TEMP 'openmp3218.zip'
           Invoke-WebRequest 'https://github.com/openmultiplayer/open.mp/releases/download/v1.6.7.3218/open.mp-win-x86.zip' -OutFile $package
           python server/ios/verify_world.py $package build-ios-server/Release/BastionIOS.dll server/gamemodes "C:/Program Files/Git/usr/bin/openssl.exe"
+      - name: Compile the standard archive downloader
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $sources = @(Get-ChildItem launcher/source/*.cs -Exclude Secrets.cs | ForEach-Object FullName)
+          $sources += (Resolve-Path tools/ios-map/FetchArchive.cs).Path
+          $csc = "$env:WINDIR/Microsoft.NET/Framework/v4.0.30319/csc.exe"
+          & $csc /nologo /codepage:65001 /target:exe /main:BastionLauncher.FetchArchive "/out:$env:RUNNER_TEMP/FetchArchive.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll @sources
+      - name: Build a temporary station sector and test two real RP sessions
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          BASTION_GAME_URL: ${{ secrets.BASTION_GAME_URL }}
+          BASTION_GAME_MD5: ${{ secrets.BASTION_GAME_MD5 }}
+          BASTION_DOWNLOAD_KEY: ${{ secrets.BASTION_DOWNLOAD_KEY }}
+          BASTION_B2_KEY_ID: ${{ secrets.BASTION_B2_KEY_ID }}
+          BASTION_B2_KEY: ${{ secrets.BASTION_B2_KEY }}
+          BASTION_GH_TOKEN: ${{ secrets.BASTION_GH_TOKEN }}
+        run: |
+          $work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid()))
+          try {
+            $archive = Join-Path $work.FullName 'mobile.download.zip'
+            & "$env:RUNNER_TEMP/FetchArchive.exe" $archive
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Get-ChildItem env:BASTION_* | Remove-Item
+            python tools/ios-map/walk_sector.py $archive server/gamemodes/bastion/config.inc "$work/station.json"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            python server/ios/verify_world.py "$env:RUNNER_TEMP/openmp3218.zip" build-ios-server/Release/BastionIOS.dll server/gamemodes "C:/Program Files/Git/usr/bin/openssl.exe" --sector "$work/station.json"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item $work.FullName -Recurse -Force
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Bastion-iOS-server-Windows
