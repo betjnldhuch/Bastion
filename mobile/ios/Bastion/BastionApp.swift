@@ -18,6 +18,7 @@ struct LauncherView: View {
     @AppStorage("nickname") private var nickname = ""
     @State private var showingServers = false
     @State private var playing = false
+    @State private var onlineServer: GameServer?
     @FocusState private var editingNick: Bool
     private let gold = Color(red: 0.91, green: 0.68, blue: 0.32)
 
@@ -40,6 +41,18 @@ struct LauncherView: View {
                                 .font(.footnote).foregroundStyle(gold)
                         }
                     }
+                    if let server = store.current {
+                        Button {
+                            editingNick = false
+                            onlineServer = server
+                        } label: {
+                            Label("Войти на RP-сервер", systemImage: "network")
+                                .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        }
+                        .buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        .accessibilityIdentifier("enterOnline")
+                        .disabled(!Catalog.validNickname(nickname))
+                    }
                     Button {
                         editingNick = false
                         playing = true
@@ -47,7 +60,7 @@ struct LauncherView: View {
                         Label("Войти в учебный порт", systemImage: "gamecontroller.fill")
                             .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                     }
-                    .buttonStyle(.borderedProminent).foregroundStyle(.black)
+                    .buttonStyle(.bordered)
                     .accessibilityIdentifier("enterPort")
                     .disabled(!Catalog.validNickname(nickname))
                     Text("Одиночная тренировка на этом iPhone. Прогресс отдельный от RP-сервера.")
@@ -77,6 +90,9 @@ struct LauncherView: View {
             .refreshable { await store.refresh(); await store.probe() }
             .sheet(isPresented: $showingServers) { ServerPicker(store: store) }
             .fullScreenCover(isPresented: $playing) { PortView(nickname: nickname) }
+            .fullScreenCover(item: $onlineServer) { server in
+                RoleplayView(server: server, nick: nickname, published: store.roleplayEndpoint(for: server))
+            }
         }
     }
 

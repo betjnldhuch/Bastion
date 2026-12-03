@@ -60,6 +60,16 @@ final class LauncherStore: ObservableObject {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("bastion-" + name)
     }
 
+    func roleplayEndpoint(for server: GameServer) -> RoleplayEndpoint? {
+        let urls = [cacheURL("servers.ini"), Bundle.main.url(forResource: "servers.ini", withExtension: nil)]
+        for url in urls.compactMap({ $0 }) {
+            if let text = try? String(contentsOf: url, encoding: .utf8), !Catalog.servers(text).isEmpty {
+                return RoleplayEndpoint.catalog(text)[server.id]
+            }
+        }
+        return nil
+    }
+
     private func cached<T>(_ name: String, parser: (String) -> [T]) -> [T] {
         let bundled = Bundle.main.url(forResource: name, withExtension: nil)
         for url in [cacheURL(name), bundled].compactMap({ $0 }) {

@@ -35,6 +35,26 @@
 			isa = "PBXBuildFile";
 			fileRef = 70A07413BD64FD7A8C2D85F1;
 		};
+		2581C6EEBC26263ADF05FA09 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Core/RoleplayAPI.swift";
+			sourceTree = "<group>";
+		};
+		60E1052D376659E3FCD286A5 = {
+			isa = "PBXBuildFile";
+			fileRef = 2581C6EEBC26263ADF05FA09;
+		};
+		26A3FA222183F990CA1BDCB3 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "Bastion/RoleplayView.swift";
+			sourceTree = "<group>";
+		};
+		332EB0C25901AF82E7B87C26 = {
+			isa = "PBXBuildFile";
+			fileRef = 26A3FA222183F990CA1BDCB3;
+		};
 		4FC5309B1CBC29FA0E3CF928 = {
 			isa = "PBXFileReference";
 			lastKnownFileType = "sourcecode.swift";
@@ -125,6 +145,66 @@
 			isa = "PBXBuildFile";
 			fileRef = 73F8C8E83418FECA47A6D17A;
 		};
+		B57000000000000000000001 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.json";
+			path = "Core/Maps/training-port.json";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000002 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000001;
+		};
+		B57000000000000000000003 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.json";
+			path = "Core/Maps/warehouse-roof.mesh.json";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000004 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000003;
+		};
+		B57000000000000000000005 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text";
+			path = "Core/Maps/roof-metal.ppm";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000006 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000005;
+		};
+		B57000000000000000000007 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "folder";
+			path = "../launcher/app/src/main/assets/ui";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000008 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000007;
+		};
+		B57000000000000000000009 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "folder";
+			path = "../launcher/app/src/main/assets/fonts";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000010 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000009;
+		};
+		B57000000000000000000011 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "image.png";
+			path = "../../client-mods/map/preview.png";
+			sourceTree = "<group>";
+		};
+		B57000000000000000000012 = {
+			isa = "PBXBuildFile";
+			fileRef = B57000000000000000000011;
+		};
 		974EE9AE6E71AD40832C4A0D = {
 			isa = "PBXFileReference";
 			lastKnownFileType = "text";
@@ -164,6 +244,8 @@
 				C77BB3FBC6A00D1D45D93B43,
 				FF68F12A3E0CF66B9924896D,
 				70A07413BD64FD7A8C2D85F1,
+				2581C6EEBC26263ADF05FA09,
+				26A3FA222183F990CA1BDCB3,
 				4FC5309B1CBC29FA0E3CF928,
 				984727D841ECF7DCA5A3A17B,
 				A352A5CF09D0953A5D262706,
@@ -173,6 +255,12 @@
 				B6211F1E1E6ED3DBDACC83DA,
 				73F8C8E83418FECA47A6D17A,
 				974EE9AE6E71AD40832C4A0D,
+				B57000000000000000000001,
+				B57000000000000000000003,
+				B57000000000000000000005,
+				B57000000000000000000007,
+				B57000000000000000000009,
+				B57000000000000000000011,
 				80206B4F62CADD4838600A79,
 				673C40860E08684031CAC8EA,
 			);
@@ -185,6 +273,8 @@
 				67C5B81DBC3CEDD62F27D81B,
 				4D5175F546E079C5F490D52F,
 				AE4B5D8FE3B0E94027682BBE,
+				60E1052D376659E3FCD286A5,
+				332EB0C25901AF82E7B87C26,
 				A395CC6063707BC9745CBE0C,
 				362DFD0F0DFD13F4F0A36B31,
 				186AF673C2C87988252EB5AA,
@@ -207,6 +297,12 @@
 				A18FE4F9D73D0C118D1FEF42,
 				46CCA3DD4E269161DF925FB7,
 				B4DB7E79F651227DDBA5CFE3,
+				B57000000000000000000002,
+				B57000000000000000000004,
+				B57000000000000000000006,
+				B57000000000000000000008,
+				B57000000000000000000010,
+				B57000000000000000000012,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -271,8 +367,8 @@
 			buildSettings = {
 				PRODUCT_NAME = "Bastion";
 				PRODUCT_BUNDLE_IDENTIFIER = "online.bastion.launcher.ios";
-				CURRENT_PROJECT_VERSION = "1";
-				MARKETING_VERSION = "0.1.0";
+				CURRENT_PROJECT_VERSION = "2";
+				MARKETING_VERSION = "0.2.0";
 				CODE_SIGN_STYLE = "Automatic";
 				GENERATE_INFOPLIST_FILE = "YES";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
@@ -292,8 +388,8 @@
 			buildSettings = {
 				PRODUCT_NAME = "Bastion";
 				PRODUCT_BUNDLE_IDENTIFIER = "online.bastion.launcher.ios";
-				CURRENT_PROJECT_VERSION = "1";
-				MARKETING_VERSION = "0.1.0";
+				CURRENT_PROJECT_VERSION = "2";
+				MARKETING_VERSION = "0.2.0";
 				CODE_SIGN_STYLE = "Automatic";
 				GENERATE_INFOPLIST_FILE = "YES";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";

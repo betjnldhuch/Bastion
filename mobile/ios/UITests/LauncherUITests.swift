@@ -1,7 +1,7 @@
 import XCTest
 
 final class LauncherUITests: XCTestCase {
-    func testOpensBuiltInPortAndReturnsToLauncher() {
+    private func openLauncherWithNickname() -> XCUIApplication {
         let app = XCUIApplication()
         app.launch()
         let nickname = app.textFields["nickname"]
@@ -12,12 +12,31 @@ final class LauncherUITests: XCTestCase {
         } else {
             nickname.typeText("Ivan_Petrov\n")
         }
+        return app
+    }
+
+    func testOpensBuiltInPortAndReturnsToLauncher() {
+        let app = openLauncherWithNickname()
         let enter = app.buttons["enterPort"]
         if !enter.isHittable { app.swipeUp() }
         XCTAssertTrue(enter.isEnabled)
         enter.tap()
         XCTAssertTrue(app.staticTexts["portTitle"].waitForExistence(timeout: 8))
+        let reset = app.buttons["resetPortCamera"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        reset.tap()
+        XCTAssertTrue(app.staticTexts["portTitle"].exists)
         app.buttons["exitPort"].tap()
         XCTAssertTrue(enter.waitForExistence(timeout: 6))
+    }
+
+    func testOpensFirstPartyGameConnection() {
+        let app = openLauncherWithNickname()
+        let online = app.buttons["enterOnline"]
+        if !online.isHittable { app.swipeUp() }
+        online.tap()
+        XCTAssertTrue(app.textFields["onlineAddress"].waitForExistence(timeout: 6))
+        app.buttons["Выйти"].tap()
+        XCTAssertTrue(online.waitForExistence(timeout: 6))
     }
 }

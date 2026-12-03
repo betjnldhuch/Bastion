@@ -31,6 +31,223 @@ final class BastionCoreTests: XCTestCase {
         return reply
     }
 
+    func testRoleplayEndpointUsesOnlyTheConfiguredHTTPSOrigin() {
+        let text = "server = Город | 127.0.0.1 | 7777\nios = 127.0.0.1:7777 | https://rp.example:8443/"
+        XCTAssertEqual(RoleplayEndpoint.catalog(text)["127.0.0.1:7777"]?.url.absoluteString, "https://rp.example:8443")
+        for value in ["http://rp.example", "https://user:pass@rp.example", "https://rp.example/redirect", "https://rp.example/?token=x"] {
+            XCTAssertNil(RoleplayEndpoint(value))
+        }
+    }
+
+    func testServerDialogRowsAndAuthoritativeWorld() throws {
+        let payload = #"{"nick":"Ivan_Petrov","spawned":false,"x":0,"y":0,"z":0,"sequence":1,"nearby":[],"messages":["Привет"],"dialog":{"id":7,"revision":3,"style":5,"title":"Куда?","body":"Место\tЦена\nВокзал\t0\nДом\t10\n","first":"Войти","second":"Назад"}}"#
+        let state = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        XCTAssertFalse(state.spawned)
+        XCTAssertEqual(state.dialog?.listHeader, "Место\tЦена")
+        XCTAssertEqual(state.dialog?.rows, ["Вокзал\t0", "Дом\t10"])
+    }
+
+    func testSharedDialogProtocol() throws {
+        let dialog = GameDialog(id: 1, revision: 2, style: 5, title: "Работы",
+            body: "Работа\tОплата\nТакси\t100\nПорт\t200", first: "Выбрать", second: "Назад")
+        XCTAssertTrue(SharedDialogPayload.canPresent(dialog))
+        let bytes = try JSONEncoder().encode(SharedDialogPayload(dialog))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(payload["window"] as? String, "samp")
+        XCTAssertEqual((payload["data"] as? [String: Any])?["text"] as? String, dialog.body)
+        XCTAssertTrue(SharedDialogPayload.validResponse(button: 1, row: 1, text: "Порт", dialog: dialog))
+        XCTAssertFalse(SharedDialogPayload.validResponse(button: 1, row: 2, text: "", dialog: dialog))
+        XCTAssertFalse(SharedDialogPayload.validResponse(button: 2, row: 0, text: "", dialog: dialog))
+        XCTAssertTrue(SharedDialogPayload.validResponse(button: 0, row: -1, text: "", dialog: dialog))
+        XCTAssertFalse(SharedDialogPayload.canPresent(GameDialog(id: 2, revision: 3, style: 3,
+            title: "Вход", body: "", first: "OK", second: "")))
+    }
+
+    func testNativeInventoryDialogAndHUD() throws {
+        let payload = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":1,"y":2,"z":3,"sequence":5,
+        "health":83.5,"armour":25,"nearby":[],"messages":[],
+        "dialog":{"id":12,"revision":3,"style":5,"title":"Сумка",
+        "body":"Вещь\tКоличество\tОписание\nВода\t2/5\tПить\nПаспорт\t1/1\tДокумент\n",
+        "first":"Выбрать","second":"Закрыть"}}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        let dialog = try XCTUnwrap(world.dialog)
+        XCTAssertEqual(world.health, 83.5)
+        XCTAssertEqual(world.armour, 25)
+        XCTAssertTrue(dialog.isTable)
+        XCTAssertEqual(dialog.columns, ["Вещь", "Количество", "Описание"])
+        XCTAssertEqual(dialog.rows.count, 2)
+        XCTAssertEqual(dialog.cells(at: 0), ["Вода", "2/5", "Пить"])
+        XCTAssertEqual(dialog.cells(at: 1), ["Паспорт", "1/1", "Документ"])
+        XCTAssertTrue(dialog.cells(at: 2).isEmpty)
+        XCTAssertEqual(RoleplayShortcut.inventory.rawValue, "/invlist")
+        XCTAssertEqual(RoleplayShortcut.cars.rawValue, "/cars")
+        XCTAssertEqual(Set(RoleplayShortcut.allCases.map(\.rawValue)).count, RoleplayShortcut.allCases.count)
+    }
+
+    func testNearestVehicleSelectionAndOptionalStatus() throws {
+        let data = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,
+        "nearby":[],"messages":[],"dialog":null,"vehicles":[
+        {"id":5,"model":411,"x":130,"y":200,"z":10,"angle":0},
+        {"id":2,"model":400,"x":103,"y":204,"z":10,"angle":0,"occupied":true,"health":925},
+        {"id":1,"model":400,"x":100,"y":205,"z":10,"angle":0},
+        {"id":3,"model":400,"x":500,"y":200,"z":10,"angle":0}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(data.utf8))
+        XCTAssertEqual(world.nearestVehicles.map(\.id), [1,2,5])
+        XCTAssertEqual(world.nearestVehicles[1].distance(from: world), 5)
+        XCTAssertEqual(world.nearestVehicles[1].occupied, true)
+        XCTAssertEqual(world.nearestVehicles[1].health, 925)
+        XCTAssertNil(world.nearestVehicles[0].occupied)
+    }
+
+    func testAuthoritativeCheckpointAndRaceCheckpoint() throws {
+        let data = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,
+        "nearby":[],"messages":[],"dialog":null,
+        "checkpoint":{"x":103,"y":204,"z":10,"radius":2.5,"inside":false},
+        "raceCheckpoint":{"x":100,"y":200,"z":10,"radius":3,"inside":true}}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(data.utf8))
+        XCTAssertEqual(world.checkpoint?.distance(from: world), 5)
+        XCTAssertEqual(world.checkpoint?.radius, 2.5)
+        XCTAssertEqual(world.checkpoint?.inside, false)
+        XCTAssertEqual(world.raceCheckpoint?.inside, true)
+        XCTAssertEqual(world.raceCheckpoint?.distance(from: world), 0)
+    }
+
+    func testTestDriveSnapshotAndIntentEncoding() throws {
+        let data = #"""
+        {"nick":"Test_Docker","spawned":true,"x":1,"y":2,"z":3,"sequence":5,"nearby":[],"messages":[],
+         "dialog":null,"testDrive":{"canEnter":false,"vehicleID":40,"canControl":true}}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self,from:Data(data.utf8))
+        XCTAssertEqual(world.testDrive?.vehicleID,40)
+        XCTAssertEqual(world.testDrive?.canControl,true)
+        let request = DriveRequest(action:"step",dx:0,dy:1,sequence:6)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(request)) as? [String:Any])
+        XCTAssertEqual(encoded["action"] as? String,"step")
+        XCTAssertNil(encoded["vehicleID"])
+        XCTAssertNil(encoded["z"])
+    }
+
+    func testWalkingIntentAndRemoteVehicleOccupants() throws {
+        XCTAssertNil(WalkIntent(x:0.02,down:0.01))
+        XCTAssertNil(WalkIntent(x:.infinity,down:0))
+        let intent = try XCTUnwrap(WalkIntent(x:1,down:-1))
+        XCTAssertEqual(hypot(intent.dx,intent.dy),1,accuracy:0.00001)
+        XCTAssertGreaterThan(intent.dy,0)
+        XCTAssertEqual(try XCTUnwrap(PlayerOrientation.radians(270)),Float.pi*1.5,accuracy:0.00001)
+        let payload = #"""
+        {"nick":"Test_Docker","spawned":true,"x":0,"y":0,"z":0,"sequence":1,"messages":[],"dialog":null,
+        "heading":270,"skin":15,"nearby":[{"name":"Ivan_Petrov","x":1,"y":2,"z":0,"heading":90,"skin":20,"vehicleID":4,"seat":0},
+        {"name":"Legacy_Player","x":3,"y":4}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self,from:Data(payload.utf8))
+        XCTAssertEqual(world.heading,270)
+        XCTAssertEqual(world.nearby.first?.vehicleID,4)
+        XCTAssertEqual(world.nearby.first?.seat,0)
+        XCTAssertNil(world.nearby.last?.vehicleID)
+    }
+
+    func testSharedMapProjectionAndWorldIsolation() throws {
+        let nw = try XCTUnwrap(BastionMapProjection.normalized(x: -3000,y: 3000))
+        XCTAssertEqual(nw.u,0)
+        XCTAssertEqual(nw.v,0)
+        let se = try XCTUnwrap(BastionMapProjection.normalized(x: 3000,y: -3000))
+        XCTAssertEqual(se.u,1)
+        XCTAssertEqual(se.v,1)
+        let point = try XCTUnwrap(BastionMapProjection.normalized(x: 1800,y: -1500))
+        XCTAssertEqual(point.u,0.8,accuracy:0.00001)
+        XCTAssertEqual(point.v,0.75,accuracy:0.00001)
+        let roundTrip = try XCTUnwrap(BastionMapProjection.world(u:point.u,v:point.v))
+        XCTAssertEqual(roundTrip.x,1800,accuracy:0.00001)
+        XCTAssertEqual(roundTrip.y,-1500,accuracy:0.00001)
+        XCTAssertNil(BastionMapProjection.normalized(x:3001,y:0))
+        XCTAssertNil(BastionMapProjection.normalized(x:.nan,y:0))
+        let base = #"{"nick":"Ivan_Petrov","spawned":true,"x":1800,"y":-1500,"z":10,"sequence":0,"nearby":[],"messages":[],"dialog":null"#
+        for (fields, allowed) in [(",\"virtualWorld\":0,\"interior\":0",true),
+            (",\"virtualWorld\":1,\"interior\":0",false),
+            (",\"virtualWorld\":0,\"interior\":1",false),("",false)] {
+            let world = try JSONDecoder().decode(WorldSnapshot.self, from:Data((base+fields+"}").utf8))
+            XCTAssertEqual(world.usesOutdoorMap,allowed)
+        }
+    }
+
+    func testGPSWaypointAndLegacySnapshot() throws {
+        let data = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,
+        "nearby":[],"messages":[],"dialog":null,"gps":{"x":103,"y":204,"z":22}}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(data.utf8))
+        let gps = try XCTUnwrap(world.gps)
+        XCTAssertEqual(gps.distance(from: world), 13)
+        XCTAssertEqual(try XCTUnwrap(gps.bearing(from: world)), 36.86989765, accuracy: 0.001)
+        let oldData = data.replacingOccurrences(of: ",\"gps\":{\"x\":103,\"y\":204,\"z\":22}", with: "")
+        XCTAssertNil(try JSONDecoder().decode(WorldSnapshot.self, from: Data(oldData.utf8)).gps)
+    }
+
+    func testVehicleSilhouettes() {
+        XCTAssertEqual(VehicleSilhouette(model: 411), .sports)
+        XCTAssertEqual(VehicleSilhouette(model: 514), .truck)
+        XCTAssertEqual(VehicleSilhouette(model: 431), .bus)
+        XCTAssertEqual(VehicleSilhouette(model: 522), .motorcycle)
+        XCTAssertEqual(VehicleSilhouette(model: 446), .boat)
+        XCTAssertEqual(VehicleSilhouette(model: 487), .aircraft)
+        XCTAssertEqual(VehicleSilhouette(model: 400), .sedan)
+    }
+
+    func testVehicleSnapshotAndInventoryIcons() throws {
+        let payload = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":3,
+        "nearby":[],"messages":[],"dialog":null,
+        "vehicles":[{"id":4,"model":411,"x":103,"y":204,"z":12,"angle":90},
+                    {"id":5,"model":999,"x":103,"y":204,"z":12,"angle":0},
+                    {"id":6,"model":400,"x":500,"y":200,"z":10,"angle":0}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        let vehicles = try XCTUnwrap(world.vehicles)
+        let point = try XCTUnwrap(LocalWorldPoint(vehicle: vehicles[0], relativeTo: world))
+        XCTAssertEqual(point.x, 3)
+        XCTAssertEqual(point.y, 2)
+        XCTAssertEqual(point.z, -4)
+        XCTAssertEqual(vehicles[0].heading, Float.pi / 2, accuracy: 0.001)
+        XCTAssertNil(LocalWorldPoint(vehicle: vehicles[1], relativeTo: world))
+        XCTAssertNil(LocalWorldPoint(vehicle: vehicles[2], relativeTo: world))
+        XCTAssertEqual(InventoryIcon.asset(for: "Бургер"), "burger")
+        XCTAssertEqual(InventoryIcon.asset(for: "Медкарта"), "medcard")
+        XCTAssertEqual(InventoryIcon.asset(for: "Одежда: скин 10"), "outfit")
+        XCTAssertNil(InventoryIcon.asset(for: "Неизвестно"))
+        XCTAssertEqual(InventoryIcon.symbol(for: "Вода"), "waterbottle")
+        XCTAssertEqual(InventoryIcon.symbol(for: "Одежда: скин 10"), "tshirt")
+        XCTAssertEqual(InventoryIcon.symbol(for: "Неизвестно"), "shippingbox")
+        let dialog = GameDialog(id: 1, revision: 1, style: 5, title: "Сумка (сытость 80%)",
+                                body: "Вещь\tКол-во\tЧто даёт\nВода\t2/5\tПить", first: "Выбрать", second: "Закрыть")
+        XCTAssertTrue(dialog.isInventory)
+    }
+
+    func testNearbyPlayerProjectionUsesServerAltitudeAndNorthAxis() throws {
+        let payload = #"""
+        {"nick":"Ivan_Petrov","spawned":true,"x":1500,"y":-1700,"z":20,"sequence":2,
+         "nearby":[{"name":"Alex_Smith","x":1503,"y":-1696,"z":22},
+                   {"name":"Old_Client","x":1498,"y":-1701},
+                   {"name":"Far_Player","x":1700,"y":-1700,"z":20}],
+         "messages":[],"dialog":null}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        let first = try XCTUnwrap(LocalWorldPoint(player: world.nearby[0], relativeTo: world))
+        XCTAssertEqual(first.x, 3)
+        XCTAssertEqual(first.y, 2)
+        XCTAssertEqual(first.z, -4)
+        let old = try XCTUnwrap(LocalWorldPoint(player: world.nearby[1], relativeTo: world))
+        XCTAssertEqual(old.x, -2)
+        XCTAssertEqual(old.y, 0)
+        XCTAssertEqual(old.z, 1)
+        XCTAssertNil(LocalWorldPoint(player: world.nearby[2], relativeTo: world))
+    }
+
     func testQueryRejectsUnrelatedAndTruncatedReplies() throws {
         let header = ServerQuery.request(address: [127, 0, 0, 1], port: 7777)
         XCTAssertEqual(header, [83,65,77,80,127,0,0,1,97,30,105])
@@ -100,6 +317,127 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(result.players, 2)
         XCTAssertEqual(result.capacity, 50)
         wait(for: [sent], timeout: 3)
+    }
+
+    func testExternalMeshAndTextureAssets() throws {
+        let mesh = try PortMesh.roof()
+        XCTAssertEqual(mesh.positions.count / 3, 14)
+        XCTAssertEqual(mesh.indices.count, 18)
+        XCTAssertEqual(mesh.uv.count, 28)
+        let texture = try PortTexture.roof()
+        XCTAssertEqual(texture.width, 16)
+        XCTAssertEqual(texture.height, 16)
+        XCTAssertEqual(texture.rgba.count, 1024)
+        XCTAssertEqual(texture.rgba[3], 255)
+        let invalid = #"{"version":1,"positions":[0,0,0,1,0,0,0,1,0],"uv":[0,0,1,0,0,1],"indices":[0,1,3]}"#
+        XCTAssertThrowsError(try PortMesh.decode(Data(invalid.utf8)))
+        XCTAssertThrowsError(try PortTexture.decode(Data("P3 1 1 255 256 0 0".utf8)))
+        XCTAssertThrowsError(try PortTexture.decode(Data("P3 2 2 255 0 0 0".utf8)))
+    }
+
+    func testMapSectorVisibilityAndHysteresis() throws {
+        let map = try PortMap.bundled()
+        let index = PortStreamingIndex(map: map)
+        let initial = index.visible(near: map.spawn, previous: [])
+        XCTAssertFalse(initial.isEmpty)
+        XCTAssertTrue(index.visible(near: PortPoint(x: 400, z: 400), previous: initial).isEmpty)
+        XCTAssertEqual(PortSector(point: PortPoint(x: -0.1, z: 16)), PortSector(x: -1, z: 1))
+        let origin = PortSector(x: 0, z: 0)
+        XCTAssertNotNil(index.groups[origin] ?? index.groups[PortSector(x: 0, z: -1)])
+        let sector = try XCTUnwrap(index.groups.keys.sorted { ($0.x, $0.z) < ($1.x, $1.z) }.first)
+        let reach = index.groups[sector]!.map { Int(ceil(max($0.width, $0.depth) / 32)) }.max()!
+        let border = PortPoint(x: Float(sector.x + 3 + reach) * 16 + 1, z: Float(sector.z) * 16 + 1)
+        XCTAssertFalse(index.visible(near: border, previous: []).contains(sector))
+        XCTAssertTrue(index.visible(near: border, previous: [sector]).contains(sector))
+    }
+
+    func testBundledMapGeometryAndCollisionAgree() throws {
+        let map = try PortMap.bundled()
+        XCTAssertEqual(map.objects.count, 12)
+        XCTAssertEqual(map.objects.filter(\.solid).count, 3)
+        XCTAssertTrue(map.isWalkable(x: map.spawn.x, z: map.spawn.z))
+        for object in map.objects where object.solid {
+            XCTAssertFalse(map.isWalkable(x: object.x, z: object.z))
+        }
+        var world = PortWorld(map: map)
+        XCTAssertEqual(world.position, map.spawn)
+        for _ in 0..<500 { world.move(input: PortPoint(x: 1, z: 0), seconds: 0.05) }
+        XCTAssertLessThanOrEqual(world.position.x, map.halfWidth - 0.38)
+    }
+
+    func testMapRejectsUnsupportedVersionAndBlockedSpawn() throws {
+        let valid = #"""
+        {"version":1,"halfWidth":8,"halfDepth":10,"spawn":{"x":0,"z":0},
+        "pickup":{"x":-4,"z":-3},"delivery":{"x":4,"z":4},"objects":[]}
+        """#
+        XCTAssertNoThrow(try PortMap.decode(Data(valid.utf8)))
+        XCTAssertThrowsError(try PortMap.decode(Data(valid.replacingOccurrences(of: "\"version\":1", with: "\"version\":2").utf8)))
+        let blocked = valid.replacingOccurrences(of: "\"objects\":[]", with:
+            #""objects":[{"id":"block","model":"box","material":"concrete","x":0,"z":0,"baseY":0,"width":2,"depth":2,"height":2,"solid":true}]"#)
+        XCTAssertThrowsError(try PortMap.decode(Data(blocked.utf8)))
+        XCTAssertThrowsError(try PortMap.decode(Data(repeating: 0, count: 512 * 1024 + 1)))
+    }
+
+    func testTriangleHeightInterpolation() throws {
+        let triangle = PortSurfaceTriangle(a: PortVertex(x:0,y:0,z:0),
+            b: PortVertex(x:2,y:2,z:0), c: PortVertex(x:0,y:0,z:2))
+        let h = try XCTUnwrap(triangle.height(x:0.5,z:0.5))
+        XCTAssertEqual(h, 0.5, accuracy: 0.0001)
+        XCTAssertNil(triangle.height(x:2,z:2))
+    }
+
+    func testJumpGravityAndTerrain() throws {
+        let map = try PortMap.bundled()
+        let ramp = try XCTUnwrap(map.ramps?.first)
+        XCTAssertEqual(map.ground(x: ramp.x, z: ramp.z), ramp.height, accuracy: 0.001)
+        XCTAssertEqual(map.ground(x: ramp.x, z: ramp.z + ramp.depth/2), 0, accuracy: 0.001)
+        var world = PortWorld(map: map)
+        XCTAssertTrue(world.jump())
+        XCTAssertFalse(world.jump())
+        for _ in 0..<10 { world.move(input: .zero, seconds: 0.03) }
+        XCTAssertGreaterThan(world.elevation, 0.5)
+        XCTAssertFalse(world.grounded)
+        for _ in 0..<60 { world.move(input: .zero, seconds: 0.03) }
+        XCTAssertTrue(world.grounded)
+        XCTAssertEqual(world.elevation, 0, accuracy: 0.001)
+        for _ in 0..<200 {
+            let dx = ramp.x - world.position.x
+            let dz = ramp.z + ramp.depth/2 + 0.3 - world.position.z
+            if hypot(dx,dz) < 0.08 { break }
+            world.move(input: PortPoint(x: dx,z: dz), seconds: 0.05)
+        }
+        for _ in 0..<200 {
+            let dx = ramp.x - world.position.x, dz = ramp.z - world.position.z
+            if hypot(dx,dz) < 0.08 { break }
+            world.move(input: PortPoint(x: dx,z: dz), seconds: 0.05)
+        }
+        XCTAssertGreaterThan(world.elevation, 0.5)
+    }
+
+    func testVehicleEntryDrivingBrakingAndExit() {
+        var world = PortWorld()
+        XCTAssertFalse(world.toggleVehicle())
+        for _ in 0..<120 {
+            let dx = world.vehiclePosition.x - world.position.x
+            let dz = world.vehiclePosition.z - world.position.z
+            if hypot(dx,dz) < 1.8 { break }
+            world.move(input: PortPoint(x: dx,z: dz), seconds: 0.05)
+        }
+        XCTAssertTrue(world.toggleVehicle())
+        XCTAssertTrue(world.driving)
+        XCTAssertFalse(world.jump())
+        XCTAssertFalse(world.interact())
+        let start = world.vehiclePosition
+        for _ in 0..<12 { world.move(input: PortPoint(x: -1,z: 0), seconds: 0.05) }
+        XCTAssertLessThan(world.vehiclePosition.x, start.x)
+        XCTAssertGreaterThan(world.vehicleSpeed, 0.3)
+        XCTAssertFalse(world.toggleVehicle())
+        for _ in 0..<300 { world.move(input: PortPoint(x: -1,z: 0), seconds: 0.05) }
+        XCTAssertGreaterThanOrEqual(world.vehiclePosition.x, -world.map.halfWidth + 1.2)
+        for _ in 0..<40 { world.move(input: .zero, seconds: 0.05) }
+        XCTAssertEqual(world.vehicleSpeed, 0, accuracy: 0.001)
+        XCTAssertTrue(world.toggleVehicle())
+        XCTAssertFalse(world.driving)
     }
 
     func testPortMovementAndDelivery() {

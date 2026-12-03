@@ -1,0 +1,51 @@
+name: Bastion iOS server
+
+on:
+  pull_request:
+    paths:
+      - 'server/ios/**'
+      - '.github/workflows/bastion-ios-server.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            server/ios
+            server/gamemodes
+      - name: Validate integration test syntax before compiling
+        run: python -m py_compile server/ios/verify_world.py
+      - uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: bastion-ios-win32-openssl-static-md-${{ runner.os }}-2
+      - name: Build the Win32 open.mp component
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install openssl:x86-windows-static-md --disable-metrics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -S server/ios -B build-ios-server -G "Visual Studio 17 2022" -A Win32 -T ClangCL "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x86-windows-static-md "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build-ios-server --config Release --target BastionIOS --parallel 3
+      - name: Check RP registration, spawn and chat on a disposable Bastion server
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'openmp3218.zip'
+          Invoke-WebRequest 'https://github.com/openmultiplayer/open.mp/releases/download/v1.6.7.3218/open.mp-win-x86.zip' -OutFile $package
+          python server/ios/verify_world.py $package build-ios-server/Release/BastionIOS.dll server/gamemodes "C:/Program Files/Git/usr/bin/openssl.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bastion-iOS-server-Windows
+          path: build-ios-server/Release/BastionIOS.dll
+          if-no-files-found: error
+          retention-days: 14

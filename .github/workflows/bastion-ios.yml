@@ -5,15 +5,35 @@ on:
     paths:
       - 'mobile/ios/**'
       - 'launcher/remote/**'
+      - 'client-mods/map/preview.png'
       - 'launcher/source/logo-shield.png'
       - 'launcher/source/loadscreens/pier_sunset.jpg'
+      - 'mobile/launcher/app/src/main/assets/ui/**'
+      - 'mobile/launcher/app/src/main/assets/fonts/**'
       - '.github/workflows/bastion-ios.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Do not queue a full simulator build for every superseded PR revision.
+concurrency:
+  group: bastion-ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  core-linux:
+    runs-on: ubuntu-latest
+    container: swift:5.10-jammy
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: mobile/ios
+          sparse-checkout-cone-mode: false
+      - name: Test Swift core independently of the macOS simulator queue
+        run: swift test --package-path mobile/ios
+
   build:
     runs-on: macos-15-intel
     timeout-minutes: 35
@@ -23,8 +43,11 @@ jobs:
           sparse-checkout: |
             mobile/ios
             launcher/remote
+            client-mods/map/preview.png
             launcher/source/logo-shield.png
             launcher/source/loadscreens/pier_sunset.jpg
+            mobile/launcher/app/src/main/assets/ui
+            mobile/launcher/app/src/main/assets/fonts
           sparse-checkout-cone-mode: false
 
       - name: Test protocol, catalog and movement
@@ -60,6 +83,10 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Bastion.xcarchive" \
             CODE_SIGNING_ALLOWED=NO
           ditto -c -k --keepParent "$RUNNER_TEMP/Bastion.xcarchive" "$RUNNER_TEMP/Bastion-iOS-unsigned.xcarchive.zip"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/preview.png"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/index.html"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/items/burger.png"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/fonts/RussoOne-Regular.ttf"
           mkdir -p "$RUNNER_TEMP/BastionIPA/Payload"
           ditto "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app" "$RUNNER_TEMP/BastionIPA/Payload/Bastion.app"
           (cd "$RUNNER_TEMP/BastionIPA" && zip -qry "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa" Payload)

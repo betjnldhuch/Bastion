@@ -18,12 +18,36 @@ private struct PortViewport: UIViewRepresentable {
 struct PortView: View {
     let nickname: String
     @StateObject private var port = PortScene()
+    @GestureState private var orbitDrag: CGFloat = 0
+    @GestureState private var zoomGesture: CGFloat = 1
+    @State private var previousOrbit: CGFloat = 0
+    @State private var previousZoom: CGFloat = 1
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
-            PortViewport(port: port).ignoresSafeArea().accessibilityHidden(true)
+            PortViewport(port: port)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 8)
+                    .updating($orbitDrag) { value, state, _ in state = value.translation.width }
+                    .onChanged { value in
+                        let dx = value.translation.width - previousOrbit
+                        previousOrbit = value.translation.width
+                        port.rotateCamera(by: Float(-dx) * 0.008)
+                    }
+                    .onEnded { _ in previousOrbit = 0 })
+                .simultaneousGesture(MagnificationGesture()
+                    .updating($zoomGesture) { value, state, _ in state = value }
+                    .onChanged { value in
+                        port.zoomCamera(by: Double(value / previousZoom))
+                        previousZoom = value
+                    }
+                    .onEnded { _ in previousZoom = 1 })
+                .onChange(of: orbitDrag) { if $0 == 0 { previousOrbit = 0 } }
+                .onChange(of: zoomGesture) { if $0 == 1 { previousZoom = 1 } }
+                .accessibilityHidden(true)
             VStack(spacing: 12) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -31,6 +55,10 @@ struct PortView: View {
                         Text("\(nickname) · Доставлено: \(port.count)").font(.caption.monospacedDigit())
                     }.padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                     Spacer()
+                    Button { port.resetCamera() } label: {
+                        Image(systemName: "viewfinder").font(.headline).frame(width: 44, height: 44)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }.buttonStyle(.plain).accessibilityLabel("Сбросить камеру").accessibilityIdentifier("resetPortCamera")
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
                             .background(.ultraThinMaterial, in: Circle())
@@ -39,20 +67,36 @@ struct PortView: View {
                 Text(port.holding ? "Отнеси ящик на отмеченную площадку" : "Подойди к ящику в золотом кольце")
                     .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
                     .padding(.horizontal, 13).padding(.vertical, 7).background(.thinMaterial, in: Capsule())
+                Text("Поворот камеры — свайп, масштаб — двумя пальцами")
+                    .font(.caption2).padding(5).background(.thinMaterial, in: Capsule())
                 Spacer()
                 HStack(alignment: .bottom) {
                     PortStick { port.input = $0 }
                     Spacer()
-                    Button(port.holding ? "Сдать ящик" : "Взять ящик") { port.interact() }
-                        .font(.headline).buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(!port.inRange)
+                    VStack(alignment: .trailing, spacing: 8) {
+                        if port.driving {
+                            Text("\(port.speedKPH) км/ч").font(.headline.monospacedDigit())
+                            Button("Выйти") { port.toggleVehicle() }
+                                .buttonStyle(.borderedProminent).accessibilityIdentifier("exitVehicle")
+                        } else {
+                            Button("Прыжок") { port.jump() }
+                                .buttonStyle(.bordered).disabled(!port.canJump)
+                                .accessibilityIdentifier("portJump")
+                            Button("За руль") { port.toggleVehicle() }
+                                .buttonStyle(.bordered).disabled(!port.canUseVehicle)
+                                .accessibilityIdentifier("enterVehicle")
+                            Button(port.holding ? "Сдать ящик" : "Взять ящик") { port.interact() }
+                                .font(.headline).buttonStyle(.borderedProminent)
+                                .disabled(!port.inRange)
+                        }
+                    }.padding(8).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }.padding(.horizontal, 18).padding(.vertical, 10)
         }
         .foregroundStyle(.white)
         .onAppear { if scenePhase == .active { port.start() } }
         .onChange(of: scenePhase) { state in
-            if state == .active { port.start() } else { port.stop() }
+            if state == .active { port.start() } else { port.stop(); previousOrbit = 0; previousZoom = 1 }
         }
         .onDisappear { port.stop() }
     }
