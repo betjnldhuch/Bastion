@@ -952,6 +952,26 @@ public class MainActivity extends Activity {
 
     /** Запускает встроенный SAMP-Mobile внутри того же Bastion APK. */
     private void openSampClient() {
+        final ProgressDialog progress = new ProgressDialog(this);
+        progress.setMessage("Проверка текстур Bastion…");
+        progress.setCancelable(false);
+        progress.show();
+        new Thread(() -> {
+            try {
+                WorldTextures.sync(ClientInstaller.findSampStorageRoot(this),getCacheDir(),
+                    message -> runOnUiThread(() -> { if(progress.isShowing()) progress.setMessage(message); }));
+                runOnUiThread(() -> { if(!isFinishing() && !isDestroyed()) { progress.dismiss(); startPreparedSamp(); } });
+            } catch(Exception error) {
+                runOnUiThread(() -> {
+                    if(isFinishing() || isDestroyed()) return;
+                    progress.dismiss();
+                    notice("Текстуры не обновились", error.getMessage(), "Играть без обновления", () -> startPreparedSamp());
+                });
+            }
+        }).start();
+    }
+
+    private void startPreparedSamp() {
         try {
             Intent embeddedClient = new Intent();
             embeddedClient.setClassName(this, SAMP_ACTIVITY);
