@@ -1,0 +1,69 @@
+name: Bastion iOS server Linux
+
+on:
+  pull_request:
+    paths:
+      - 'server/ios/**'
+      - '.github/workflows/bastion-ios-linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x86:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: server/ios
+      - name: Install 32-bit build dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -q
+          sudo apt-get install -y g++-multilib libssl-dev:i386 libatomic1:i386
+      - name: Build Linux component
+        run: |
+          cmake -S server/ios -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS="-m32 -fno-sized-deallocation" \
+            -DCMAKE_BUILD_TYPE=Release -DOPENSSL_USE_STATIC_LIBS=TRUE \
+            -DOPENSSL_SSL_LIBRARY=/usr/lib/i386-linux-gnu/libssl.a \
+            -DOPENSSL_CRYPTO_LIBRARY=/usr/lib/i386-linux-gnu/libcrypto.a \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build --target BastionIOS --parallel 2
+          file build/BastionIOS.so | grep 'ELF 32-bit'
+      - name: Verify HTTPS login on a disposable open.mp Linux server
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo openmp.tar.gz https://github.com/openmultiplayer/open.mp/releases/download/v1.6.7.3218/open.mp-linux-x86.tar.gz
+          echo '0f7bfe70bb68ea780fe24a910b69412046e53d10feb65a9d4a9de8ff1f7f1329  openmp.tar.gz' | sha256sum -c -
+          tar -xzf openmp.tar.gz
+          cd Server
+          cp "$GITHUB_WORKSPACE/build/BastionIOS.so" components/
+          jq '.announce=false | .network.bind="127.0.0.1" | .pawn.main_scripts=["simpletdm 1"]' config.json > ci.json
+          mv ci.json config.json
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext 'subjectAltName=IP:127.0.0.1' -keyout key.pem -out cert.pem
+          BASTION_IOS_CERT=cert.pem BASTION_IOS_KEY=key.pem ./omp-server > ios-test.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          api=https://127.0.0.1:8443/bastion/v1
+          for attempt in {1..30}; do
+            if grep -Fq '[BastionIOS] Listening at' ios-test.log; then break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then cat ios-test.log; exit 1; fi
+            sleep 1
+          done
+          grep -F '[BastionIOS] Listening at 127.0.0.1:8443' ios-test.log || { cat ios-test.log; exit 1; }
+          post() { curl --max-time 10 --cacert cert.pem -fsS -H 'Content-Type: application/json' "$@"; }
+          join=$(post "$api/join" -d '{"nick":"Linux_Tester","installation":"c7411ccb-db02-468b-a26f-17e4d75984ab"}')
+          token=$(jq -er '.token | select(length == 64)' <<< "$join")
+          post "$api/state" -H "Authorization: Bearer $token" -d '{}' | jq -e '.nick == "Linux_Tester"'
+          post "$api/leave" -H "Authorization: Bearer $token" -d '{}' >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bastion-iOS-server-Linux-x86
+          path: build/BastionIOS.so
+          if-no-files-found: error
