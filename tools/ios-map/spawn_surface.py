@@ -95,7 +95,7 @@ def triangles(model):
             yield tuple(tuple(n/128 for n in VERTEX.unpack_from(model, verts+v*VERTEX.size)) for v in (i,k,j))
 
 
-def probe(archive, spawn):
+def visit_nearby(archive, spawn, reach, visit):
     names, items = {}, []
     def read_placement(ext, data):
         if ext == "ipl":
@@ -112,23 +112,29 @@ def probe(archive, spawn):
         if name and 0.99 < norm < 1.01 and all(map(math.isfinite, origin)):
             instances[name].append((origin, tuple(v/norm for v in rot)))
     x, y, z = spawn
-    probes = [(x,y),(x+1,y),(x-1,y),(x,y+1),(x,y-1)]
-    heights = [None] * len(probes)
     def read_collision(_, data):
         for name, model in col_models(data):
             center = struct.unpack_from("<3f", model, 56)
             radius, = struct.unpack_from("<f", model, 68)
             for origin, rotation in instances.get(name, ()):
                 cx, cy, _ = world_vertex(center, origin, rotation)
-                if math.hypot(cx-x, cy-y) > radius+1:
-                    continue
-                for tri in triangles(model):
-                    a, b, c = (world_vertex(v, origin, rotation) for v in tri)
-                    for n, (px, py) in enumerate(probes):
-                        h = floor_z(a,b,c,px,py)
-                        if h is not None and z-3 <= h <= z+0.02 and (heights[n] is None or h > heights[n]):
-                            heights[n] = h
+                if math.hypot(cx-x, cy-y) <= radius+reach:
+                    visit(model, origin, rotation)
     inspect(archive, read_extensions={"col"}, visit=read_collision)
+
+
+def probe(archive, spawn):
+    x, y, z = spawn
+    probes = [(x,y),(x+1,y),(x-1,y),(x,y+1),(x,y-1)]
+    heights = [None] * len(probes)
+    def visit(model, origin, rotation):
+        for tri in triangles(model):
+            a, b, c = (world_vertex(v, origin, rotation) for v in tri)
+            for n, (px, py) in enumerate(probes):
+                h = floor_z(a,b,c,px,py)
+                if h is not None and z-3 <= h <= z+0.02 and (heights[n] is None or h > heights[n]):
+                    heights[n] = h
+    visit_nearby(archive, spawn, 1, visit)
     return {"spawn": spawn, "surface_z_center_east_west_north_south": [round(v, 3) if v is not None else None for v in heights],
             "supported_samples": sum(v is not None for v in heights), "sample_count": len(probes)}
 

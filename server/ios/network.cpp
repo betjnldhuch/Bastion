@@ -7,6 +7,7 @@
 #include <openssl/rand.h>
 #include "transport.hpp"
 #include "text.hpp"
+#include "walk_sector.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
@@ -75,10 +76,12 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     std::map<std::string,Clock::time_point> lastJoin_, temporaryBans_;
     bool active_ = false;
     bool testWalking_ = false, testDriving_ = false;
+    std::optional<WalkSector> walkSector_;
 
     bool canTestWalk(IPlayer& p, const Session& s) const {
         auto* dialogs = queryExtension<IPlayerDialogData>(p);
-        return testWalking_ && s.address == "127.0.0.1" && playing(p) && !s.kicked
+        return testWalking_ && walkSector_ && p.getControllable()
+            && p.getVirtualWorld()==walkSector_->world && p.getInterior()==walkSector_->interior && s.address == "127.0.0.1" && playing(p) && !s.kicked
             && !s.spawnOrdered && !s.position && (!dialogs || dialogs->getActiveID() == INVALID_DIALOG_ID);
     }
 
@@ -367,7 +370,10 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 s.walkInterior=p->getInterior();
             }
             // Fixed server-side step: never accept client coordinates, velocity, height or time.
-            const Vector3 target(pos.x+float(dx*0.45),pos.y+float(dy*0.45),pos.z);
+            Vector3 target(pos.x+float(dx*0.45),pos.y+float(dy*0.45),pos.z);
+            const auto height=walkSector_->stepHeight(pos.x,pos.y,pos.z,target.x,target.y);
+            if (!height) return errorReply(403,"Проход закрыт или нет опоры.");
+            target.z=*height;
             if (glm::distance(*s.walkOrigin,target)>2.0f)
                 return errorReply(403,"Граница тестовой зоны.");
             s.lastMove=s.touched;
@@ -551,6 +557,10 @@ public:
             core_->logLn(LogLevel::Error,"[BastionIOS] Could not start TLS listener."); return;
         }
         testWalking_ = std::string(addr) == "127.0.0.1" && std::string(setting("BASTION_IOS_TEST_WALK")) == "1";
+        if (testWalking_) {
+            walkSector_=WalkSector::load(setting("BASTION_IOS_WALK_SECTOR"));
+            if (!walkSector_) core_->logLn(LogLevel::Warning,"[BastionIOS] No valid walk sector; on-foot movement disabled.");
+        }
         testDriving_ = testWalking_ && std::string(setting("BASTION_IOS_TEST_DRIVE")) == "1";
         active_=true; core_->getEventDispatcher().addEventHandler(this);
         core_->logLn(LogLevel::Message,"[BastionIOS] Listening at %s:%d",addr,port);

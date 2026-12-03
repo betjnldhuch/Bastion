@@ -159,7 +159,25 @@ def verify_drive(client):
     print("PASS: reserved-world vehicle entry, driver sync, replay rejection and exit")
 
 
-def verify(client, udp, server_password):
+def visible_position(observer, nick, target):
+    for _ in range(25):
+        state = observer.call("state")
+        for peer in state["nearby"]:
+            if peer["name"] == nick and all(abs(peer[k]-target[k]) < .02 for k in ("x", "y", "z")):
+                return
+        time.sleep(.2)
+    raise AssertionError(("Observer did not receive player position", nick, state["nearby"]))
+
+
+def floor_at(grid, x, y):
+    gx,gy = (x-grid["x"])/grid["step"], (y-grid["y"])/grid["step"]
+    i,j = int(gx), int(gy)
+    a,b,c,d = grid["cells"][j*grid["side"]+i]
+    u,v = gx-i, gy-j
+    return (1-v)*((1-u)*a+u*b)+v*((1-u)*c+u*d)
+
+
+def verify(client, udp, server_password, observer, grid):
     nick = "Test_Docker"
     account_password = "Port" + secrets.token_hex(4)
     client.call("join", {"nick": nick, "installation": str(uuid.uuid4()), "serverPassword": "wrong"}, expected=403)
@@ -197,15 +215,29 @@ def verify(client, udp, server_password):
     assert client.state["dialog"] is None, client.state["dialog"]
     assert client.state["gps"] is not None, "The existing introductory quest must send a GPS marker"
     assert all(isinstance(client.state["gps"][k], (int, float)) for k in ("x", "y", "z"))
-    start = client.state
+    observer.join("Port_Observer", server_password)
+    observer.to_spawn("Observer" + secrets.token_hex(4))
+    start = client.call("state")
+    visible_position(observer, nick, start)
+    # A thin north-side test barrier crosses the swept path. The sender and
+    # observer must stay at the original position, and the sequence stays usable.
     seq = start["sequence"] + 1
+    blocked = client.call("move", {"dx": 0, "dy": 1, "sequence": seq}, expected=403)
+    assert blocked["error"] == "Проход закрыт или нет опоры.", blocked
+    after = client.call("state")
+    assert all(after[k] == start[k] for k in ("x","y","z","sequence"))
+    visible_position(observer, nick, after)
+    time.sleep(.3)
     client.call("move", {"dx": 10, "dy": 0, "sequence": seq}, expected=400)
     time.sleep(0.3)
     move = {"dx": 1, "dy": 0, "sequence": seq}
     client.state = client.call("move", move)
     assert abs(client.state["x"] - start["x"] - 0.45) < 0.06
     assert abs(client.state["y"] - start["y"]) < 0.01
-    assert abs(client.state["z"] - start["z"]) < 0.01
+    assert abs(client.state["z"] - 1 - floor_at(grid,client.state["x"],client.state["y"])) < .002
+    visible_position(observer, nick, client.state)
+    observer.close()
+    print("PASS: blocked step kept both clients in place; second player received the accepted grounded step")
     assert abs((client.state["heading"] - 270 + 180) % 360 - 180) < 2.0, client.state["heading"]
     replay = client.call("move", move)
     assert replay["sequence"] == seq and abs(replay["x"] - client.state["x"]) < 0.01
@@ -253,7 +285,7 @@ def verify(client, udp, server_password):
     print("PASS: server password, registration, actual Pawn spawn, UDP player count, /help, repeat action, logout, incorrect and correct account password")
 
 
-def run(archive, module, gamemodes, openssl):
+def run(archive, module, gamemodes, openssl, sector=None):
     expected = "db44b6cedc78e79fa4c7470ec81186ad9e880ad34529ae78fddfea70ec603223"
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected, "Unexpected open.mp distribution"
     with tempfile.TemporaryDirectory(prefix="bastion-ios-test-") as directory:
@@ -329,8 +361,24 @@ public IOSFixtureVehicles(playerid)
         subprocess.run([openssl,"req","-x509","-nodes","-newkey","rsa:2048","-days","1",
                         "-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1",
                         "-keyout",str(key),"-out",str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        import re
+        axes = dict(re.findall(rb"#define\s+SPAWN_([XYZ])\s+(-?[\d.]+)", (gamemodes/"bastion"/"config.inc").read_bytes()))
+        sx,sy,sz = (float(axes[k]) for k in (b"X",b"Y",b"Z"))
+        if sector:
+            grid = json.loads(sector.read_bytes())
+        else:
+            side, step = 24, .25
+            heights = [[sz-1+.08*((i-side/2+dx)*step) for dx in (0,1,0,1)]
+                       for j in range(side) for i in range(side)]
+            grid = dict(version=1,x=sx-3,y=sy-3,step=step,side=side,world=0,interior=0,cells=heights)
+        # Add an isolated fixture wall to the test copy only.
+        wall_row = int((sy+.5-grid["y"])/grid["step"])
+        for i in range(grid["side"]):
+            grid["cells"][wall_row*grid["side"]+i] = None
+        grid_path = stage/"walk.json"
+        grid_path.write_text(json.dumps(grid),encoding="utf-8")
         env = dict(os.environ, BASTION_IOS_CERT=str(cert), BASTION_IOS_KEY=str(key),
-                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp), BASTION_IOS_TEST_WALK="1", BASTION_IOS_TEST_DRIVE="1")
+                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp), BASTION_IOS_WALK_SECTOR=str(grid_path), BASTION_IOS_TEST_WALK="1", BASTION_IOS_TEST_DRIVE="1")
         log = stage / "startup.log"
         with log.open("wb") as output:
             proc = subprocess.Popen([str(root / "omp-server.exe")],cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT)
@@ -346,7 +394,7 @@ public IOSFixtureVehicles(playerid)
                         time.sleep(0.5)
                 else:
                     raise RuntimeError("HTTPS listener did not start")
-                verify(client,udp,server_password)
+                verify(client,udp,server_password,Client(tcp,cert),grid)
             except Exception:
                 output.flush()
                 print(log.read_bytes().decode("cp1251", errors="replace")[-5000:].encode("ascii","backslashreplace").decode())
@@ -363,5 +411,6 @@ if __name__ == "__main__":
     parser.add_argument("module", type=Path)
     parser.add_argument("gamemodes", type=Path)
     parser.add_argument("openssl")
+    parser.add_argument("--sector", type=Path)
     args = parser.parse_args()
-    run(args.archive.resolve(), args.module.resolve(), args.gamemodes.resolve(), args.openssl)
+    run(args.archive.resolve(), args.module.resolve(), args.gamemodes.resolve(), args.openssl, args.sector)
