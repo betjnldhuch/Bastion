@@ -218,5 +218,12 @@
   "wslod_hangar2": "wallgreyred128",
   "wslodairpt_concrete": "ws_airpt_concrete",
   "yardgrass1_lod": "yardgrass1",
-  "offwhitebrix_lod": "offwhitebrix"
+  "offwhitebrix_lod": "offwhitebrix",
+  "excalibur04_lod": "excalibur04_64",
+  "monobloc_256128_lod": "monobloc_256128",
+  "roof11l_lod": "sjmroof1",
+  "sjmlodd5": "sjmroof1",
+  "sjmlodf5": "tuntest1las",
+  "ws_skywins4lod": "ws_skywins4",
+  "wstunnel_lod": "sw_tunnel01"
 }
