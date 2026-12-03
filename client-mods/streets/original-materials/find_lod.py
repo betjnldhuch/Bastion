@@ -47,7 +47,7 @@ def family(name):
 
 def scan(path):
     inventory = json.loads((ROOT/'inventory.json').read_bytes())
-    ready = {p.stem.lower() for p in (ROOT/'png').glob('*.png')}
+    ready = {p.stem.lower() for p in (ROOT/'png').glob('*.png')} & inventory.keys()
     existing = json.loads((ROOT/'material-aliases.json').read_bytes())
     ready.difference_update(existing)
     eligible = {k for k,v in inventory.items() if not any(row[4] for row in v)}
