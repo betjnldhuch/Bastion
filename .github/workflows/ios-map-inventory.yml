@@ -1,0 +1,59 @@
+name: Inspect mobile map for iOS
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/ios-map/**'
+      - '.github/workflows/ios-map-inventory.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/ios-map/**'
+      - '.github/workflows/ios-map-inventory.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /launcher/source/*.cs
+            /tools/ios-map/
+      - name: Test ZIP and IMG directory inventory
+        run: python -m unittest discover -s tools/ios-map -p "test_*.py"
+      - name: Compile the standard archive downloader
+        shell: pwsh
+        run: |
+          $sources = @(Get-ChildItem launcher/source/*.cs -Exclude Secrets.cs | ForEach-Object FullName)
+          $sources += (Resolve-Path tools/ios-map/FetchArchive.cs).Path
+          $csc = "$env:WINDIR/Microsoft.NET/Framework/v4.0.30319/csc.exe"
+          & $csc /nologo /codepage:65001 /target:exe /main:BastionLauncher.FetchArchive "/out:$env:RUNNER_TEMP/FetchArchive.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll @sources
+      - name: Read configured mobile archive, report only aggregate counts
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          BASTION_GAME_URL: ${{ secrets.BASTION_GAME_URL }}
+          BASTION_GAME_MD5: ${{ secrets.BASTION_GAME_MD5 }}
+          BASTION_DOWNLOAD_KEY: ${{ secrets.BASTION_DOWNLOAD_KEY }}
+          BASTION_B2_KEY_ID: ${{ secrets.BASTION_B2_KEY_ID }}
+          BASTION_B2_KEY: ${{ secrets.BASTION_B2_KEY }}
+          BASTION_GH_TOKEN: ${{ secrets.BASTION_GH_TOKEN }}
+        run: |
+          $work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid()))
+          try {
+            $archive = Join-Path $work.FullName 'mobile.download.zip'
+            & "$env:RUNNER_TEMP/FetchArchive.exe" $archive
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Get-ChildItem env:BASTION_* | Remove-Item
+            python tools/ios-map/inspect_archive.py $archive
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item $work.FullName -Recurse -Force
+          }

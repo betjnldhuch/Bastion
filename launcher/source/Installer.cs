@@ -167,7 +167,7 @@ namespace BastionLauncher
         }
 
         // Скачать архив в archive (с докачкой) и сверить MD5.
-        static void Fetch(string url, string md5, string archive, Action<string> progress)
+        internal static void Fetch(string url, string md5, string archive, Action<string> progress)
         {
             string[][] sources = ParseSources(url);
             int partCount = sources[0].Length;
