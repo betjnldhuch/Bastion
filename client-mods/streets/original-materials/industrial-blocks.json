@@ -1,0 +1,35 @@
+{
+  "keys": [
+    "ws_oldwarehouse9",
+    "ws_emptywarehouse",
+    "ws_oldwarehouse10",
+    "laxrf_rdwarhusbig",
+    "laxrf_rdwarhus",
+    "ws_emptywarehouselod",
+    "kaccdepot_256",
+    "cmpwarhus2",
+    "gb_truckdepot_lod",
+    "gb_truckdepot19",
+    "busdepot_lod",
+    "busdepotr_lod",
+    "warehouse2",
+    "gb_truckdepot20",
+    "sjmlawarhustrim",
+    "gb_truckdepot04lod",
+    "coe_factry1",
+    "gb_truckdepot08",
+    "gb_truckdepot02",
+    "gb_truckdepot07",
+    "gb_truckdepot05",
+    "gb_truckdepot01",
+    "gb_truckdepot10",
+    "gb_truckdepot16",
+    "gb_truckdepot14",
+    "cmpwarhus1"
+  ],
+  "prompts": {
+    "ws_oldwarehouse9": "Original square seamless-in-X game diffuse facade. Entire image is a flat straight orthographic red-brick 1890s warehouse wall, no corner, scenery, street or perspective. Three evenly spaced tall dark blue-black industrial sash windows across and exactly two rows, six total. Top of upper windows 15% from top, lower row starts at 58% and extends to bottom edge. Arched brick lintels and shallow cast sills, oxidized blue steel sashes. Warm russet small bricks and mortar joints. Diffuse daylight, crisp enough to read in low resolution.",
+    "ws_emptywarehouse": "Square straight-on orthographic color map, no perspective. Entire image one bay group of a historic vacant three-story downtown concrete warehouse, three broad vertical pilasters dividing the width, worn warm buff concrete and dark brown cornice across top. Banks of multi-pane industrial windows across middle top half, smaller dark divided window panels across 62-78% height, boarded tan doors on the bottom center. Same facade fills all edges; no roof, sky, pavement, text or signs. Original believable 1990s urban industrial architecture for a game.",
+    "ws_oldwarehouse10": "Square orthographic game diffuse texture, worn russet red brick factory wall, mostly blank brickwork in the top half. Exactly two side-by-side medium-size arched industrial windows across the lower half, centers at 28 and 75 percent of width, arched heads at 53% and stone sills at 90%. Faded iron sashwork and deep smoky blue-grey glazing. Even ambient light, no perspective, lettering or objects. Original front elevation filling image edge to edge."
+  }
+}
