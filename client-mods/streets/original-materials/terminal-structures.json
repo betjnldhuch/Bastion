@@ -1,0 +1,38 @@
+{
+  "keys": [
+    "sw_door12",
+    "elecbox2",
+    "aarprt6las",
+    "gallery01_law",
+    "ws_hangardoor",
+    "aarprt3las",
+    "tuntest1las",
+    "marinadoor1_256",
+    "aarprt1las",
+    "vgsclubdoor02_128",
+    "industdoor9white",
+    "ws_rollerdoor_fire",
+    "laslacma93",
+    "aarprt5las",
+    "alax5_las",
+    "alax6_las",
+    "alax1_las",
+    "brckwhtwash128",
+    "alleydoorz256",
+    "aarprt9las",
+    "cj_till2",
+    "hangerlight01_64",
+    "win_desktop",
+    "lostonclad1",
+    "kb_bckdrp",
+    "carfx1",
+    "coasty_bit3_sfe"
+  ],
+  "prompts": {
+    "win_desktop": "Square diffuse texture of an early 1990s planning workstation screen, straight head-on crop of the screen contents only, no monitor housing. Thin pale grey classic desktop application frame, tiny toolbar at top and light grey status bar at bottom. Central dark charcoal viewport shows a small simple isometric architectural CAD plan of an airport office with ivory partitions, filing cabinets and brick-brown desks. Dim low contrast neutral CRT tones, crisp block forms, no branding or large text.",
+    "lostonclad1": "Square flat architectural material atlas, original photo-quality orthographic albedo. Upper 52 percent is exactly four even courses of narrow horizontal pale sage-grey quarry stone cladding with rough chiselled faces and continuous horizontal grey grout lines. Lower 48 percent is a close straight-on view of irregular light ivory and warm grey rough fieldstones, large interlocking polygonal stones with fairly dark muted brown mortar. Single straight horizontal boundary across full width at midheight, no frame, no text, no oblique perspective, diffuse midday light. Fill canvas completely.",
+    "kb_bckdrp": "A very pale cyan sunlit sky backdrop for a retro game environment, flat uninterrupted pale aqua across upper 70 percent, low diffuse horizontal bank of very faint almost-white and blue-grey wispy coastal haze and cloud tops in lower 30 percent. Low contrast, airy and daytime, no land, objects, sun disc, lettering or border. Square image. Tone near top pale aqua RGB 180,245,245.",
+    "carfx1": "A square original retro game environment reflection map: a distorted mirrored deep blue evening sky with a soft peach-white glow right on the central horizon over a dark low ridge, lower half an upside-down reflection on very dark smooth water, a subdued glint of light in its center. Abstract broad tones intended to appear on vehicle chrome, nothing in the foreground, no visible vehicle, lettering, frame or separate panels.",
+    "coasty_bit3_sfe": "Seamless square albedo game texture. Straight-on view of a dark steep coastal embankment covered by dense short low olive-green moss and wiry brown groundcover with subtle earthy soil between patches. Entire frame a continuous surface; broad even ambient shade, mostly dark green brown, no sky, no horizon, no objects, no vignette. Fine natural details with similar density right to the edges."
+  }
+}
