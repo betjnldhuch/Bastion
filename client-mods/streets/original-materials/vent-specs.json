@@ -1,0 +1,58 @@
+{
+  "airvent2_128": {
+    "index": 0,
+    "color": [
+      128,
+      121,
+      104
+    ]
+  },
+  "stormdrain1_nt": {
+    "index": 1,
+    "color": [
+      137,
+      142,
+      134
+    ]
+  },
+  "a51_vent1": {
+    "index": 2,
+    "color": [
+      153,
+      52,
+      53
+    ]
+  },
+  "dt_compound_fanvent": {
+    "index": 3,
+    "color": [
+      123,
+      110,
+      93
+    ]
+  },
+  "sl_rotnbrikvent": {
+    "index": 6,
+    "color": [
+      118,
+      93,
+      85
+    ]
+  },
+  "ventgen128": {
+    "index": 8,
+    "color": [
+      181,
+      178,
+      165
+    ]
+  },
+  "treegridtop_law": {
+    "index": 9,
+    "color": [
+      93,
+      92,
+      93
+    ]
+  }
+}

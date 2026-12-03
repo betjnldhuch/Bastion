@@ -1,0 +1,186 @@
+{
+  "nt_phone2": {
+    "index": 0,
+    "color": [
+      203,
+      185,
+      165
+    ]
+  },
+  "atm": {
+    "index": 4,
+    "color": [
+      46,
+      48,
+      42
+    ]
+  },
+  "sw_mailbox": {
+    "index": 5,
+    "color": [
+      93,
+      108,
+      118
+    ]
+  },
+  "news_128": {
+    "index": 7,
+    "color": [
+      99,
+      28,
+      16
+    ]
+  },
+  "phoneboxmiami": {
+    "index": 8,
+    "color": [
+      156,
+      155,
+      156
+    ]
+  },
+  "mailbox2_64": {
+    "index": 9,
+    "color": [
+      18,
+      32,
+      49
+    ]
+  },
+  "postbox": {
+    "index": 10,
+    "color": [
+      41,
+      62,
+      99
+    ]
+  },
+  "nt_phone3": {
+    "index": 13,
+    "color": [
+      90,
+      87,
+      93
+    ]
+  },
+  "kmb_atm_dam": {
+    "index": 15,
+    "color": [
+      74,
+      77,
+      99
+    ]
+  },
+  "kmb_atm_sign": {
+    "index": 16,
+    "color": [
+      219,
+      146,
+      112
+    ]
+  },
+  "kmb_atm": {
+    "index": 17,
+    "color": [
+      107,
+      109,
+      132
+    ]
+  },
+  "newstandnew256back": {
+    "index": 20,
+    "color": [
+      198,
+      57,
+      24
+    ]
+  },
+  "newstandnew256": {
+    "index": 21,
+    "color": [
+      151,
+      89,
+      41
+    ]
+  },
+  "cj_phoneboxmiami": {
+    "index": 23,
+    "color": [
+      131,
+      130,
+      132
+    ]
+  },
+  "cj_phonebox1": {
+    "index": 24,
+    "color": [
+      99,
+      101,
+      99
+    ]
+  },
+  "atmflat": {
+    "index": 25,
+    "color": [
+      123,
+      134,
+      132
+    ]
+  },
+  "phonesign_128": {
+    "index": 26,
+    "color": [
+      0,
+      121,
+      164
+    ]
+  },
+  "ticketsnprice_lae2": {
+    "index": 27,
+    "color": [
+      227,
+      226,
+      230
+    ]
+  },
+  "vendor05_lvs_128": {
+    "index": 28,
+    "color": [
+      181,
+      180,
+      181
+    ]
+  },
+  "vendor02_lvs_128": {
+    "index": 29,
+    "color": [
+      189,
+      190,
+      193
+    ]
+  },
+  "vendor04_lvs_64": {
+    "index": 30,
+    "color": [
+      206,
+      207,
+      210
+    ]
+  },
+  "vendor01_lvs_128": {
+    "index": 31,
+    "color": [
+      167,
+      166,
+      165
+    ]
+  },
+  "newspaper1": {
+    "index": 32,
+    "color": [
+      145,
+      137,
+      120
+    ]
+  }
+}

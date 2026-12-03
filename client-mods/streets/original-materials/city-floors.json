@@ -1,0 +1,90 @@
+{
+  "sf_spray_floor2": {
+    "finish": "perforated",
+    "color": [
+      159,
+      162,
+      162
+    ]
+  },
+  "sf_spray_floor1": {
+    "finish": "perforated",
+    "color": [
+      164,
+      155,
+      153
+    ]
+  },
+  "a51_floorpanel1": {
+    "finish": "panel",
+    "color": [
+      126,
+      124,
+      120
+    ]
+  },
+  "cargo_floor2": {
+    "finish": "deck",
+    "color": [
+      156,
+      151,
+      145
+    ]
+  },
+  "cargo_floor1": {
+    "finish": "deck",
+    "color": [
+      66,
+      65,
+      66
+    ]
+  },
+  "mallfloor3": {
+    "finish": "squares",
+    "color": [
+      197,
+      160,
+      139
+    ]
+  },
+  "ab_stripped_floor": {
+    "finish": "squares",
+    "color": [
+      123,
+      108,
+      93
+    ]
+  },
+  "shipfloor_sfw": {
+    "finish": "aggregate",
+    "color": [
+      175,
+      168,
+      161
+    ]
+  },
+  "old_carpet_dvdr": {
+    "finish": "runner",
+    "color": [
+      85,
+      77,
+      66
+    ]
+  },
+  "ws_lights_in_marble": {
+    "finish": "inset",
+    "color": [
+      206,
+      199,
+      200
+    ]
+  },
+  "triadcarpet": {
+    "finish": "woven",
+    "color": [
+      186,
+      137,
+      121
+    ]
+  }
+}

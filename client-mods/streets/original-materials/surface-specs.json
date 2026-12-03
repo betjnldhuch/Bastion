@@ -1,0 +1,659 @@
+{
+ "scratchedmetal": [
+  "steel",
+  [
+   175,
+   174,
+   173
+  ],
+  true
+ ],
+ "metal3_128": [
+  "steel",
+  [
+   123,
+   125,
+   131
+  ],
+  true
+ ],
+ "metalox64": [
+  "steel",
+  [
+   126,
+   113,
+   98
+  ],
+  true
+ ],
+ "a51_metal1": [
+  "steel",
+  [
+   126,
+   128,
+   140
+  ],
+  false
+ ],
+ "redmetal": [
+  "steel",
+  [
+   173,
+   85,
+   66
+  ],
+  true
+ ],
+ "wtmetal3": [
+  "steel",
+  [
+   239,
+   239,
+   255
+  ],
+  true
+ ],
+ "metalic128": [
+  "steel",
+  [
+   132,
+   142,
+   132
+  ],
+  false
+ ],
+ "ap_metal1": [
+  "steel",
+  [
+   148,
+   174,
+   181
+  ],
+  false
+ ],
+ "steel128": [
+  "steel",
+  [
+   79,
+   79,
+   76
+  ],
+  true
+ ],
+ "bluemetal02": [
+  "steel",
+  [
+   49,
+   65,
+   74
+  ],
+  true
+ ],
+ "greymetal": [
+  "steel",
+  [
+   134,
+   136,
+   145
+  ],
+  true
+ ],
+ "cj_greenmetal": [
+  "steel",
+  [
+   57,
+   69,
+   66
+  ],
+  true
+ ],
+ "yellowmetal": [
+  "steel",
+  [
+   137,
+   110,
+   49
+  ],
+  true
+ ],
+ "cj_black_metal": [
+  "steel",
+  [
+   16,
+   24,
+   24
+  ],
+  true
+ ],
+ "ws_sheetsteel": [
+  "steel",
+  [
+   118,
+   110,
+   110
+  ],
+  false
+ ],
+ "bluemetal05": [
+  "steel",
+  [
+   76,
+   91,
+   96
+  ],
+  true
+ ],
+ "bluemetal03": [
+  "steel",
+  [
+   95,
+   121,
+   131
+  ],
+  true
+ ],
+ "drvin_metal": [
+  "steel",
+  [
+   84,
+   85,
+   82
+  ],
+  true
+ ],
+ "metal4_256": [
+  "steel",
+  [
+   24,
+   69,
+   49
+  ],
+  true
+ ],
+ "ws_greymetal_small": [
+  "steel",
+  [
+   131,
+   132,
+   142
+  ],
+  true
+ ],
+ "metal2_256128": [
+  "steel",
+  [
+   132,
+   125,
+   115
+  ],
+  false
+ ],
+ "ab_sheetsteel": [
+  "steel",
+  [
+   101,
+   105,
+   109
+  ],
+  true
+ ],
+ "drkbrownmetal": [
+  "steel",
+  [
+   49,
+   20,
+   16
+  ],
+  true
+ ],
+ "rusta256128": [
+  "oxidized",
+  [
+   107,
+   66,
+   33
+  ],
+  true
+ ],
+ "rustb256128": [
+  "oxidized",
+  [
+   104,
+   59,
+   38
+  ],
+  true
+ ],
+ "rustc256128": [
+  "oxidized",
+  [
+   95,
+   70,
+   66
+  ],
+  true
+ ],
+ "rustd64": [
+  "oxidized",
+  [
+   87,
+   52,
+   33
+  ],
+  true
+ ],
+ "rustadark128": [
+  "oxidized",
+  [
+   65,
+   38,
+   16
+  ],
+  true
+ ],
+ "was_scrpyd_rustmetal": [
+  "oxidized",
+  [
+   177,
+   112,
+   90
+  ],
+  true
+ ],
+ "buoyrust_128": [
+  "oxidized",
+  [
+   132,
+   52,
+   24
+  ],
+  true
+ ],
+ "yellowrust_64": [
+  "oxidized",
+  [
+   123,
+   109,
+   49
+  ],
+  true
+ ],
+ "planks64": [
+  "boards",
+  [
+   126,
+   113,
+   98
+  ],
+  false
+ ],
+ "planks01": [
+  "boards",
+  [
+   126,
+   113,
+   99
+  ],
+  false
+ ],
+ "sw_woodflloor": [
+  "boards",
+  [
+   115,
+   101,
+   96
+  ],
+  true
+ ],
+ "sw_barnwoodblu": [
+  "boards",
+  [
+   101,
+   132,
+   173
+  ],
+  true
+ ],
+ "sw_barnwood1": [
+  "boards",
+  [
+   206,
+   205,
+   203
+  ],
+  true
+ ],
+ "sw_barnwood2": [
+  "boards",
+  [
+   197,
+   193,
+   189
+  ],
+  true
+ ],
+ "sw_barnwood3": [
+  "boards",
+  [
+   187,
+   171,
+   129
+  ],
+  true
+ ],
+ "sw_barnwood4": [
+  "boards",
+  [
+   115,
+   109,
+   93
+  ],
+  true
+ ],
+ "sw_barnwood5": [
+  "boards",
+  [
+   115,
+   112,
+   96
+  ],
+  true
+ ],
+ "darkplanks1": [
+  "boards",
+  [
+   151,
+   93,
+   66
+  ],
+  true
+ ],
+ "woodboards1": [
+  "boards",
+  [
+   153,
+   93,
+   68
+  ],
+  true
+ ],
+ "woodboards2": [
+  "boards",
+  [
+   148,
+   82,
+   60
+  ],
+  true
+ ],
+ "sl_blustainplanks": [
+  "boards",
+  [
+   99,
+   105,
+   115
+  ],
+  false
+ ],
+ "woodfloor1": [
+  "boards",
+  [
+   106,
+   70,
+   32
+  ],
+  true
+ ],
+ "shackwood01": [
+  "boards",
+  [
+   107,
+   97,
+   87
+  ],
+  true
+ ],
+ "bst_planks": [
+  "boards",
+  [
+   88,
+   60,
+   40
+  ],
+  false
+ ],
+ "cj_wood1": [
+  "grainwood",
+  [
+   181,
+   146,
+   117
+  ],
+  false
+ ],
+ "cj_greenwood": [
+  "grainwood",
+  [
+   54,
+   56,
+   41
+  ],
+  true
+ ],
+ "cj_darkwood": [
+  "grainwood",
+  [
+   71,
+   61,
+   49
+  ],
+  false
+ ],
+ "cj_w_wood": [
+  "grainwood",
+  [
+   206,
+   203,
+   181
+  ],
+  true
+ ],
+ "cj_wood_dark": [
+  "grainwood",
+  [
+   35,
+   32,
+   33
+  ],
+  true
+ ],
+ "cj_blue_wood": [
+  "grainwood",
+  [
+   57,
+   74,
+   93
+  ],
+  true
+ ],
+ "cj_lightwood": [
+  "grainwood",
+  [
+   123,
+   97,
+   57
+  ],
+  false
+ ],
+ "ab_wood1": [
+  "grainwood",
+  [
+   82,
+   67,
+   57
+  ],
+  false
+ ],
+ "gs_wood1": [
+  "grainwood",
+  [
+   178,
+   105,
+   99
+  ],
+  false
+ ],
+ "gs_wood2": [
+  "grainwood",
+  [
+   156,
+   89,
+   90
+  ],
+  false
+ ],
+ "cj_wood5": [
+  "grainwood",
+  [
+   87,
+   56,
+   43
+  ],
+  true
+ ],
+ "cj_wood6": [
+  "grainwood",
+  [
+   87,
+   56,
+   41
+  ],
+  true
+ ],
+ "cof_wood1": [
+  "grainwood",
+  [
+   106,
+   89,
+   70
+  ],
+  true
+ ],
+ "cj_green_wood": [
+  "grainwood",
+  [
+   0,
+   48,
+   0
+  ],
+  true
+ ],
+ "cj_red_wood": [
+  "grainwood",
+  [
+   194,
+   30,
+   24
+  ],
+  true
+ ],
+ "sa_wood07_128": [
+  "grainwood",
+  [
+   165,
+   121,
+   71
+  ],
+  false
+ ],
+ "sa_wood05_128": [
+  "grainwood",
+  [
+   206,
+   190,
+   156
+  ],
+  true
+ ],
+ "sa_wood04_128": [
+  "grainwood",
+  [
+   156,
+   132,
+   90
+  ],
+  false
+ ],
+ "sa_wood03_128": [
+  "grainwood",
+  [
+   230,
+   182,
+   123
+  ],
+  false
+ ],
+ "sa_wood01_128": [
+  "grainwood",
+  [
+   222,
+   205,
+   181
+  ],
+  true
+ ],
+ "sa_wood08_128": [
+  "grainwood",
+  [
+   131,
+   79,
+   41
+  ],
+  false
+ ],
+ "weatheredwood64hv": [
+  "grainwood",
+  [
+   173,
+   167,
+   145
+  ],
+  true
+ ],
+ "chipboard_256": [
+  "pressed",
+  [
+   181,
+   121,
+   65
+  ],
+  true
+ ],
+ "ws_chipboard": [
+  "pressed",
+  [
+   170,
+   121,
+   76
+  ],
+  true
+ ],
+ "chipboard_256128": [
+  "pressed",
+  [
+   181,
+   121,
+   65
+  ],
+  true
+ ],
+ "ws_chipboard2": [
+  "pressed",
+  [
+   57,
+   66,
+   90
+  ],
+  true
+ ]
+}

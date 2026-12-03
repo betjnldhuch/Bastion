@@ -1,0 +1,298 @@
+{
+  "sanpedock7": {
+    "finish": "vertical",
+    "color": [
+      206,
+      196,
+      181
+    ]
+  },
+  "sanpedock5": {
+    "finish": "vertical",
+    "color": [
+      115,
+      125,
+      118
+    ]
+  },
+  "pierbild04_law": {
+    "finish": "vertical",
+    "color": [
+      165,
+      160,
+      165
+    ]
+  },
+  "pierlegs": {
+    "finish": "vertical",
+    "color": [
+      123,
+      114,
+      71
+    ]
+  },
+  "pierlegtop_law": {
+    "finish": "vertical",
+    "color": [
+      181,
+      203,
+      214
+    ]
+  },
+  "pier69_ground1": {
+    "finish": "siding",
+    "color": [
+      165,
+      162,
+      164
+    ]
+  },
+  "sanpedock8": {
+    "finish": "siding",
+    "color": [
+      82,
+      162,
+      173
+    ]
+  },
+  "pierwin08b_law": {
+    "finish": "siding",
+    "color": [
+      219,
+      207,
+      189
+    ]
+  },
+  "pier69_brown2": {
+    "finish": "siding",
+    "color": [
+      115,
+      101,
+      99
+    ]
+  },
+  "pier69_brown3": {
+    "finish": "siding",
+    "color": [
+      115,
+      101,
+      99
+    ]
+  },
+  "pier69_brown5": {
+    "finish": "siding",
+    "color": [
+      107,
+      95,
+      90
+    ]
+  },
+  "pier69_blue2": {
+    "finish": "siding",
+    "color": [
+      167,
+      182,
+      189
+    ]
+  },
+  "pier69_blue5": {
+    "finish": "siding",
+    "color": [
+      156,
+      170,
+      175
+    ]
+  },
+  "pier69_blue3": {
+    "finish": "siding",
+    "color": [
+      169,
+      182,
+      189
+    ]
+  },
+  "pierbild08_law": {
+    "finish": "siding",
+    "color": [
+      206,
+      158,
+      66
+    ]
+  },
+  "pierbild05_law": {
+    "finish": "siding",
+    "color": [
+      195,
+      199,
+      198
+    ]
+  },
+  "pierbild02_law": {
+    "finish": "siding",
+    "color": [
+      142,
+      144,
+      148
+    ]
+  },
+  "rufwaldock1": {
+    "finish": "concrete",
+    "color": [
+      181,
+      178,
+      175
+    ]
+  },
+  "pierbuild_btm1": {
+    "finish": "concrete",
+    "color": [
+      173,
+      174,
+      181
+    ]
+  },
+  "dock1": {
+    "finish": "concrete",
+    "color": [
+      181,
+      174,
+      156
+    ]
+  },
+  "sanpedock97": {
+    "finish": "concrete",
+    "color": [
+      132,
+      136,
+      139
+    ]
+  },
+  "pierbild01_law": {
+    "finish": "concrete",
+    "color": [
+      189,
+      186,
+      181
+    ]
+  },
+  "bridge_walls3_sfw": {
+    "finish": "concrete",
+    "color": [
+      208,
+      204,
+      198
+    ]
+  },
+  "pierhead3_sfe": {
+    "finish": "concrete",
+    "color": [
+      189,
+      182,
+      189
+    ]
+  },
+  "pierbuild11_law": {
+    "finish": "concrete",
+    "color": [
+      203,
+      199,
+      206
+    ]
+  },
+  "pierbuild9_law": {
+    "finish": "concrete",
+    "color": [
+      214,
+      203,
+      189
+    ]
+  },
+  "ws_footbridge": {
+    "finish": "concrete",
+    "color": [
+      255,
+      255,
+      255
+    ]
+  },
+  "ws_bridgepavement2": {
+    "finish": "asphalt",
+    "color": [
+      49,
+      51,
+      49
+    ]
+  },
+  "ws_bridgepavement": {
+    "finish": "asphalt",
+    "color": [
+      49,
+      53,
+      52
+    ]
+  },
+  "pier69_planter": {
+    "finish": "courses",
+    "color": [
+      132,
+      113,
+      93
+    ]
+  },
+  "asandockw": {
+    "finish": "courses",
+    "color": [
+      123,
+      117,
+      115
+    ]
+  },
+  "pierlegbot_law": {
+    "finish": "pilings",
+    "color": [
+      101,
+      109,
+      111
+    ]
+  },
+  "pierlegtest": {
+    "finish": "pilings",
+    "color": [
+      90,
+      85,
+      65
+    ]
+  },
+  "sanpedock993": {
+    "finish": "steel",
+    "color": [
+      165,
+      105,
+      107
+    ]
+  },
+  "pierbuild_btm3": {
+    "finish": "shutter",
+    "color": [
+      107,
+      130,
+      107
+    ]
+  },
+  "garage_docks": {
+    "finish": "shutter",
+    "color": [
+      82,
+      87,
+      96
+    ]
+  },
+  "sanpedock6": {
+    "finish": "shutter",
+    "color": [
+      82,
+      89,
+      98
+    ]
+  }
+}

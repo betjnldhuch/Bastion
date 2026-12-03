@@ -1,0 +1,90 @@
+{
+  "swimpoolbtm1_128": {
+    "index": 0,
+    "color": [
+      214,
+      215,
+      214
+    ]
+  },
+  "swimpoolside1_128": {
+    "index": 1,
+    "color": [
+      214,
+      215,
+      214
+    ]
+  },
+  "bevpool": {
+    "index": 2,
+    "color": [
+      66,
+      73,
+      148
+    ]
+  },
+  "chemtoilet2256": {
+    "index": 3,
+    "color": [
+      156,
+      174,
+      165
+    ]
+  },
+  "chemtoilet1256": {
+    "index": 4,
+    "color": [
+      140,
+      162,
+      165
+    ]
+  },
+  "poolcue": {
+    "index": 5,
+    "color": [
+      222,
+      199,
+      156
+    ]
+  },
+  "blue_pool_table": {
+    "index": 6,
+    "color": [
+      33,
+      101,
+      140
+    ]
+  },
+  "pool_side_128_256": {
+    "index": 7,
+    "color": [
+      170,
+      204,
+      194
+    ]
+  },
+  "poolballsa1": {
+    "index": 8,
+    "color": [
+      115,
+      44,
+      16
+    ]
+  },
+  "poolballsa2": {
+    "index": 9,
+    "color": [
+      255,
+      255,
+      255
+    ]
+  },
+  "poolballscue": {
+    "index": 10,
+    "color": [
+      247,
+      243,
+      231
+    ]
+  }
+}

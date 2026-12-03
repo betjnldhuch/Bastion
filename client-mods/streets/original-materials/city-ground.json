@@ -1,0 +1,37 @@
+{
+  "keys": [
+    "grassdry_lod",
+    "bow_church_grass_lod",
+    "lod_newrockgrass_sfw",
+    "grassdeadbrn_lod",
+    "lodslgrass01",
+    "tempgrasslod1",
+    "golfgrass_lod",
+    "grasslaelod1",
+    "lodgrass128hv_blend_",
+    "grassgrn_lod",
+    "hubgrass_lod",
+    "wslod_desgreengrass",
+    "pavebsand256grassblended_lod",
+    "faketurf_law",
+    "blendrock2grasslod",
+    "pav_brngrasslod"
+  ],
+  "masters": {
+    "grassdry_lod": "grassdry_128hv",
+    "bow_church_grass_lod": "bow_church_grass_gen",
+    "lod_newrockgrass_sfw": "newrockgrass_sfw",
+    "grassdeadbrn_lod": "grassdeadbrn256",
+    "golfgrass_lod": "golf_heavygrass",
+    "lodgrass128hv_blend_": "grass128hv_blend_",
+    "grassgrn_lod": "grassgrn256",
+    "wslod_desgreengrass": "desgreengrass",
+    "pavebsand256grassblended_lod": "pavebsand256grassblended",
+    "blendrock2grasslod": "blendrock2grgrass",
+    "pav_brngrasslod": "pav_brngrass"
+  },
+  "prompts": {
+    "dry": "Square seamless top-down game environment albedo texture. California sun-dried neighborhood lawn, very short wispy straw-colored grass over dense pale brown thatch, scattered remnants of muted olive fescue. Fine small detail across an even one-metre patch, uniform diffuse daylight, physically plausible landscape texture. Tile repeats in both axes, no bare patches at corners, no highlights, shadows, edges, print, objects or landmarks.",
+    "meadow": "Square seamless albedo map, orthographic overhead, of a short urban meadow with closely cropped mixed olive and moss-green grass and small clover leaves. Fine detail of a two-metre sample, gently uneven coverage, slightly dusty and sun faded. Flat diffuse lighting edge to edge, no flowers, stones, objects, seams, border or sky. Original photographic-quality ground texture for a 1990s California game environment."
+  }
+}

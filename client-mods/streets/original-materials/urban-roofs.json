@@ -1,0 +1,278 @@
+{
+  "poundroofblock_sfe": {
+    "type": "membrane",
+    "color": [
+      107,
+      101,
+      99
+    ]
+  },
+  "poundroofsupport_sfe": {
+    "type": "membrane",
+    "color": [
+      142,
+      134,
+      128
+    ]
+  },
+  "pierbuild_roof1": {
+    "type": "membrane",
+    "color": [
+      159,
+      136,
+      107
+    ]
+  },
+  "compound_roof1": {
+    "type": "membrane",
+    "color": [
+      123,
+      109,
+      99
+    ]
+  },
+  "mp_jet_roof": {
+    "type": "membrane",
+    "color": [
+      214,
+      190,
+      148
+    ]
+  },
+  "sw_slate01": {
+    "type": "slate",
+    "color": [
+      107,
+      106,
+      98
+    ]
+  },
+  "pierroof01_law": {
+    "type": "slate",
+    "color": [
+      90,
+      85,
+      82
+    ]
+  },
+  "shingleslah": {
+    "type": "slate",
+    "color": [
+      104,
+      66,
+      49
+    ]
+  },
+  "shingles4_128": {
+    "type": "slate",
+    "color": [
+      104,
+      65,
+      46
+    ]
+  },
+  "redslates64_law": {
+    "type": "pantile",
+    "color": [
+      123,
+      93,
+      90
+    ]
+  },
+  "des_oldtinroof": {
+    "type": "corrugated",
+    "color": [
+      90,
+      78,
+      82
+    ]
+  },
+  "burgroof01_law": {
+    "type": "standing",
+    "color": [
+      156,
+      126,
+      123
+    ]
+  },
+  "royaleroof01_64": {
+    "type": "standing",
+    "color": [
+      167,
+      105,
+      66
+    ]
+  },
+  "kb_canopybse64": {
+    "type": "fabric",
+    "color": [
+      173,
+      182,
+      189
+    ]
+  },
+  "ws_awning": {
+    "type": "fabric",
+    "color": [
+      41,
+      87,
+      66
+    ]
+  },
+  "awning3_sfe": {
+    "type": "fabric",
+    "color": [
+      90,
+      56,
+      33
+    ]
+  },
+  "awning1_sfe": {
+    "type": "fabric",
+    "color": [
+      173,
+      99,
+      95
+    ]
+  },
+  "gnhotelcanopy01_64": {
+    "type": "fabric",
+    "color": [
+      99,
+      180,
+      145
+    ]
+  },
+  "beachawning1_256": {
+    "type": "fabric",
+    "color": [
+      156,
+      245,
+      255
+    ],
+    "hem": [
+      20,
+      65,
+      143
+    ]
+  },
+  "ws_awning_plum": {
+    "type": "fabric",
+    "color": [
+      90,
+      38,
+      65
+    ]
+  },
+  "sw_awning2": {
+    "type": "fabric",
+    "color": [
+      57,
+      111,
+      101
+    ],
+    "hem": [
+      115,
+      158,
+      144
+    ]
+  },
+  "awning4256": {
+    "type": "fabric",
+    "color": [
+      107,
+      97,
+      99
+    ],
+    "hem": [
+      125,
+      180,
+      145
+    ]
+  },
+  "awning1256": {
+    "type": "fabric",
+    "color": [
+      90,
+      101,
+      115
+    ],
+    "hem": [
+      186,
+      58,
+      72
+    ]
+  },
+  "aroofbit4": {
+    "type": "fan",
+    "color": [
+      99,
+      93,
+      82
+    ]
+  },
+  "aroofbit3": {
+    "type": "fan",
+    "color": [
+      123,
+      109,
+      95
+    ]
+  },
+  "aroofbit1": {
+    "type": "grille",
+    "color": [
+      107,
+      105,
+      98
+    ]
+  },
+  "aroofbit8": {
+    "type": "grille",
+    "color": [
+      68,
+      74,
+      74
+    ]
+  },
+  "aroofbit2": {
+    "type": "sheet",
+    "color": [
+      123,
+      109,
+      99
+    ]
+  },
+  "aroofbit5": {
+    "type": "sheet",
+    "color": [
+      123,
+      121,
+      123
+    ]
+  },
+  "aroofbit6": {
+    "type": "sheet",
+    "color": [
+      129,
+      129,
+      123
+    ]
+  },
+  "aroofbit7": {
+    "type": "sheet",
+    "color": [
+      123,
+      118,
+      123
+    ]
+  },
+  "aroofbit9": {
+    "type": "sheet",
+    "color": [
+      123,
+      134,
+      132
+    ]
+  }
+}

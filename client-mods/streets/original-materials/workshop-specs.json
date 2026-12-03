@@ -1,0 +1,1014 @@
+{
+  "addwood": {
+    "finish": "plank",
+    "color": [
+      99,
+      83,
+      57
+    ],
+    "vertical": true,
+    "courses": 7,
+    "pitch": 34
+  },
+  "bareboards_64a": {
+    "finish": "plank",
+    "color": [
+      66,
+      75,
+      79
+    ],
+    "vertical": true,
+    "courses": 6,
+    "pitch": 37
+  },
+  "chipboardgrating64hv": {
+    "finish": "plank",
+    "color": [
+      73,
+      73,
+      68
+    ],
+    "vertical": false,
+    "courses": 4,
+    "pitch": 42
+  },
+  "cinboard_law": {
+    "finish": "plank",
+    "color": [
+      170,
+      170,
+      156
+    ],
+    "vertical": false,
+    "courses": 6,
+    "pitch": 44
+  },
+  "cj_slatedwood": {
+    "finish": "plank",
+    "color": [
+      68,
+      64,
+      57
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 31
+  },
+  "des_bullboards": {
+    "finish": "plank",
+    "color": [
+      198,
+      178,
+      156
+    ],
+    "vertical": false,
+    "courses": 12,
+    "pitch": 35
+  },
+  "des_ghotwood1": {
+    "finish": "plank",
+    "color": [
+      107,
+      99,
+      87
+    ],
+    "vertical": false,
+    "courses": 7,
+    "pitch": 37
+  },
+  "des_greyboards": {
+    "finish": "plank",
+    "color": [
+      115,
+      119,
+      123
+    ],
+    "vertical": false,
+    "courses": 8,
+    "pitch": 38
+  },
+  "des_woodslats1": {
+    "finish": "plank",
+    "color": [
+      134,
+      117,
+      107
+    ],
+    "vertical": false,
+    "courses": 10,
+    "pitch": 42
+  },
+  "des_woodslats2": {
+    "finish": "plank",
+    "color": [
+      117,
+      109,
+      104
+    ],
+    "vertical": true,
+    "courses": 6,
+    "pitch": 43
+  },
+  "gen_scaffold_wood": {
+    "finish": "plank",
+    "color": [
+      112,
+      102,
+      90
+    ],
+    "vertical": false,
+    "courses": 6,
+    "pitch": 46
+  },
+  "gen_scaffold_wood_under": {
+    "finish": "plank",
+    "color": [
+      82,
+      77,
+      66
+    ],
+    "vertical": false,
+    "courses": 6,
+    "pitch": 47
+  },
+  "pierboards_la": {
+    "finish": "plank",
+    "color": [
+      186,
+      186,
+      189
+    ],
+    "vertical": false,
+    "courses": 4,
+    "pitch": 42
+  },
+  "plainboards64hv": {
+    "finish": "plank",
+    "color": [
+      116,
+      128,
+      128
+    ],
+    "vertical": true,
+    "courses": 6,
+    "pitch": 44
+  },
+  "sjmlawood": {
+    "finish": "plank",
+    "color": [
+      132,
+      87,
+      79
+    ],
+    "vertical": true,
+    "courses": 7,
+    "pitch": 33
+  },
+  "sjmlawood2": {
+    "finish": "plank",
+    "color": [
+      197,
+      194,
+      197
+    ],
+    "vertical": true,
+    "courses": 7,
+    "pitch": 34
+  },
+  "sw_woodflloorsplat": {
+    "finish": "plank",
+    "color": [
+      106,
+      89,
+      82
+    ],
+    "vertical": true,
+    "courses": 7,
+    "pitch": 41
+  },
+  "sw_woodslat01": {
+    "finish": "plank",
+    "color": [
+      173,
+      162,
+      148
+    ],
+    "vertical": true,
+    "courses": 12,
+    "pitch": 42
+  },
+  "sw_woodslats1": {
+    "finish": "plank",
+    "color": [
+      148,
+      147,
+      140
+    ],
+    "vertical": false,
+    "courses": 8,
+    "pitch": 43
+  },
+  "sw_woodslats2": {
+    "finish": "plank",
+    "color": [
+      148,
+      150,
+      148
+    ],
+    "vertical": false,
+    "courses": 8,
+    "pitch": 44
+  },
+  "tanboard1": {
+    "finish": "plank",
+    "color": [
+      208,
+      195,
+      176
+    ],
+    "vertical": false,
+    "courses": 7,
+    "pitch": 46
+  },
+  "tatty_wood_1": {
+    "finish": "plank",
+    "color": [
+      112,
+      102,
+      74
+    ],
+    "vertical": true,
+    "courses": 8,
+    "pitch": 47
+  },
+  "woodenpanels256": {
+    "finish": "plank",
+    "color": [
+      170,
+      150,
+      131
+    ],
+    "vertical": true,
+    "courses": 3,
+    "pitch": 42
+  },
+  "ws_red_wood2": {
+    "finish": "plank",
+    "color": [
+      145,
+      32,
+      24
+    ],
+    "vertical": true,
+    "courses": 7,
+    "pitch": 33
+  },
+  "ws_vic_wood1": {
+    "finish": "plank",
+    "color": [
+      189,
+      186,
+      183
+    ],
+    "vertical": false,
+    "courses": 10,
+    "pitch": 40
+  },
+  "beachwood": {
+    "finish": "wood",
+    "color": [
+      82,
+      94,
+      90
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 38
+  },
+  "board64_law": {
+    "finish": "wood",
+    "color": [
+      115,
+      101,
+      73
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 39
+  },
+  "bow_bar_tabletop_wood": {
+    "finish": "wood",
+    "color": [
+      115,
+      71,
+      46
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 41
+  },
+  "mp_diner_wood": {
+    "finish": "wood",
+    "color": [
+      132,
+      83,
+      41
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 36
+  },
+  "mpcj_darkwood": {
+    "finish": "wood",
+    "color": [
+      71,
+      61,
+      49
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 38
+  },
+  "mpcj_wood_dark": {
+    "finish": "wood",
+    "color": [
+      35,
+      32,
+      33
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 39
+  },
+  "sl_whitewood01": {
+    "finish": "wood",
+    "color": [
+      189,
+      190,
+      198
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 37
+  },
+  "timber_gz": {
+    "finish": "wood",
+    "color": [
+      140,
+      109,
+      88
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 31
+  },
+  "weathered wood2 64hv": {
+    "finish": "wood",
+    "color": [
+      41,
+      50,
+      74
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 40
+  },
+  "wood02": {
+    "finish": "wood",
+    "color": [
+      99,
+      89,
+      76
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 41
+  },
+  "ws_sheetwood": {
+    "finish": "veneer",
+    "color": [
+      173,
+      158,
+      134
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 34
+  },
+  "ws_sheetwood_clean": {
+    "finish": "veneer",
+    "color": [
+      239,
+      198,
+      148
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 35
+  },
+  "northwood3_128": {
+    "finish": "endgrain",
+    "color": [
+      148,
+      137,
+      123
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 40
+  },
+  "northwood3_64": {
+    "finish": "endgrain",
+    "color": [
+      112,
+      118,
+      99
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 41
+  },
+  "ab_metaledge": {
+    "finish": "steel",
+    "color": [
+      140,
+      146,
+      156
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 31
+  },
+  "cj_sheetmetal": {
+    "finish": "steel",
+    "color": [
+      109,
+      109,
+      107
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 46
+  },
+  "cj_sheetmetal2": {
+    "finish": "steel",
+    "color": [
+      143,
+      142,
+      140
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 47
+  },
+  "club_metal_sfw": {
+    "finish": "steel",
+    "color": [
+      148,
+      146,
+      148
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 32
+  },
+  "cxrf_wtmetal3": {
+    "finish": "steel",
+    "color": [
+      239,
+      239,
+      255
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 34
+  },
+  "des_facmetalsoild": {
+    "finish": "steel",
+    "color": [
+      181,
+      178,
+      173
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 36
+  },
+  "metal1": {
+    "finish": "steel",
+    "color": [
+      115,
+      113,
+      107
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 37
+  },
+  "metal5": {
+    "finish": "steel",
+    "color": [
+      117,
+      114,
+      101
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 40
+  },
+  "metal6": {
+    "finish": "steel",
+    "color": [
+      208,
+      203,
+      192
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 41
+  },
+  "metal_leg": {
+    "finish": "steel",
+    "color": [
+      0,
+      0,
+      0
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 43
+  },
+  "metalcopy": {
+    "finish": "steel",
+    "color": [
+      126,
+      85,
+      66
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 45
+  },
+  "mpcj_black_metal": {
+    "finish": "steel",
+    "color": [
+      18,
+      24,
+      24
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 37
+  },
+  "sl_metaledge": {
+    "finish": "steel",
+    "color": [
+      99,
+      85,
+      82
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 36
+  },
+  "steelgirder_64v": {
+    "finish": "steel",
+    "color": [
+      90,
+      87,
+      79
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 38
+  },
+  "ws_metalpanel1": {
+    "finish": "steel",
+    "color": [
+      173,
+      174,
+      173
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 31
+  },
+  "ws_shipmetal1": {
+    "finish": "steel",
+    "color": [
+      150,
+      153,
+      159
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 36
+  },
+  "ws_shipmetal3": {
+    "finish": "steel",
+    "color": [
+      5,
+      10,
+      16
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 37
+  },
+  "ws_shipmetal4": {
+    "finish": "steel",
+    "color": [
+      247,
+      247,
+      252
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 38
+  },
+  "ws_shipmetal5": {
+    "finish": "steel",
+    "color": [
+      175,
+      203,
+      203
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 39
+  },
+  "gs_iron1": {
+    "finish": "rib",
+    "color": [
+      178,
+      115,
+      90
+    ],
+    "vertical": true,
+    "courses": 9,
+    "pitch": 32
+  },
+  "gs_iron2": {
+    "finish": "rib",
+    "color": [
+      197,
+      170,
+      148
+    ],
+    "vertical": false,
+    "courses": 8,
+    "pitch": 33
+  },
+  "sw_corrug": {
+    "finish": "rib",
+    "color": [
+      74,
+      67,
+      74
+    ],
+    "vertical": true,
+    "courses": 15,
+    "pitch": 39
+  },
+  "sw_newcorrug": {
+    "finish": "rib",
+    "color": [
+      115,
+      124,
+      132
+    ],
+    "vertical": true,
+    "courses": 10,
+    "pitch": 40
+  },
+  "ws_corr_metal1": {
+    "finish": "rib",
+    "color": [
+      90,
+      88,
+      65
+    ],
+    "vertical": true,
+    "courses": 8,
+    "pitch": 45
+  },
+  "ws_corr_metal2": {
+    "finish": "rib",
+    "color": [
+      148,
+      151,
+      134
+    ],
+    "vertical": true,
+    "courses": 8,
+    "pitch": 46
+  },
+  "ws_corr_metal3": {
+    "finish": "rib",
+    "color": [
+      123,
+      125,
+      120
+    ],
+    "vertical": true,
+    "courses": 8,
+    "pitch": 47
+  },
+  "aluminiumbands256": {
+    "finish": "band",
+    "color": [
+      132,
+      134,
+      131
+    ],
+    "vertical": false,
+    "courses": 3,
+    "pitch": 35
+  },
+  "aluminiumbands64": {
+    "finish": "band",
+    "color": [
+      132,
+      134,
+      131
+    ],
+    "vertical": false,
+    "courses": 3,
+    "pitch": 36
+  },
+  "cj_bandedmetal": {
+    "finish": "band",
+    "color": [
+      132,
+      134,
+      132
+    ],
+    "vertical": true,
+    "courses": 3,
+    "pitch": 45
+  },
+  "des_rustpanel": {
+    "finish": "band",
+    "color": [
+      167,
+      117,
+      104
+    ],
+    "vertical": true,
+    "courses": 3,
+    "pitch": 41
+  },
+  "iron": {
+    "finish": "band",
+    "color": [
+      98,
+      64,
+      54
+    ],
+    "vertical": false,
+    "courses": 2,
+    "pitch": 36
+  },
+  "metal2": {
+    "finish": "band",
+    "color": [
+      165,
+      154,
+      140
+    ],
+    "vertical": false,
+    "courses": 2,
+    "pitch": 38
+  },
+  "sl_metalbndrust1": {
+    "finish": "band",
+    "color": [
+      107,
+      93,
+      57
+    ],
+    "vertical": false,
+    "courses": 2,
+    "pitch": 35
+  },
+  "vgnmetaltopwal1_256": {
+    "finish": "band",
+    "color": [
+      214,
+      215,
+      222
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 32
+  },
+  "vgnmetalwall1_256": {
+    "finish": "band",
+    "color": [
+      181,
+      190,
+      195
+    ],
+    "vertical": false,
+    "courses": 4,
+    "pitch": 33
+  },
+  "rustyboltpanel": {
+    "finish": "rivet",
+    "color": [
+      101,
+      83,
+      82
+    ],
+    "vertical": false,
+    "courses": 2,
+    "pitch": 46
+  },
+  "rustybolts": {
+    "finish": "rivet",
+    "color": [
+      112,
+      93,
+      90
+    ],
+    "vertical": true,
+    "courses": 2,
+    "pitch": 47
+  },
+  "rustybolts64": {
+    "finish": "rivet",
+    "color": [
+      107,
+      90,
+      90
+    ],
+    "vertical": true,
+    "courses": 2,
+    "pitch": 31
+  },
+  "gen_gantry_rust": {
+    "finish": "rust",
+    "color": [
+      132,
+      63,
+      41
+    ],
+    "vertical": false,
+    "courses": 5,
+    "pitch": 44
+  },
+  "gen_rusty_poll": {
+    "finish": "rust",
+    "color": [
+      104,
+      60,
+      27
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 45
+  },
+  "rustytank": {
+    "finish": "rust",
+    "color": [
+      143,
+      182,
+      162
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 32
+  },
+  "ws_oldpainted2rusty": {
+    "finish": "rust",
+    "color": [
+      183,
+      181,
+      181
+    ],
+    "vertical": true,
+    "courses": 5,
+    "pitch": 32
+  },
+  "compfence4b_lae": {
+    "finish": "rib",
+    "color": [
+      160,
+      89,
+      57
+    ],
+    "vertical": true,
+    "courses": 15,
+    "pitch": 37
+  },
+  "compfence5_lae": {
+    "finish": "rib",
+    "color": [
+      139,
+      138,
+      132
+    ],
+    "vertical": true,
+    "courses": 18,
+    "pitch": 38
+  },
+  "compfence5b_lae": {
+    "finish": "rib",
+    "color": [
+      139,
+      138,
+      132
+    ],
+    "vertical": true,
+    "courses": 17,
+    "pitch": 39
+  },
+  "compfence7_lae": {
+    "finish": "plank",
+    "color": [
+      198,
+      195,
+      175
+    ],
+    "vertical": true,
+    "courses": 4,
+    "pitch": 41
+  },
+  "fence1": {
+    "finish": "plank",
+    "color": [
+      132,
+      129,
+      106
+    ],
+    "vertical": true,
+    "courses": 6,
+    "pitch": 42
+  },
+  "fence1_sfw": {
+    "finish": "plank",
+    "color": [
+      132,
+      128,
+      104
+    ],
+    "vertical": true,
+    "courses": 6,
+    "pitch": 43
+  },
+  "fencewhta256": {
+    "finish": "plank",
+    "color": [
+      165,
+      170,
+      172
+    ],
+    "vertical": true,
+    "courses": 12,
+    "pitch": 44
+  },
+  "pierfence02_law": {
+    "finish": "plank",
+    "color": [
+      148,
+      150,
+      140
+    ],
+    "vertical": true,
+    "courses": 9,
+    "pitch": 47
+  },
+  "plainwoodenfence1_256": {
+    "finish": "wood",
+    "color": [
+      137,
+      146,
+      142
+    ],
+    "vertical": true,
+    "courses": 7,
+    "pitch": 49
+  },
+  "was_scrpyd_fence_wd_stain": {
+    "finish": "plank",
+    "color": [
+      112,
+      85,
+      76
+    ],
+    "vertical": true,
+    "courses": 10,
+    "pitch": 50
+  },
+  "ws_woodfence1": {
+    "finish": "band",
+    "color": [
+      107,
+      102,
+      99
+    ],
+    "vertical": true,
+    "courses": 3,
+    "pitch": 51
+  }
+}

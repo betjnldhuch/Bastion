@@ -1,0 +1,122 @@
+{
+  "crate_b": {
+    "index": 0,
+    "color": [
+      173,
+      130,
+      82
+    ]
+  },
+  "cratec": {
+    "index": 1,
+    "color": [
+      181,
+      144,
+      90
+    ]
+  },
+  "cj_crates": {
+    "index": 2,
+    "color": [
+      93,
+      91,
+      74
+    ]
+  },
+  "slated": {
+    "index": 3,
+    "color": [
+      151,
+      135,
+      120
+    ]
+  },
+  "gen_crate": {
+    "index": 4,
+    "color": [
+      148,
+      125,
+      87
+    ]
+  },
+  "freight_crate5": {
+    "index": 5,
+    "color": [
+      140,
+      105,
+      74
+    ]
+  },
+  "freight_crate4": {
+    "index": 6,
+    "color": [
+      148,
+      150,
+      148
+    ]
+  },
+  "ammotrn92crate64": {
+    "index": 7,
+    "color": [
+      49,
+      42,
+      33
+    ]
+  },
+  "freight_crate1": {
+    "index": 8,
+    "color": [
+      115,
+      94,
+      74
+    ]
+  },
+  "freight_crate2": {
+    "index": 9,
+    "color": [
+      117,
+      101,
+      82
+    ]
+  },
+  "freight_crate7": {
+    "index": 10,
+    "color": [
+      128,
+      99,
+      66
+    ]
+  },
+  "dyno_crate": {
+    "index": 11,
+    "color": [
+      172,
+      121,
+      74
+    ]
+  },
+  "747_crate": {
+    "index": 12,
+    "color": [
+      115,
+      77,
+      49
+    ]
+  },
+  "military_cratee": {
+    "index": 13,
+    "color": [
+      57,
+      85,
+      90
+    ]
+  },
+  "laxrf_rbigcrate_las": {
+    "index": 14,
+    "color": [
+      57,
+      60,
+      57
+    ]
+  }
+}

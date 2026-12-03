@@ -1,0 +1,332 @@
+{
+  "bow_roofvent": {
+    "finish": "grille",
+    "color": [
+      165,
+      154,
+      120
+    ],
+    "vertical": false,
+    "repeat": 7
+  },
+  "kb_imvent": {
+    "finish": "grille",
+    "color": [
+      167,
+      158,
+      156
+    ],
+    "vertical": true,
+    "repeat": 14
+  },
+  "mallvent_law": {
+    "finish": "grille",
+    "color": [
+      156,
+      150,
+      148
+    ],
+    "vertical": false,
+    "repeat": 6
+  },
+  "trail_vent": {
+    "finish": "grille",
+    "color": [
+      104,
+      105,
+      99
+    ],
+    "vertical": false,
+    "repeat": 9
+  },
+  "vent01_64": {
+    "finish": "grille",
+    "color": [
+      109,
+      114,
+      115
+    ],
+    "vertical": false,
+    "repeat": 5
+  },
+  "vent_64": {
+    "finish": "grille",
+    "color": [
+      49,
+      48,
+      49
+    ],
+    "vertical": false,
+    "repeat": 5
+  },
+  "ventb128": {
+    "finish": "grille",
+    "color": [
+      35,
+      36,
+      33
+    ],
+    "vertical": false,
+    "repeat": 7
+  },
+  "ventb64": {
+    "finish": "grille",
+    "color": [
+      45,
+      45,
+      41
+    ],
+    "vertical": false,
+    "repeat": 8
+  },
+  "ventc128": {
+    "finish": "grille",
+    "color": [
+      85,
+      87,
+      84
+    ],
+    "vertical": false,
+    "repeat": 8
+  },
+  "ventc64": {
+    "finish": "grille",
+    "color": [
+      51,
+      49,
+      40
+    ],
+    "vertical": false,
+    "repeat": 8
+  },
+  "drain": {
+    "finish": "slots",
+    "color": [
+      99,
+      93,
+      82
+    ],
+    "vertical": true,
+    "repeat": 7
+  },
+  "ws_drain_small": {
+    "finish": "slots",
+    "color": [
+      55,
+      54,
+      49
+    ],
+    "vertical": true,
+    "repeat": 8
+  },
+  "cargo_pipes": {
+    "finish": "pipe",
+    "color": [
+      51,
+      44,
+      41
+    ],
+    "vertical": false,
+    "repeat": 3
+  },
+  "chromepipe2_32hv": {
+    "finish": "pipe",
+    "color": [
+      170,
+      168,
+      165
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "chromepipe2_64hv": {
+    "finish": "pipe",
+    "color": [
+      173,
+      170,
+      165
+    ],
+    "vertical": false,
+    "repeat": 2
+  },
+  "cj_chromepipe": {
+    "finish": "pipe",
+    "color": [
+      98,
+      102,
+      96
+    ],
+    "vertical": true,
+    "repeat": 3
+  },
+  "rooftop_pipes": {
+    "finish": "pipe",
+    "color": [
+      132,
+      142,
+      140
+    ],
+    "vertical": true,
+    "repeat": 3
+  },
+  "spraypipegz1": {
+    "finish": "pipe",
+    "color": [
+      90,
+      93,
+      98
+    ],
+    "vertical": true,
+    "repeat": 1
+  },
+  "villainnpipe_64": {
+    "finish": "pipe",
+    "color": [
+      132,
+      134,
+      148
+    ],
+    "vertical": true,
+    "repeat": 1
+  },
+  "girder2_grey_64hv": {
+    "finish": "girder",
+    "color": [
+      65,
+      58,
+      57
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "girder2_red_64hv": {
+    "finish": "girder",
+    "color": [
+      148,
+      50,
+      41
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "girder_red_64hv": {
+    "finish": "girder",
+    "color": [
+      156,
+      56,
+      41
+    ],
+    "vertical": true,
+    "repeat": 1
+  },
+  "koe_girder_128_642": {
+    "finish": "girder",
+    "color": [
+      41,
+      32,
+      33
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "stormdrain1b_sl": {
+    "finish": "concrete",
+    "color": [
+      139,
+      142,
+      137
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "stormdrain2_nt": {
+    "finish": "concrete",
+    "color": [
+      162,
+      159,
+      156
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "stormdrain3_nt": {
+    "finish": "concrete",
+    "color": [
+      156,
+      152,
+      148
+    ],
+    "vertical": true,
+    "repeat": 1
+  },
+  "stormdrain3b_nt": {
+    "finish": "concrete",
+    "color": [
+      140,
+      150,
+      165
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "stormdrain4_nt": {
+    "finish": "concrete",
+    "color": [
+      173,
+      166,
+      150
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "stormdrain5_nt": {
+    "finish": "concrete",
+    "color": [
+      134,
+      133,
+      123
+    ],
+    "vertical": true,
+    "repeat": 1
+  },
+  "stormdrain6": {
+    "finish": "concrete",
+    "color": [
+      139,
+      137,
+      129
+    ],
+    "vertical": true,
+    "repeat": 1
+  },
+  "stormdrain7": {
+    "finish": "concrete",
+    "color": [
+      150,
+      150,
+      148
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "airvent_gz": {
+    "finish": "cap",
+    "color": [
+      95,
+      104,
+      109
+    ],
+    "vertical": false,
+    "repeat": 1
+  },
+  "ammu_airvent": {
+    "finish": "cap",
+    "color": [
+      93,
+      101,
+      107
+    ],
+    "vertical": false,
+    "repeat": 1
+  }
+}

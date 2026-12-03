@@ -1,0 +1,474 @@
+{
+  "gb_truckdepot29": {
+    "index": 0,
+    "color": [
+      110,
+      109,
+      107
+    ]
+  },
+  "smoothie": {
+    "index": 1,
+    "color": [
+      123,
+      85,
+      82
+    ]
+  },
+  "sjmhoodlawn42": {
+    "index": 2,
+    "color": [
+      119,
+      125,
+      129
+    ]
+  },
+  "alumox64b": {
+    "index": 3,
+    "color": [
+      107,
+      113,
+      115
+    ]
+  },
+  "bow_loadingbaydoor": {
+    "index": 4,
+    "color": [
+      95,
+      98,
+      99
+    ]
+  },
+  "pawnsigns01_128": {
+    "index": 6,
+    "color": [
+      107,
+      91,
+      88
+    ]
+  },
+  "vgnwrehse1_256": {
+    "index": 7,
+    "color": [
+      156,
+      158,
+      161
+    ]
+  },
+  "foodmartla1": {
+    "index": 8,
+    "color": [
+      107,
+      93,
+      93
+    ]
+  },
+  "cj_video3(top)": {
+    "index": 10,
+    "color": [
+      165,
+      168,
+      173
+    ]
+  },
+  "sw_wind17": {
+    "index": 11,
+    "color": [
+      66,
+      65,
+      57
+    ]
+  },
+  "lastat1": {
+    "index": 12,
+    "color": [
+      66,
+      69,
+      66
+    ]
+  },
+  "sanpedcorn1": {
+    "index": 13,
+    "color": [
+      156,
+      125,
+      96
+    ]
+  },
+  "monobloc_256128": {
+    "index": 14,
+    "color": [
+      132,
+      125,
+      123
+    ]
+  },
+  "cj_polished": {
+    "index": 15,
+    "color": [
+      156,
+      152,
+      148
+    ]
+  },
+  "sw_door10": {
+    "index": 16,
+    "color": [
+      76,
+      77,
+      77
+    ]
+  },
+  "vgnwstshop4_256": {
+    "index": 17,
+    "color": [
+      33,
+      32,
+      24
+    ]
+  },
+  "gb_shopdoor01": {
+    "index": 18,
+    "color": [
+      74,
+      81,
+      78
+    ]
+  },
+  "carparksign02_128": {
+    "index": 19,
+    "color": [
+      153,
+      154,
+      156
+    ]
+  },
+  "giftsign01_law": {
+    "index": 20,
+    "color": [
+      214,
+      195,
+      57
+    ]
+  },
+  "pinkshop": {
+    "index": 22,
+    "color": [
+      135,
+      125,
+      115
+    ]
+  },
+  "sanpedmot4": {
+    "index": 23,
+    "color": [
+      107,
+      99,
+      65
+    ]
+  },
+  "gb_truckdepot18": {
+    "index": 24,
+    "color": [
+      189,
+      190,
+      195
+    ]
+  },
+  "cashloans1_256": {
+    "index": 25,
+    "color": [
+      165,
+      170,
+      21
+    ]
+  },
+  "snpedshptst1c": {
+    "index": 26,
+    "color": [
+      82,
+      81,
+      115
+    ]
+  },
+  "hottop6_law": {
+    "index": 28,
+    "color": [
+      181,
+      170,
+      164
+    ]
+  },
+  "cj_filling2": {
+    "index": 30,
+    "color": [
+      99,
+      109,
+      99
+    ]
+  },
+  "filling": {
+    "index": 31,
+    "color": [
+      123,
+      138,
+      148
+    ]
+  },
+  "notice01": {
+    "index": 32,
+    "color": [
+      255,
+      255,
+      255
+    ]
+  },
+  "cj_speaker4": {
+    "index": 33,
+    "color": [
+      16,
+      16,
+      16
+    ]
+  },
+  "yellowvertical_64hv": {
+    "index": 35,
+    "color": [
+      192,
+      154,
+      49
+    ]
+  },
+  "tyretread_64h": {
+    "index": 36,
+    "color": [
+      52,
+      54,
+      57
+    ]
+  },
+  "tool_store": {
+    "index": 40,
+    "color": [
+      156,
+      14,
+      41
+    ]
+  },
+  "porta_256128": {
+    "index": 41,
+    "color": [
+      119,
+      121,
+      98
+    ]
+  },
+  "tool_store2": {
+    "index": 42,
+    "color": [
+      150,
+      138,
+      107
+    ]
+  },
+  "snpedshptst3": {
+    "index": 43,
+    "color": [
+      107,
+      105,
+      107
+    ]
+  },
+  "sjmlashopsig2": {
+    "index": 44,
+    "color": [
+      139,
+      97,
+      73
+    ]
+  },
+  "vegashops02_128": {
+    "index": 45,
+    "color": [
+      189,
+      186,
+      189
+    ]
+  },
+  "streetsign2_256": {
+    "index": 46,
+    "color": [
+      181,
+      182,
+      206
+    ]
+  },
+  "vgssshopnew01": {
+    "index": 47,
+    "color": [
+      214,
+      209,
+      194
+    ]
+  },
+  "wddngchapelsign06_128": {
+    "index": 48,
+    "color": [
+      239,
+      235,
+      222
+    ]
+  },
+  "cj_fire": {
+    "index": 49,
+    "color": [
+      145,
+      20,
+      24
+    ]
+  },
+  "metpat_64": {
+    "index": 51,
+    "color": [
+      107,
+      103,
+      99
+    ]
+  },
+  "blackbag": {
+    "index": 52,
+    "color": [
+      41,
+      44,
+      41
+    ]
+  },
+  "sjmhicut4las": {
+    "index": 53,
+    "color": [
+      95,
+      83,
+      66
+    ]
+  },
+  "santall8s": {
+    "index": 54,
+    "color": [
+      126,
+      159,
+      184
+    ]
+  },
+  "santall8": {
+    "index": 55,
+    "color": [
+      230,
+      223,
+      222
+    ]
+  },
+  "santall7": {
+    "index": 56,
+    "color": [
+      170,
+      98,
+      104
+    ]
+  },
+  "santall5": {
+    "index": 57,
+    "color": [
+      189,
+      134,
+      140
+    ]
+  },
+  "santall2": {
+    "index": 58,
+    "color": [
+      115,
+      103,
+      90
+    ]
+  },
+  "sjmlashopsig1": {
+    "index": 59,
+    "color": [
+      57,
+      52,
+      66
+    ]
+  },
+  "lasclean2": {
+    "index": 60,
+    "color": [
+      107,
+      113,
+      107
+    ]
+  },
+  "vgsspinkshop04": {
+    "index": 61,
+    "color": [
+      208,
+      213,
+      222
+    ]
+  },
+  "vgsspinkshop03": {
+    "index": 62,
+    "color": [
+      132,
+      93,
+      107
+    ]
+  },
+  "garageledge02_64": {
+    "index": 63,
+    "color": [
+      132,
+      93,
+      112
+    ]
+  },
+  "vgsspinkshop02": {
+    "index": 64,
+    "color": [
+      57,
+      89,
+      87
+    ]
+  },
+  "vgsspinkshop01": {
+    "index": 65,
+    "color": [
+      148,
+      69,
+      95
+    ]
+  },
+  "vgssnewshop03": {
+    "index": 66,
+    "color": [
+      137,
+      99,
+      107
+    ]
+  },
+  "vgssshopnew02": {
+    "index": 67,
+    "color": [
+      86,
+      52,
+      38
+    ]
+  },
+  "gb_truckdepot12": {
+    "index": 68,
+    "color": [
+      170,
+      168,
+      161
+    ]
+  }
+}

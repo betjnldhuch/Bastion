@@ -61,10 +61,14 @@ def mobile_images():
 
 
 def street_native(name):
+    with Image.open(SOURCE / (name + ".png")) as source:
+        return encode_street_image(name,source)
+
+
+def encode_street_image(name, source):
     mask = MASK_NAMES.get(name, "")
     pixel_format = "DXT5" if mask else "DXT1"
-    with Image.open(SOURCE / (name + ".png")) as source:
-        image = source.convert("RGBA" if mask else "RGB")
+    image = source.convert("RGBA" if mask else "RGB")
     size = image.size
     levels = []
     while True:

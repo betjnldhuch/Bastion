@@ -1,0 +1,50 @@
+{
+  "skategrnd2": {
+    "index": 0,
+    "color": [
+      164,
+      154,
+      145
+    ]
+  },
+  "ws_football_lines2": {
+    "index": 1,
+    "color": [
+      115,
+      128,
+      74
+    ]
+  },
+  "des_bowlingsig": {
+    "index": 2,
+    "color": [
+      181,
+      79,
+      61
+    ]
+  },
+  "stadiumsfse": {
+    "index": 3,
+    "color": [
+      181,
+      162,
+      164
+    ]
+  },
+  "sprinklersign64": {
+    "index": 4,
+    "color": [
+      222,
+      4,
+      0
+    ]
+  },
+  "scoreboardvgn_256": {
+    "index": 5,
+    "color": [
+      41,
+      48,
+      41
+    ]
+  }
+}

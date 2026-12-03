@@ -1,0 +1,227 @@
+{
+  "frate64_blue": {
+    "finish": "wall",
+    "color": [
+      41,
+      105,
+      129
+    ],
+    "serial": "BSC 004823"
+  },
+  "frate64_red": {
+    "finish": "wall",
+    "color": [
+      122,
+      65,
+      66
+    ],
+    "serial": "BSC 005002"
+  },
+  "frate64_yellow": {
+    "finish": "wall",
+    "color": [
+      128,
+      109,
+      54
+    ],
+    "serial": "BSC 005181"
+  },
+  "sjmfrateblu2": {
+    "finish": "wall",
+    "color": [
+      41,
+      105,
+      129
+    ],
+    "serial": "BSC 011804"
+  },
+  "frate_doors128red": {
+    "finish": "doors",
+    "color": [
+      115,
+      60,
+      61
+    ],
+    "serial": "BSC 005360"
+  },
+  "frate_doors64": {
+    "finish": "doors",
+    "color": [
+      63,
+      99,
+      115
+    ],
+    "serial": "BSC 005539"
+  },
+  "frate_doors64128": {
+    "finish": "doors",
+    "color": [
+      65,
+      101,
+      115
+    ],
+    "serial": "BSC 005718"
+  },
+  "frate_doors64yellow": {
+    "finish": "doors",
+    "color": [
+      117,
+      98,
+      51
+    ],
+    "serial": "BSC 005897"
+  },
+  "sw_container": {
+    "finish": "combined",
+    "color": [
+      165,
+      162,
+      145
+    ],
+    "serial": "BSC 012162"
+  },
+  "sw_container2": {
+    "finish": "combined",
+    "color": [
+      148,
+      109,
+      99
+    ],
+    "serial": "BSC 012341"
+  },
+  "sw_container3": {
+    "finish": "combined",
+    "color": [
+      109,
+      124,
+      123
+    ],
+    "serial": "BSC 012699"
+  },
+  "crate128": {
+    "finish": "wood upright",
+    "color": [
+      123,
+      125,
+      127
+    ],
+    "serial": "BSC 003749"
+  },
+  "freight_crate6": {
+    "finish": "wood upright",
+    "color": [
+      132,
+      115,
+      82
+    ],
+    "serial": "BSC 006971"
+  },
+  "cratetop128": {
+    "finish": "wood planks",
+    "color": [
+      123,
+      121,
+      115
+    ],
+    "serial": "BSC 004286"
+  },
+  "freight_crate3": {
+    "finish": "wood planks",
+    "color": [
+      165,
+      138,
+      107
+    ],
+    "serial": "BSC 006434"
+  },
+  "sjmlawarshcrategen": {
+    "finish": "wood brace",
+    "color": [
+      156,
+      128,
+      107
+    ],
+    "serial": "BSC 011983"
+  },
+  "freighter2": {
+    "finish": "plate",
+    "color": [
+      175,
+      174,
+      175
+    ],
+    "serial": "BSC 007687"
+  },
+  "freighter2b": {
+    "finish": "plate",
+    "color": [
+      90,
+      105,
+      107
+    ],
+    "serial": "BSC 007866"
+  },
+  "freighter4": {
+    "finish": "plate",
+    "color": [
+      173,
+      172,
+      173
+    ],
+    "serial": "BSC 008224"
+  },
+  "freighter4b": {
+    "finish": "plate",
+    "color": [
+      90,
+      101,
+      107
+    ],
+    "serial": "BSC 008403"
+  },
+  "freighterhull1": {
+    "finish": "plate",
+    "color": [
+      63,
+      83,
+      70
+    ],
+    "serial": "BSC 008761"
+  },
+  "freighterhull3": {
+    "finish": "plate",
+    "color": [
+      86,
+      65,
+      60
+    ],
+    "serial": "BSC 009119"
+  },
+  "freighterhull2": {
+    "finish": "hull stripe",
+    "color": [
+      63,
+      83,
+      70
+    ],
+    "serial": "BSC 008940"
+  },
+  "freighterhull4": {
+    "finish": "hull stripe",
+    "color": [
+      86,
+      65,
+      60
+    ],
+    "serial": "BSC 009298"
+  },
+  "freighter3": {
+    "finish": "portholes",
+    "color": [
+      173,
+      174,
+      173
+    ],
+    "serial": "BSC 008045"
+  }
+}

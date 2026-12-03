@@ -1,0 +1,207 @@
+{
+ "gun_melee": [
+  [
+   "gun_melee",
+   "golfclub",
+   64,
+   64,
+   false
+  ]
+ ],
+ "nightstick": [
+  [
+   "nightstick",
+   "nitestick",
+   64,
+   32,
+   false
+  ]
+ ],
+ "knife2": [
+  [
+   "knife2",
+   "knifecur",
+   64,
+   64,
+   false
+  ]
+ ],
+ "alum_bat": [
+  [
+   "alum_bat",
+   "bat",
+   128,
+   32,
+   false
+  ]
+ ],
+ "shovel": [
+  [
+   "shovel",
+   "shovel",
+   64,
+   64,
+   false
+  ]
+ ],
+ "gunpoolcue": [
+  [
+   "gunpoolcue",
+   "poolcue",
+   32,
+   32,
+   false
+  ]
+ ],
+ "gun_chainsaw2": [
+  [
+   "gun_chainsaw2",
+   "chnsaw",
+   64,
+   64,
+   false
+  ]
+ ],
+ "gun_cane": [
+  [
+   "gun_cane",
+   "gun_cane",
+   32,
+   32,
+   false
+  ]
+ ],
+ "colt_all": [
+  [
+   "colt_all",
+   "colt45",
+   64,
+   64,
+   false
+  ],
+  [
+   "colt_all",
+   "silenced",
+   64,
+   64,
+   false
+  ]
+ ],
+ "desert_eagle2": [
+  [
+   "desert_eagle2",
+   "desert_eagle",
+   64,
+   64,
+   false
+  ]
+ ],
+ "gun_chrome_shot2": [
+  [
+   "gun_chrome_shot2",
+   "chromegun",
+   64,
+   64,
+   false
+  ]
+ ],
+ "sawnoff": [
+  [
+   "sawnoff",
+   "sawnoff",
+   64,
+   64,
+   false
+  ]
+ ],
+ "gun_trigs_16col": [
+  [
+   "gun_trigs_16col",
+   "shotgspa",
+   32,
+   32,
+   false
+  ]
+ ],
+ "gun_spas12": [
+  [
+   "gun_spas12",
+   "shotgspa",
+   64,
+   64,
+   false
+  ]
+ ],
+ "micro_uzi": [
+  [
+   "micro_uzi",
+   "micro_uzi",
+   64,
+   64,
+   false
+  ]
+ ],
+ "gun_mp5_long2": [
+  [
+   "gun_mp5_LONG2",
+   "mp5lng",
+   64,
+   64,
+   false
+  ]
+ ],
+ "tec_9b": [
+  [
+   "tec_9b",
+   "tec9",
+   64,
+   64,
+   false
+  ]
+ ],
+ "ak47": [
+  [
+   "ak47",
+   "ak47",
+   64,
+   64,
+   false
+  ]
+ ],
+ "gun_m4": [
+  [
+   "gun_m4",
+   "m4",
+   64,
+   64,
+   false
+  ]
+ ],
+ "countryside_rifle": [
+  [
+   "countryside_rifle",
+   "cuntgun",
+   64,
+   64,
+   false
+  ]
+ ],
+ "gun_rocket_launcher": [
+  [
+   "gun_rocket_launcher",
+   "rocketla",
+   64,
+   64,
+   false
+  ]
+ ],
+ "heatseeker": [
+  [
+   "heatseeker",
+   "heatseek",
+   64,
+   64,
+   false
+  ]
+ ]
+}

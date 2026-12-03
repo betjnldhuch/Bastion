@@ -1,0 +1,458 @@
+{
+  "ws_doubledoor1": {
+    "index": 0,
+    "color": [
+      90,
+      109,
+      123
+    ]
+  },
+  "garargeb2": {
+    "index": 1,
+    "color": [
+      214,
+      215,
+      225
+    ]
+  },
+  "corporate3green_128": {
+    "index": 2,
+    "color": [
+      41,
+      56,
+      49
+    ]
+  },
+  "lawshopwall1b": {
+    "index": 3,
+    "color": [
+      128,
+      144,
+      120
+    ]
+  },
+  "bow_bar_entrance_door": {
+    "index": 5,
+    "color": [
+      74,
+      40,
+      33
+    ]
+  },
+  "copshop3": {
+    "index": 7,
+    "color": [
+      99,
+      81,
+      79
+    ]
+  },
+  "whitedecosfe4": {
+    "index": 8,
+    "color": [
+      214,
+      207,
+      208
+    ]
+  },
+  "whitedecosfe1": {
+    "index": 9,
+    "color": [
+      206,
+      205,
+      206
+    ]
+  },
+  "whitedecosfe2": {
+    "index": 10,
+    "color": [
+      132,
+      130,
+      126
+    ]
+  },
+  "beachwalk_law": {
+    "index": 14,
+    "color": [
+      165,
+      150,
+      131
+    ]
+  },
+  "copshop5": {
+    "index": 15,
+    "color": [
+      101,
+      81,
+      74
+    ]
+  },
+  "lombard_build2_5": {
+    "index": 16,
+    "color": [
+      132,
+      125,
+      123
+    ]
+  },
+  "lombard_build2_4": {
+    "index": 17,
+    "color": [
+      140,
+      130,
+      123
+    ]
+  },
+  "lombard_build2_2": {
+    "index": 18,
+    "color": [
+      140,
+      130,
+      123
+    ]
+  },
+  "sf_windos_13wall": {
+    "index": 19,
+    "color": [
+      121,
+      114,
+      107
+    ]
+  },
+  "sfe_arch10": {
+    "index": 20,
+    "color": [
+      181,
+      182,
+      181
+    ]
+  },
+  "calfederal5": {
+    "index": 21,
+    "color": [
+      140,
+      135,
+      129
+    ]
+  },
+  "ws_painted_doors1": {
+    "index": 22,
+    "color": [
+      186,
+      182,
+      90
+    ]
+  },
+  "sw_realty": {
+    "index": 23,
+    "color": [
+      117,
+      82,
+      74
+    ]
+  },
+  "blueshade3_64": {
+    "index": 24,
+    "color": [
+      65,
+      85,
+      101
+    ]
+  },
+  "lombard_build2_1": {
+    "index": 25,
+    "color": [
+      123,
+      119,
+      115
+    ]
+  },
+  "sf_windos_13a": {
+    "index": 26,
+    "color": [
+      115,
+      112,
+      104
+    ]
+  },
+  "sf_windos_13b": {
+    "index": 27,
+    "color": [
+      126,
+      125,
+      123
+    ]
+  },
+  "brdwalkwater_la": {
+    "index": 29,
+    "color": [
+      134,
+      142,
+      128
+    ]
+  },
+  "fillerbase01_law": {
+    "index": 31,
+    "color": [
+      164,
+      162,
+      164
+    ]
+  },
+  "fillerdoor_law": {
+    "index": 32,
+    "color": [
+      156,
+      146,
+      148
+    ]
+  },
+  "fillerbase02_law": {
+    "index": 33,
+    "color": [
+      172,
+      170,
+      172
+    ]
+  },
+  "fillerbase_law": {
+    "index": 34,
+    "color": [
+      140,
+      140,
+      140
+    ]
+  },
+  "lombard_door1": {
+    "index": 35,
+    "color": [
+      98,
+      97,
+      93
+    ]
+  },
+  "sanpiz1": {
+    "index": 36,
+    "color": [
+      247,
+      231,
+      222
+    ]
+  },
+  "sf_windos_11wall": {
+    "index": 37,
+    "color": [
+      98,
+      75,
+      79
+    ]
+  },
+  "sf_windos_11a": {
+    "index": 38,
+    "color": [
+      121,
+      111,
+      112
+    ]
+  },
+  "beachwall3_256": {
+    "index": 39,
+    "color": [
+      103,
+      115,
+      123
+    ]
+  },
+  "law_gazcoast2": {
+    "index": 40,
+    "color": [
+      134,
+      134,
+      137
+    ]
+  },
+  "law_gazcoast1": {
+    "index": 41,
+    "color": [
+      134,
+      134,
+      137
+    ]
+  },
+  "lombard_build2_3": {
+    "index": 43,
+    "color": [
+      140,
+      130,
+      123
+    ]
+  },
+  "maxhead4": {
+    "index": 44,
+    "color": [
+      146,
+      134,
+      0
+    ]
+  },
+  "sanice5": {
+    "index": 46,
+    "color": [
+      214,
+      182,
+      170
+    ]
+  },
+  "sanice4": {
+    "index": 47,
+    "color": [
+      178,
+      119,
+      74
+    ]
+  },
+  "sanice3": {
+    "index": 48,
+    "color": [
+      222,
+      211,
+      222
+    ]
+  },
+  "sancorn5": {
+    "index": 52,
+    "color": [
+      165,
+      166,
+      167
+    ]
+  },
+  "sancorn6": {
+    "index": 53,
+    "color": [
+      140,
+      151,
+      156
+    ]
+  },
+  "pierends_law": {
+    "index": 54,
+    "color": [
+      98,
+      89,
+      90
+    ]
+  },
+  "sf_backaley3": {
+    "index": 55,
+    "color": [
+      189,
+      172,
+      165
+    ]
+  },
+  "michelle_car4": {
+    "index": 56,
+    "color": [
+      195,
+      182,
+      156
+    ]
+  },
+  "law_gazcoast3": {
+    "index": 57,
+    "color": [
+      132,
+      131,
+      132
+    ]
+  },
+  "law_gazcoast4": {
+    "index": 58,
+    "color": [
+      132,
+      134,
+      134
+    ]
+  },
+  "beachut1back256": {
+    "index": 60,
+    "color": [
+      115,
+      116,
+      107
+    ]
+  },
+  "sancorn3": {
+    "index": 63,
+    "color": [
+      241,
+      193,
+      90
+    ]
+  },
+  "sancorn4": {
+    "index": 64,
+    "color": [
+      241,
+      192,
+      148
+    ]
+  },
+  "sancorn1": {
+    "index": 66,
+    "color": [
+      206,
+      150,
+      74
+    ]
+  },
+  "beachwall6_256": {
+    "index": 67,
+    "color": [
+      27,
+      37,
+      57
+    ]
+  },
+  "beachwall5_256": {
+    "index": 68,
+    "color": [
+      46,
+      44,
+      61
+    ]
+  },
+  "beachwall2_256": {
+    "index": 69,
+    "color": [
+      87,
+      134,
+      148
+    ]
+  },
+  "beachwall1_256": {
+    "index": 70,
+    "color": [
+      57,
+      101,
+      115
+    ]
+  },
+  "pierbild09_law": {
+    "index": 71,
+    "color": [
+      115,
+      146,
+      145
+    ]
+  },
+  "pierwin02_law": {
+    "index": 72,
+    "color": [
+      214,
+      158,
+      148
+    ]
+  }
+}

@@ -1,0 +1,182 @@
+{
+  "dirttracksgrass256": {
+    "finish": "ruts",
+    "color": [
+      112,
+      102,
+      82
+    ],
+    "across": false
+  },
+  "des_dirt2track": {
+    "finish": "ruts",
+    "color": [
+      142,
+      129,
+      118
+    ],
+    "across": true
+  },
+  "desmudtrail": {
+    "finish": "ruts",
+    "color": [
+      120,
+      105,
+      90
+    ],
+    "across": false
+  },
+  "des_dirttrack1": {
+    "finish": "ruts",
+    "color": [
+      189,
+      155,
+      126
+    ],
+    "across": true
+  },
+  "des_dirttrack1r": {
+    "finish": "ruts",
+    "color": [
+      186,
+      156,
+      131
+    ],
+    "across": true
+  },
+  "des_dirt2trackr": {
+    "finish": "ruts",
+    "color": [
+      148,
+      136,
+      123
+    ],
+    "across": true
+  },
+  "des_dirt2 trackl": {
+    "finish": "ruts",
+    "color": [
+      151,
+      137,
+      126
+    ],
+    "across": true
+  },
+  "des_dirttrackl": {
+    "finish": "ruts",
+    "color": [
+      186,
+      158,
+      131
+    ],
+    "across": true
+  },
+  "was_scrpyd_ground_track_crv": {
+    "finish": "ruts",
+    "color": [
+      104,
+      101,
+      90
+    ],
+    "across": false
+  },
+  "desmudtrail2": {
+    "finish": "ruts",
+    "color": [
+      123,
+      109,
+      93
+    ],
+    "across": false
+  },
+  "dirttracksforest": {
+    "finish": "ruts",
+    "color": [
+      115,
+      102,
+      79
+    ],
+    "across": false
+  },
+  "des_pave_trackstart": {
+    "finish": "ruts",
+    "color": [
+      173,
+      142,
+      117
+    ],
+    "across": true
+  },
+  "des_dirttrackx": {
+    "finish": "curve",
+    "color": [
+      189,
+      151,
+      120
+    ],
+    "across": false
+  },
+  "cw2_mounttrailblank": {
+    "finish": "ballast",
+    "color": [
+      134,
+      125,
+      107
+    ],
+    "across": false
+  },
+  "cw2_mounttrail": {
+    "finish": "ballast",
+    "color": [
+      132,
+      125,
+      106
+    ],
+    "across": false
+  },
+  "rail_stones256": {
+    "finish": "ballast",
+    "color": [
+      120,
+      115,
+      104
+    ],
+    "across": false
+  },
+  "desmudtrail3": {
+    "finish": "ballast",
+    "color": [
+      123,
+      109,
+      93
+    ],
+    "across": false
+  },
+  "railgird32bit": {
+    "finish": "girder",
+    "color": [
+      110,
+      93,
+      90
+    ],
+    "across": false
+  },
+  "ws_cogtrack": {
+    "finish": "rack",
+    "color": [
+      121,
+      118,
+      115
+    ],
+    "across": false
+  },
+  "railtrack_64": {
+    "finish": "track",
+    "color": [
+      140,
+      130,
+      120
+    ],
+    "across": false
+  }
+}
