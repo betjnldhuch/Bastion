@@ -217,5 +217,6 @@
   "ws_tunnelwall2_lod": "ws_tunnelwall2",
   "wslod_hangar2": "wallgreyred128",
   "wslodairpt_concrete": "ws_airpt_concrete",
-  "yardgrass1_lod": "yardgrass1"
+  "yardgrass1_lod": "yardgrass1",
+  "offwhitebrix_lod": "offwhitebrix"
 }
