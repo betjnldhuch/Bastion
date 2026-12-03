@@ -55,8 +55,7 @@ Json playerHeading(IPlayer& p) {
 struct Session {
     std::string token, address;
     Clock::time_point touched = Clock::now(), lastSync{}, lastAction{}, lastMove{};
-    std::optional<Vector3> walkOrigin, driveOrigin;
-    int walkWorld = -1, walkInterior = -1;
+    std::optional<Vector3> driveOrigin;
     int sequence = 0, revision = 0;
     bool kicked = false, spawnOrdered = false, driveExitOrdered = false;
     std::optional<Vector3> position, gps;
@@ -364,18 +363,11 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 return errorReply(400,"Некорректное направление.");
             if (s.touched-s.lastMove<250ms) return errorReply(429,"Слишком частые шаги.");
             const auto pos=p->getPosition();
-            if (!s.walkOrigin || s.walkWorld!=p->getVirtualWorld() || s.walkInterior!=p->getInterior()) {
-                s.walkOrigin=pos;
-                s.walkWorld=p->getVirtualWorld();
-                s.walkInterior=p->getInterior();
-            }
             // Fixed server-side step: never accept client coordinates, velocity, height or time.
             Vector3 target(pos.x+float(dx*0.45),pos.y+float(dy*0.45),pos.z);
             const auto height=walkSector_->stepHeight(pos.x,pos.y,pos.z,target.x,target.y);
             if (!height) return errorReply(403,"Проход закрыт или нет опоры.");
             target.z=*height;
-            if (glm::distance(*s.walkOrigin,target)>2.0f)
-                return errorReply(403,"Граница тестовой зоны.");
             s.lastMove=s.touched;
             s.position=target;
             // GTA yaw is 0 north and 90 west. Only the isolated movement test
@@ -499,7 +491,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
             if (bs.readUINT32(value) && ((id==RequestSpawn && (value==1 || value==2)) || (id==Spectate && value==0))) s.spawnOrdered=true;
         } else if (id==SetPos || id==SetPosZ) {
             Vector3 pos;
-            if (bs.readPosVEC3(pos)) { s.position=pos; s.walkOrigin.reset(); }
+            if (bs.readPosVEC3(pos)) s.position=pos;
         } else if (id==SetMapIcon) {
             // Bastion gps.inc reserves map icon slot 99 (waypoint type 41).
             uint8_t slot, type;
