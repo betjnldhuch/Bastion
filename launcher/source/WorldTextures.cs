@@ -27,7 +27,7 @@ namespace BastionLauncher
                 string[] rows = lines.Where(s => s.StartsWith("pc ")).ToArray();
                 if (rows.Length == 0) throw new InvalidDataException("Нет пакетов ПК.");
                 string stamp = Path.Combine(state, "archive.txt");
-                string identity = File.GetLastWriteTimeUtc(img).Ticks.ToString() + "/" + new FileInfo(img).Length;
+                string identity = ArchiveIdentity(gta,img);
                 bool valid = File.Exists(stamp) && File.ReadAllText(stamp) == identity;
                 if (!valid) foreach (string marker in Directory.GetFiles(state, "auto-pc-*.zip.ok")) File.Delete(marker);
                 int index = 0;
@@ -50,7 +50,7 @@ namespace BastionLauncher
                         if (Sha256File(tmp) != f[2]) throw new InvalidDataException("Не совпала контрольная сумма текстур.");
                         ApplyWorldBundle(gta, img, tmp);
                         File.WriteAllText(marker, f[2]);
-                        File.WriteAllText(stamp, File.GetLastWriteTimeUtc(img).Ticks + "/" + new FileInfo(img).Length);
+                        File.WriteAllText(stamp, ArchiveIdentity(gta,img));
                     }
                     finally { if (File.Exists(tmp)) File.Delete(tmp); }
                 }
@@ -59,8 +59,9 @@ namespace BastionLauncher
 
         static void ApplyWorldBundle(string gta, string img, string zip)
         {
+            bool modLoader = File.Exists(Path.Combine(gta, "modloader.asi"));
             using (ZipArchive bundle = ZipFile.OpenRead(zip))
-            using (FileStream archive = new FileStream(img, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            using (FileStream archive = new FileStream(img, FileMode.Open, modLoader ? FileAccess.Read : FileAccess.ReadWrite, FileShare.None))
             {
                 int count;
                 var directory = ReadDir(archive, out count).ToDictionary(e => e.Name, StringComparer.OrdinalIgnoreCase);
@@ -86,6 +87,24 @@ namespace BastionLauncher
                             BitConverter.ToUInt32(data,4) != data.Length-12) throw new InvalidDataException("Повреждена текстура.");
                         patches.Add(name,data);
                     }
+                    string overlay = Path.Combine(gta,"modloader","Bastion-World",group.Key);
+                    if (modLoader)
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(overlay));
+                        byte[] prior = File.Exists(overlay) ? File.ReadAllBytes(overlay) : original;
+                        byte[] next = MergeWorldDictionary(prior,patches);
+                        if (!prior.SequenceEqual(next) || !File.Exists(overlay))
+                        {
+                            string saved = Path.Combine(gta, BackupDir, "world-overlays", group.Key);
+                            if (File.Exists(overlay) && !File.Exists(saved))
+                            {
+                                Directory.CreateDirectory(Path.GetDirectoryName(saved));
+                                StoreWorldFile(saved,prior);
+                            }
+                            StoreWorldFile(overlay,next);
+                        }
+                        continue;
+                    }
                     byte[] updated = MergeWorldDictionary(original,patches);
                     string backup = Path.Combine(gta,BackupDir,"models","gta3.img",group.Key);
                     Directory.CreateDirectory(Path.GetDirectoryName(backup));
@@ -98,10 +117,14 @@ namespace BastionLauncher
                         entry.Offset=Append(archive,updated); archive.Flush(true);
                         entry.Sectors=sectors; WriteDirEntry(archive,entry); archive.Flush(true);
                     }
-                    string overlay = Path.Combine(gta,"modloader","Bastion-World",group.Key);
-                    if (File.Exists(overlay)) StoreWorldFile(overlay,MergeWorldDictionary(File.ReadAllBytes(overlay),patches));
                 }
             }
+        }
+
+        static string ArchiveIdentity(string gta, string img)
+        {
+            bool overlay = File.Exists(Path.Combine(gta,"modloader.asi"));
+            return File.GetLastWriteTimeUtc(img).Ticks + "/" + new FileInfo(img).Length + "/" + (overlay ? Directory.Exists(Path.Combine(gta,"modloader","Bastion-World")).ToString() : "IMG");
         }
 
         static byte[] MergeWorldDictionary(byte[] data, Dictionary<string,byte[]> patches)
