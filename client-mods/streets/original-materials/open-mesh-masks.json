@@ -97,5 +97,138 @@
   "railmesh_64": {
     "libertyhi": "",
     "wastebin": "ladderbase3_64"
+  },
+  "hangingwires1": {
+    "a51_stores": "hangingwires1alpha",
+    "satdish": "hangingwires1alpha"
+  },
+  "awirex2": {
+    "bar_chainlink": "awirex2a",
+    "cecuntetunnel": "awirex2_m",
+    "cunte_wires": "awirex2_m",
+    "des_nwtown": "awirex2a",
+    "fencehaiti": "awirex2a"
+  },
+  "telewires_law": {
+    "barrio1_lae": "telewires_law_m",
+    "cables_sfe": "telewires_law_m",
+    "cables_sfn": "telewires_law_m",
+    "cinemart_alpha": "telewires_law_m",
+    "cranes_dyn2": "telewires_law_m",
+    "cunte_wires": "telewires_law_m",
+    "cw_wires2cs_t": "telewires_law_m",
+    "des_clifftown": "telewires_law_m",
+    "des_miscbits": "telewires_law_m",
+    "des_quarrycrane": "telewires_law_m",
+    "des_telescopestuff": "telewires_law_m",
+    "des_wires": "telewires_law_m",
+    "desn2_alphabits": "telewires_law_m",
+    "eastlstr2_lae2": "telewires_law_m",
+    "eastlstr_lae2": "telewires_law_m",
+    "gravblokmast": "telewires_law_m",
+    "hub_alpha": "telewires_law_m",
+    "imrancomp_las2": "telewires_law_m",
+    "lae2coast_alpha": "telewires_law_m",
+    "laealpha": "telewires_law_m",
+    "lahills_wiresnshit3": "telewires_law_m",
+    "lahillstr_lawn": "telewires_law_m",
+    "mulveg2lahills": "telewires_law_m",
+    "pierb_law2": "telewires_law_m",
+    "sunstrans_law2": "telewires_law_m",
+    "telewirelawn": "telewires_law_m",
+    "vegasneon": "telewires_law_m",
+    "vgseneonwires": "telewires_law_m",
+    "wires_sfs": "telewires_law_m",
+    "wiresetc2_las": "telewires_law_m",
+    "wiresetc_las": "telewires_law_m",
+    "wiresetc_las2": "telewires_law_m",
+    "wong_twx": "telewires_law_m"
+  },
+  "wire2": {
+    "bball_hpx": "wire",
+    "cuntplntfnce": "wire",
+    "santamonhus": "wire",
+    "santamonhus1": "wire",
+    "vgsbballnet1": "wire",
+    "vgwestrailrd": "wire"
+  },
+  "telewireslong": {
+    "beafron2_law2": "telewireslong2a",
+    "cunte_wires": "telewireslonga",
+    "cw_wires2cs_t": "telewireslonga",
+    "des_stwnsigns1": "telewireslonga",
+    "des_wires": "telewireslonga",
+    "desn2_alphabits": "telewireslonga",
+    "eastlstr2_lae2": "telewireslonga",
+    "eastlstr_lae2": "telewireslonga",
+    "hub_alpha": "telewireslonga",
+    "lae2_alphabits": "telewireslonga",
+    "lae2coast_alpha": "telewireslonga",
+    "laealpha": "telewireslonga",
+    "lahillstr_lawn": "telewireslonga",
+    "mulveg2lahills": "telewireslonga",
+    "pierb_law2": "telewireslong2a",
+    "telewirelawn": "telewireslonga",
+    "wires_sfs": "telewireslonga"
+  },
+  "dt_overwire_t": {
+    "cables_sfe": "dt_overwire_alpha",
+    "cables_sfw": "dt_overwire_alpha",
+    "pier_law": "dt_overwire_alpha"
+  },
+  "hangingwires2": {
+    "cecuntetunnel": "hangingwires2_alpha",
+    "indust_lax": "hangingwires2_alpha",
+    "telegraph": "hangingwires2_alpha",
+    "transformer_sfs": "hangingwires2_alpha",
+    "vgstlgraphpole": "hangingwires2_alpha"
+  },
+  "telewireslong2": {
+    "cunte_wires": "telewireslong2a",
+    "cuntywire": "telewireslonga",
+    "des_stwnsigns1": "telewireslong2a",
+    "des_wires": "telewireslong2a",
+    "desn2_alphabits": "telewireslong2a",
+    "lae2coast_alpha": "telewireslong2a",
+    "laealpha": "telewireslong2a",
+    "sunstrans_law2": "telewireslong2a",
+    "wiresetc2_las": "telewireslonga",
+    "wiresetc_las": "telewireslonga",
+    "wiresetc_las2": "telewireslonga"
+  },
+  "kmb_wiresc": {
+    "kmb_atmx": "kmb_wiresA"
+  },
+  "vgntelewires1": {
+    "vegasneon": "vgntelewires1a",
+    "vegasntwires": "vgntelewires1a",
+    "vgseneonwires": "vgntelewires1a",
+    "vgsstwires": "vgntelewires1a"
+  },
+  "wire_sm": {
+    "vgetrainfnce": "wire_sm_a",
+    "vgnntrainfnce": "wire_sm_a",
+    "vgnpwrmainbld": "wire_sm_a",
+    "vgnshopnmall": "wire_sm_a"
+  },
+  "ws_telwiresnew1": {
+    "wires_sfs": "ws_telwiresnew1_M"
+  },
+  "ws_leccyfncetop": {
+    "airfence_sfse": "ws_leccyfncetop_m",
+    "airprtrunway_las": "ws_leccyfncetop_m",
+    "cunteroads1": "ws_leccyfncetop_m",
+    "elecfence_bar": "ws_leccyfncetop_m",
+    "fedmint_sfs": "ws_leccyfncetop_m",
+    "gategen": "ws_leccyfncetop_m",
+    "navybasefence": "ws_leccyfncetop_m",
+    "vegasnefnc": "ws_leccyfncetop_m",
+    "vgsn_fncelec_pst": "ws_leccyfncetop_m",
+    "vgsselecfence": "ws_leccyfncetop_m",
+    "wiresnshit": "ws_leccyfncetop_m"
+  },
+  "vgsnelec_fence_lod": {
+    "vegasnlod4": "vgsNelec_fencea_lod",
+    "vgsseleclod": "vgsNelec_fencea_lod"
   }
 }
