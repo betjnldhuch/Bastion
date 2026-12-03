@@ -296,5 +296,33 @@
   },
   "seville": {
     "tags_laseville": ""
+  },
+  "sl_dtwinlights3": {
+    "nightlights1_lan2": "sl_dtwinlights3a"
+  },
+  "sl_dtwinlights1": {
+    "nightlights1_lan2": "sl_dtwinlights1a",
+    "nightlights1_law2": "sl_dtwinlights1a",
+    "nitelites_lae2": "sl_dtwinlights1a",
+    "nitelites_law": "sl_dtwinlights1a",
+    "nitewin_lan": "sl_dtwinlights1a",
+    "sunstr_lawn": "sl_dtwinlights1a"
+  },
+  "sl_dtwinlights2": {
+    "nightlts_lae": "sl_dtwinlights2a",
+    "vgsnnitwin": "sl_dtwinlights2a"
+  },
+  "sfnitewindows": {
+    "nitelites": "sfnitewindow_alfa",
+    "sfwngtlites": "sfnitewindow_alfa",
+    "vgsenitwin": "sfnitewindow_alfa"
+  },
+  "nitwin01_la": {
+    "nitelites_lae2": "nitwi1_LA_m",
+    "nitewin_lan": "nitwi1_LA_m"
+  },
+  "neonwin1": {
+    "nitewin_lan": "neonwin1_M",
+    "nitewin_las": "neonwin1_M"
   }
 }
