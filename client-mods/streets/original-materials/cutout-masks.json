@@ -135,5 +135,166 @@
   },
   "pinelo128": {
     "gta_tree_oldpine": ""
+  },
+  "sm_agave_1": {
+    "airportdetail": "sm_Agave_1_a",
+    "arprtxxref_las": "sm_Agave_1_a",
+    "beach_las": "sm_Agave_1_a",
+    "beach_las2": "sm_Agave_1_a",
+    "beacliff_law2": "sm_Agave_1_a",
+    "burnsalpha": "sm_Agave_1_a",
+    "cinemart_alpha": "sm_Agave_1_a",
+    "cityhall_tr_lan": "sm_Agave_1_a",
+    "civic01_lan": "sm_Agave_1_a",
+    "civic02_lan": "sm_Agave_1_a",
+    "ctscene_las": "sm_Agave_1_a",
+    "fosterflowers": "sm_Agave_1_a",
+    "griffobs_las": "sm_Agave_1_a",
+    "gta_deserttrees": "",
+    "gta_procdesert": "sm_Agave_1_a",
+    "hub_alpha": "sm_Agave_1_a",
+    "idlewood6_tr": "sm_Agave_1_a",
+    "lae2coast_alpha": "sm_Agave_1_a",
+    "laealpha": "sm_Agave_1_a",
+    "lanblokc": "sm_Agave_1_a",
+    "lawalphav": "sm_Agave_1_a",
+    "lawnbush": "sm_Agave_1_a",
+    "rodeo04_law2": "sm_Agave_1_a",
+    "sunstrans_law2": "sm_Agave_1_a",
+    "vegashse5": "sm_Agave_1_a",
+    "vegashse6": "sm_Agave_1_a",
+    "vegashse7": "sm_Agave_1_a",
+    "vegassvehse7": "sm_Agave_1_a",
+    "vgnglfcrse1": "sm_Agave_1_a",
+    "vgsscollege": "sm_Agave_1_a",
+    "vgssland03": "sm_Agave_1_a",
+    "vgsswarehse01": "sm_Agave_1_a",
+    "wiresetc2_las": "sm_Agave_1_a",
+    "wiresetc_las": "sm_Agave_1_a",
+    "wiresetc_las2": "sm_Agave_1_a"
+  },
+  "dead_agave": {
+    "eastlstr2_lae2": "sm_Agave_1_a",
+    "hub_alpha": "sm_Agave_1_a",
+    "lae2coast_alpha": "sm_Agave_1_a",
+    "laealpha": "sm_Agave_1_a",
+    "lawnbush": "sm_Agave_1_a",
+    "stormd_fill": "sm_Agave_1_a",
+    "stormd_filllas2": "sm_Agave_1_a",
+    "sunrise05_lawn": "sm_Agave_1_a",
+    "wiresetc_las2": "sm_Agave_1_a"
+  },
+  "starflower2": {
+    "bistro_plants": "",
+    "cityhall_tr_lan": "starflower2A",
+    "fosterflowers": "starflower2A",
+    "gta_procflowers": "starflower2A",
+    "laealpha": "starflower2A",
+    "law_coffintxd": "starflower2A",
+    "lawalphav": "starflower2A",
+    "sfeship1": "starflower2A",
+    "sfxref": "starflower2A",
+    "sunstrans_law2": "starflower2A",
+    "triadbush_lvs": "starflower2A",
+    "vegashse2": "starflower2A",
+    "vegashse5": "starflower2A",
+    "vegashse6": "starflower2A",
+    "vegashse7": "starflower2A",
+    "vegassvehse7": "starflower2A",
+    "vegstadplants": "starflower2A",
+    "vgndwntwn2": "starflower2A",
+    "vgnglfcrse1": "starflower2A",
+    "vgsebushes": "starflower2A",
+    "vgseflowers": "starflower2A"
+  },
+  "bevflower2": {
+    "airport2": "bevflower1_M",
+    "lahills_wiresnshit3": "bevflower1_M"
+  },
+  "starflower4": {
+    "bistro_plants": "",
+    "cityhall_tr_lan": "starflower4A",
+    "fosterflowers": "starflower4A",
+    "gta_procflowers": "starflower4A",
+    "laealpha": "starflower4A",
+    "lawalphav": "starflower2A",
+    "rodeo04_law2": "starflower4A",
+    "sfxref": "starflower4A",
+    "triadbush_lvs": "starflower4A",
+    "vegashse5": "starflower4A",
+    "vegashse6": "starflower4A",
+    "vegashse7": "starflower4A",
+    "vegassvehse7": "starflower4A",
+    "vegstadplants": "starflower4A",
+    "vgndwntwn2": "starflower4A",
+    "vgnglfcrse1": "starflower4A",
+    "vgsebushes": "starflower4A",
+    "vgseflowers": "starflower4A",
+    "vgsn_flowers": "starflower4A"
+  },
+  "kbplanter_plants1": {
+    "airport2": "kbplanter_plants1_alpha",
+    "centralresac1": "kbplanter_plants1_alpha",
+    "hub_alpha": "kbplanter_plants1_alpha",
+    "lae2coast_alpha": "kbplanter_plants1_alpha",
+    "laealpha": "kbplanter_plants1_alpha",
+    "lawnbush": "kbplanter_plants1_alpha",
+    "sunrise05_lawn": "kbplanter_plants1_alpha",
+    "sw_diner1": "kbplanter_plants1_alpha",
+    "veg_leaves": "",
+    "veg_leavesplnt": ""
+  },
+  "spruce1": {
+    "gta_proc_grassland": "spruce1a",
+    "gtatreesh04": ""
+  },
+  "newtreeleavesb128": {
+    "gta_tree_boak": "",
+    "sfxref": "newtreeleaves128a",
+    "vgsbikesclint": "newtreeleavesb128a"
+  },
+  "oakleaf1": {
+    "gta_proc_grassland": "oakleaf1a",
+    "gtatreesh": ""
+  },
+  "oakleaf2": {
+    "gtatreesh": ""
+  },
+  "sm_redwood_branch": {
+    "gta_tree_pine": "",
+    "mtbtrackcs_t": "sm_redwood_branch_a"
+  },
+  "grove": {
+    "tags2_lalae": "",
+    "tags_laazteca": "",
+    "tags_lafront": "",
+    "tags_lakilo": "",
+    "tags_larifa": "",
+    "tags_larollin": "",
+    "tags_laseville": "",
+    "tags_latemple": "",
+    "tags_lavagos": ""
+  },
+  "vagos": {
+    "tags_lavagos": ""
+  },
+  "kilotray": {
+    "tags_lakilo": ""
+  },
+  "frontyard": {
+    "tags2_lalae": "",
+    "tags_lafront": ""
+  },
+  "rollin": {
+    "tags_larollin": ""
+  },
+  "aztecas": {
+    "tags_laazteca": ""
+  },
+  "temple": {
+    "tags_latemple": ""
+  },
+  "seville": {
+    "tags_laseville": ""
   }
 }
