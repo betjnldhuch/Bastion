@@ -11,6 +11,7 @@ inventory=json.loads((root/'inventory.json').read_bytes())
 repo=root.parents[1]/'tools'
 sys.path.insert(0,str(repo))
 import build_streets as encoder
+from txdpatch import native as native_rgba
 from cutout_alpha import refine_cutout_alpha
 src=root/'png';src.mkdir(exist_ok=True)
 encoder.SOURCE=src
@@ -250,6 +251,9 @@ cutout_masks = json.loads((root/'cutout-masks.json').read_bytes())
 display_prompts=json.loads((root/'display-window-prompts.json').read_bytes())
 recipes['display_windows']=tuple(display_prompts)
 recipes['airport_art']=tuple(json.loads((root/'airport-art.json').read_bytes()))
+world_assets=json.loads((root/'bastion-world-assets.json').read_bytes())
+recipes['world_opaque']=tuple(world_assets['opaque'])
+recipes['world_cutout']=tuple(world_assets['masks'])
 recipes['roof_landmarks']=tuple(json.loads((root/'roof-landmarks.json').read_bytes()))
 recipes['city_ground']=tuple(json.loads((root/'city-ground.json').read_bytes())['keys'])
 recipes['industrial_blocks']=tuple(json.loads((root/'industrial-blocks.json').read_bytes())['keys'])
@@ -266,7 +270,7 @@ recipes['plant_cutout'] = tuple(cutout_masks)
 recipes['palm_bark'] = tuple(json.loads((root/'palm-bark-prompts.json').read_bytes()))
 mesh_masks = json.loads((root/'open-mesh-masks.json').read_bytes())
 recipes['metal_mesh'] = tuple(mesh_masks)
-native_masks = {**cutout_masks, **mesh_masks}
+native_masks = {**cutout_masks, **mesh_masks, **world_assets['masks']}
 for key, masks in cutout_masks.items():
     for name, dictionary, *_ in inventory[key]:
         encoder.MASK_NAMES[name] = next((mask for mask in masks.values() if mask), name)
@@ -300,7 +304,7 @@ def make(n,f,w,h):
             image = source.convert('RGB')
             image.thumbnail((w,h), Image.Resampling.LANCZOS)
             return image
-    if f in ('plant_cutout', 'metal_mesh', 'palm_bark', 'display_windows', 'city_sign_art', 'hotel_facade_art', 'airport_art', 'airport_wayfinding', 'airport_finish', 'terminal_structure', 'city_junction', 'rail_network', 'outdoor_posters', 'suburban_housing', 'industrial_blocks', 'city_ground', 'roof_landmarks'):
+    if f in ('plant_cutout', 'metal_mesh', 'palm_bark', 'display_windows', 'city_sign_art', 'hotel_facade_art', 'airport_art', 'airport_wayfinding', 'airport_finish', 'terminal_structure', 'city_junction', 'rail_network', 'outdoor_posters', 'suburban_housing', 'industrial_blocks', 'city_ground', 'roof_landmarks', 'world_opaque', 'world_cutout'):
         with Image.open(src/(n+'.png')) as image:
             return image.copy()
     if f == "wire_mesh":
@@ -503,7 +507,7 @@ stamp.update(PIL.__version__.encode())
 signature=stamp.hexdigest().encode()
 # Metal meshes always use DXT5. Dictionary-specific mask names are patched
 # for each output slot, including payloads read from the previous bundle.
-for key, masks in mesh_masks.items():
+for key, masks in {**mesh_masks, **world_assets['masks']}.items():
     for name, dictionary, *_ in inventory[key]:
         encoder.MASK_NAMES[name] = next((value for value in masks.values() if value), name)
 reused=0
@@ -517,7 +521,7 @@ with ExitStack() as stack:
     for family,keys in recipes.items():
         for key in keys:
             slots=inventory.get(key,[])
-            alpha = family in ('wire_mesh','plant_cutout','metal_mesh')
+            alpha = family in ('wire_mesh','plant_cutout','metal_mesh','world_cutout')
             if not slots or any(bool(t[4]) != alpha for t in slots):continue
             ratios={round(t[2]/t[3],5) for t in slots}
             if key == 'rooftiles1':
@@ -562,7 +566,9 @@ with ExitStack() as stack:
                 paths=[f'PC/pack/models/gta3.img/{d}.txd/{n}.tex' for name,d,*_ in slots if name==n]
                 old_path=next((p for p in paths if cached and p in previous.NameToInfo
                                and not (key=='rooftiles1' and '/lodcunty.txd/' in p)),None)
-                if old_path:
+                if key in world_assets['masks']:
+                    payload=native_rgba(n,'',im,0x1106,encoder.RW_VERSION)
+                elif old_path:
                     payload=previous.read(old_path)
                 else:
                     native_source=src/(n+'.png')
@@ -586,7 +592,7 @@ with ExitStack() as stack:
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
     z.writestr('source/encoder.sha256',signature)
-    for dependency in ('roof-landmarks.json','city-ground.json','industrial-blocks.json','suburban-housing.json','outdoor-posters.json','rail-network.json','city-junctions.json','terminal-structures.json','airport-finishes.json','airport-wayfinding.json','airport-art.json','hotel-facade-art.json','city-sign-art.json','display-window-prompts.json','distant_housing.py','housing-distance.json','distant_roads.py','distant-roads.json','palm-bark-prompts.json','civic_placards.py','service_surfaces.py','open-mesh-masks.json','depot_shops.py','depot-specs.json','boardwalk_fronts.py','boardwalk-specs.json','pier-art-prompts.json','east_blocks.py','east-block-specs.json','fremont_trim.py','fremont-specs.json','marine_fittings.py','marine-specs.json','victorian_houses.py','victorian-specs.json','roof_decks.py','deck-specs.json','city_venues.py','venue-specs.json','pool_materials.py','pool-specs.json','site_notices.py','notice-specs.json','city_kitchens.py','kitchen-specs.json','salvage_yard.py','yard-specs.json','rubble-tile.png','litter-tile.png','waste-prompts.json','traffic_fixtures.py','traffic-specs.json','street_kiosks.py','kiosk-specs.json','city_equipment.py','equipment-specs.json','port_fittings.py','port-specs.json','bridge_works.py','bridge-specs.json','shared_surfaces.py','shared-specs.json','shop_shades.py','shade-specs.json','skull-rock-prompt.txt','warehouse_cases.py','case-specs.json','city_vents.py','vent-specs.json','matched-layouts.json','city_gardens.py','garden-specs.json','sports.py','sport-specs.json','city_tanks.py','tank-specs.json','metalwork.py','metalwork-specs.json','quarries.py','quarry-specs.json','city_fabrics.py','fabric-specs.json','city_lighting.py','lighting-specs.json','poster-prompts.json','city_piers.py','pier-specs.json','tideline-prompt.txt','city_transit.py','transit-specs.json','city_floors.py','city-floors.json','city_doors.py','door-specs.json','urban_roofs.py','urban-roofs.json','city_fronts.py','city-facades.json','cutout_alpha.py','cutout-masks.json','cutout-prompts.json','freight.py','freight-specs.json','street-expansion.json','utility_surfaces.py','utility-specs.json','fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
+    for dependency in ('bastion-world-assets.json','roof-landmarks.json','city-ground.json','industrial-blocks.json','suburban-housing.json','outdoor-posters.json','rail-network.json','city-junctions.json','terminal-structures.json','airport-finishes.json','airport-wayfinding.json','airport-art.json','hotel-facade-art.json','city-sign-art.json','display-window-prompts.json','distant_housing.py','housing-distance.json','distant_roads.py','distant-roads.json','palm-bark-prompts.json','civic_placards.py','service_surfaces.py','open-mesh-masks.json','depot_shops.py','depot-specs.json','boardwalk_fronts.py','boardwalk-specs.json','pier-art-prompts.json','east_blocks.py','east-block-specs.json','fremont_trim.py','fremont-specs.json','marine_fittings.py','marine-specs.json','victorian_houses.py','victorian-specs.json','roof_decks.py','deck-specs.json','city_venues.py','venue-specs.json','pool_materials.py','pool-specs.json','site_notices.py','notice-specs.json','city_kitchens.py','kitchen-specs.json','salvage_yard.py','yard-specs.json','rubble-tile.png','litter-tile.png','waste-prompts.json','traffic_fixtures.py','traffic-specs.json','street_kiosks.py','kiosk-specs.json','city_equipment.py','equipment-specs.json','port_fittings.py','port-specs.json','bridge_works.py','bridge-specs.json','shared_surfaces.py','shared-specs.json','shop_shades.py','shade-specs.json','skull-rock-prompt.txt','warehouse_cases.py','case-specs.json','city_vents.py','vent-specs.json','matched-layouts.json','city_gardens.py','garden-specs.json','sports.py','sport-specs.json','city_tanks.py','tank-specs.json','metalwork.py','metalwork-specs.json','quarries.py','quarry-specs.json','city_fabrics.py','fabric-specs.json','city_lighting.py','lighting-specs.json','poster-prompts.json','city_piers.py','pier-specs.json','tideline-prompt.txt','city_transit.py','transit-specs.json','city_floors.py','city-floors.json','city_doors.py','door-specs.json','urban_roofs.py','urban-roofs.json','city_fronts.py','city-facades.json','cutout_alpha.py','cutout-masks.json','cutout-prompts.json','freight.py','freight-specs.json','street-expansion.json','utility_surfaces.py','utility-specs.json','fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
 with zipfile.ZipFile(pending) as z:
     assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
