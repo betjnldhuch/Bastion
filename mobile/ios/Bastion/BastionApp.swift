@@ -32,12 +32,13 @@ struct LauncherView: View {
                         Text("Ник персонажа").font(.headline)
                         TextField("Имя_Фамилия латиницей", text: $nickname)
                             .accessibilityIdentifier("nickname")
+                            .keyboardType(.asciiCapable)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .textContentType(.nickname).focused($editingNick)
                             .submitLabel(.done).onSubmit { editingNick = false }
                             .padding(13).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
-                        if !nickname.isEmpty && !Catalog.validNickname(nickname) {
-                            Text("Например, Ivan_Petrov. От 6 до 24 латинских букв со знаком подчёркивания.")
+                        if !Catalog.validNickname(nickname) {
+                            Text("Для входа введи ник по образцу Ivan_Petrov. Имя и фамилия начинаются с заглавной латинской буквы, остальные буквы строчные. Всего 6–24 символа.")
                                 .font(.footnote).foregroundStyle(gold)
                         }
                     }
