@@ -39,6 +39,14 @@ void rows(const Bytes& data, Visit visit) {
         line = trim(lower(line.substr(0, comment)));
         if (line.empty()) continue;
         if (line.find(',') == std::string::npos) { section = line == "end" ? "" : line; continue; }
+        if (section == "cars") {
+            // Mobile IDEs also use tabs between the model and dictionary.
+            std::replace(line.begin(), line.end(), ',', ' ');
+            std::istringstream fields(line);
+            std::vector<std::string> definition(3);
+            if (fields >> definition[0] >> definition[1] >> definition[2]) visit(section, definition);
+            continue;
+        }
         std::istringstream fields(line);
         std::vector<std::string> row;
         for (std::string field; std::getline(fields, field, ',');) row.push_back(trim(field));
