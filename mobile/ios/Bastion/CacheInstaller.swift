@@ -5,16 +5,25 @@ import ZIPFoundation
 enum CacheInstaller {
     static let formats: Set<String> = ["ide", "ipl", "img", "dir", "dff", "png", "btx", "txd", "toc", "dat", "txt"]
 
-    static func unpack(_ source: URL, into root: URL, digest: String?) throws {
+    enum Progress {
+        case verifying(UInt64), extracting(UInt64)
+    }
+
+    static func unpack(_ source: URL, into root: URL, digest: String?,
+                       progress: @escaping (Progress) -> Void) throws {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         if let digest {
             let input = try FileHandle(forReadingFrom: source)
             defer { try? input.close() }
             var hash = SHA256()
+            var checked: UInt64 = 0
+            progress(.verifying(0))
             while let bytes = try input.read(upToCount: 1024 * 1024), !bytes.isEmpty {
                 try Task.checkCancellation()
                 hash.update(data: bytes)
+                checked += UInt64(bytes.count)
+                if checked.isMultiple(of: 8 * 1024 * 1024) { progress(.verifying(checked)) }
             }
             guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == digest else {
                 throw CocoaError(.fileReadCorruptFile)
@@ -23,6 +32,8 @@ enum CacheInstaller {
         let archive = try Archive(url: source, accessMode: .read)
         let fm = FileManager.default
         var written: UInt64 = 0
+        var reported: UInt64 = 0
+        progress(.extracting(0))
         let budget: UInt64 = 12 * 1024 * 1024 * 1024
         for entry in archive where entry.type == .file {
             try Task.checkCancellation()
@@ -43,6 +54,10 @@ enum CacheInstaller {
                 guard UInt64(chunk.count) <= entry.uncompressedSize - count else { throw CocoaError(.fileReadCorruptFile) }
                 try output.write(contentsOf: chunk)
                 count += UInt64(chunk.count)
+                if written + count - reported >= 8 * 1024 * 1024 {
+                    reported = written + count
+                    progress(.extracting(reported))
+                }
             }
             guard crc == entry.checksum, count == entry.uncompressedSize else { throw CocoaError(.fileReadCorruptFile) }
             written += count

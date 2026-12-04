@@ -122,6 +122,7 @@ struct RoleplayView: View {
     @StateObject private var localMap: LocalMapSession
     @State private var selectingMap = false
     @State private var mapPickerError = ""
+    @State private var cacheInstallation: Task<Void, Never>?
     @State private var mapZoom = 1.0
     @State private var walkingIntent: WalkIntent?
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
@@ -162,6 +163,14 @@ struct RoleplayView: View {
         let selected = ([world?.skin].compactMap { $0 } + visible).filter { skins.insert($0).inserted }.prefix(8)
         return ModelRequest(version: localMap.version, models: models.sorted().map(StreamedModel.vehicle)
                             + selected.sorted().map(StreamedModel.pedestrian))
+    }
+
+    private func installCache(file: URL? = nil, package: CachePackage? = nil) {
+        guard cacheInstallation == nil else { return }
+        cacheInstallation = Task { @MainActor in
+            defer { cacheInstallation = nil }
+            await localMap.install(file: file, package: package)
+        }
     }
 
     var body: some View {
@@ -351,10 +360,17 @@ struct RoleplayView: View {
                         if let cachePackage, localMap.installedDigest != cachePackage.sha256 {
                             Button(localMap.installedDigest == nil ? "Скачать и установить карту" : "Обновить карту") {
                                 mapPickerError = ""
-                                Task { await localMap.install(package: cachePackage) }
+                                installCache(package: cachePackage)
                             }.disabled(localMap.opening)
                         }
-                        if localMap.opening { ProgressView() }
+                        if localMap.opening {
+                            HStack {
+                                ProgressView()
+                                if let cacheInstallation {
+                                    Button("Отменить установку") { cacheInstallation.cancel() }
+                                }
+                            }
+                        }
                         Button {
                             mapPickerError = ""
                             selectingMap = true
@@ -399,11 +415,12 @@ struct RoleplayView: View {
             }
             .fileImporter(isPresented: $selectingMap, allowedContentTypes: [.folder, .zip]) { result in
                 switch result {
-                case .success(let url): Task {
-                    if url.hasDirectoryPath { await localMap.open(url) }
-                    else if url.pathExtension.lowercased() == "zip" { await localMap.install(file: url) }
-                    else { await localMap.open(url) }
-                }
+                case .success(let url):
+                    if !url.hasDirectoryPath && url.pathExtension.lowercased() == "zip" {
+                        installCache(file: url)
+                    } else {
+                        Task { await localMap.open(url) }
+                    }
                 case .failure(let error):
                     if (error as NSError).code != NSUserCancelledError { mapPickerError = error.localizedDescription }
                 }
@@ -416,7 +433,7 @@ struct RoleplayView: View {
                 await localMap.show(viewMode == 0 ? MapRegionKey(session.state) : nil)
             }
             .onChange(of: phase) { if $0 != .active { walkingIntent = nil }; if $0 == .background { session.leave() } }
-            .onDisappear { walkingIntent = nil; session.leave() }
+            .onDisappear { cacheInstallation?.cancel(); walkingIntent = nil; session.leave() }
         }
     }
 

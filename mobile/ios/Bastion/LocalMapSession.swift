@@ -141,13 +141,28 @@ final class LocalMapSession: ObservableObject {
             options.isExcludedFromBackup = true
             try folder.setResourceValues(options)
             let destination = folder
+            var reporter: AsyncStream<CacheInstaller.Progress>.Continuation!
+            let updates = AsyncStream<CacheInstaller.Progress>(bufferingPolicy: .bufferingNewest(1)) { reporter = $0 }
+            let progress = reporter!
+            let display = Task { @MainActor in
+                for await update in updates {
+                    switch update {
+                    case .verifying(let bytes): message = "Проверяю архив · \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))"
+                    case .extracting(let bytes): message = "Распаковываю · \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))"
+                    }
+                }
+            }
+            defer { display.cancel() }
             let work = Task.detached(priority: .utility) {
-                try CacheInstaller.unpack(source, into: destination, digest: package?.sha256)
+                defer { progress.finish() }
+                try CacheInstaller.unpack(source, into: destination, digest: package?.sha256) { progress.yield($0) }
+                try Task.checkCancellation()
                 return try LocalMapReader(destination)
             }
             let candidate = try await withTaskCancellationHandler(operation: { try await work.value },
                                                                   onCancel: { work.cancel() })
             let count = await candidate.count
+            await display.value
             try Task.checkCancellation()
             guard count > 0 else { throw CocoaError(.fileReadCorruptFile) }
             let bookmark = try folder.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -168,7 +183,7 @@ final class LocalMapSession: ObservableObject {
             message = "Карта установлена. Размещено объектов: \(count)."
             if let old { try? fm.removeItem(at: base.appendingPathComponent(old.uuidString)) }
         } catch {
-            message = "Установить игровые данные не удалось. \(error.localizedDescription)"
+            message = Task.isCancelled ? "Установка отменена." : "Установить игровые данные не удалось. \(error.localizedDescription)"
         }
     }
 
