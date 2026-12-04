@@ -146,6 +146,13 @@ final class BastionCoreTests: XCTestCase {
         {"name":"Legacy_Player","x":3,"y":4}]}
         """#
         let world = try JSONDecoder().decode(WorldSnapshot.self,from:Data(payload.utf8))
+        XCTAssertFalse(world.canWalk)
+        for flag in ["testWalking", "stationWalking"] {
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
+            json[flag] = true
+            let enabled = try JSONDecoder().decode(WorldSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
+            XCTAssertTrue(enabled.canWalk)
+        }
         XCTAssertEqual(world.heading,270)
         XCTAssertEqual(world.nearby.first?.vehicleID,4)
         XCTAssertEqual(world.nearby.first?.seat,0)
