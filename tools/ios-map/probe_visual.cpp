@@ -1,10 +1,19 @@
 #include "../../mobile/ios/WorldAssets/WorldAssets.hpp"
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <iostream>
 #include <set>
 
 using namespace bastion::art;
+
+static std::string envelope(const Bytes& data) {
+    if (data.size() < 12) return "short";
+    if (data[0] == 0x10 && !data[1] && !data[2] && !data[3]) return "clump";
+    if (data[0] == 0x1f && data[1] == 0x8b) return "gzip";
+    if ((data[0] & 15) == 8 && (unsigned(data[0]) * 256 + data[1]) % 31 == 0) return "zlib";
+    return "other";
+}
 
 int main(int argc, char** argv) {
     if (argc != 6) {
@@ -22,12 +31,16 @@ int main(int argc, char** argv) {
         }
         std::map<std::string,bool> decoded;
         std::size_t placed=0, triangles=0;
+        std::map<std::string,std::size_t> rejections;
         for (auto* p:nearby) {
             auto key=p->model+"/"+p->dictionary;
             auto [entry,fresh]=decoded.emplace(key,false);
             if(fresh) {
+                std::string box = "unread";
                 try {
-                    const auto model=Model::decode(catalog.model(p->model)->read(24*1024*1024));
+                    const auto data = catalog.model(p->model)->read(24 * 1024 * 1024);
+                    box = envelope(data);
+                    const auto model = Model::decode(data);
                     std::size_t count=0;
                     for(auto& a:model.atomics) for(auto& mat:model.meshes.at(a.mesh).materials) {
                         count+=mat.indices.size()/3;
@@ -39,13 +52,18 @@ int main(int argc, char** argv) {
                     }
                     entry->second=count>0;
                     triangles+=count;
-                } catch(const std::exception&) {}
+                } catch(const std::runtime_error& error) {
+                    // Reader errors are fixed format descriptions. Neither filenames nor vertex data are logged.
+                    ++rejections[box + " / " + error.what()];
+                }
             }
             if(entry->second) ++placed;
         }
         std::cout << "VISUAL area_placements=" << nearby.size() << " decoded_placements=" << placed
             << " triangles_in_models=" << triangles << " textured_materials=" << materials.size()
             << " resolved_materials=" << matched.size() << "\n";
+        for (const auto& rejection : rejections)
+            std::cout << "VISUAL rejected_unique_models=" << rejection.second << " reason=" << rejection.first << "\n";
         return placed && triangles && !matched.empty() ? 0 : 1;
     } catch (const std::exception&) {
         std::cerr << "Could not read the selected game map.\n";
