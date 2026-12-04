@@ -1,0 +1,247 @@
+#include "AssetBytes.hpp"
+#include <limits>
+
+namespace bastion::art {
+namespace {
+struct Chunk { unsigned kind, version; View body; };
+
+std::vector<Chunk> children(View bytes) {
+    std::vector<Chunk> out;
+    for (std::size_t at=0; at<bytes.size;) {
+        require(out.size()<65536, "too many sections");
+        auto header = bytes.part(at,12);
+        auto body = bytes.part(at+12,header.u32(4));
+        out.push_back({header.u32(0),header.u32(8),body});
+        at += 12+body.size;
+    }
+    return out;
+}
+
+const Chunk& first(const std::vector<Chunk>& chunks, unsigned kind) {
+    auto it = std::find_if(chunks.begin(),chunks.end(),[&](const auto& c){ return c.kind==kind; });
+    require(it!=chunks.end(),"missing model section");
+    return *it;
+}
+
+Material material(View data) {
+    auto parts = children(data);
+    auto info = first(parts,1).body;
+    Material m;
+    std::memcpy(m.color.data(),info.part(4,4).data,4);
+    for (const auto& c : parts) if (c.kind==6) {
+        auto tex = children(c.body);
+        auto name = first(tex,2).body;
+        m.texture = lower(name.name(0,std::min<std::size_t>(name.size,64)));
+        break;
+    }
+    return m;
+}
+
+std::vector<Material> materialList(View data) {
+    auto parts = children(data);
+    auto info = first(parts,1).body;
+    auto count = info.u32(0);
+    require(count>0 && count<=2048 && count<=(info.size-4)/4,"invalid material table");
+    std::vector<Material> out;
+    auto next = parts.begin();
+    for (unsigned i=0; i<count; ++i) {
+        unsigned index = info.u32(4+i*4);
+        if (index!=0xffffffffu) {
+            require(index<i,"invalid material alias");
+            out.push_back(out[index]);
+            continue;
+        }
+        next = std::find_if(next,parts.end(),[](auto& c){return c.kind==7;});
+        require(next!=parts.end(),"missing material");
+        out.push_back(material((next++)->body));
+    }
+    return out;
+}
+
+void face(Mesh& m, unsigned slot, unsigned a, unsigned b, unsigned c, unsigned vertices) {
+    require(slot<m.materials.size() && a<vertices && b<vertices && c<vertices,"invalid triangle");
+    if (a!=b && b!=c && a!=c) {
+        auto& dst=m.materials[slot].indices;
+        dst.insert(dst.end(),{a,b,c});
+    }
+}
+
+void indexGroups(Mesh& m, View v, unsigned vertices) {
+    auto mode=v.u32(0), count=v.u32(4), total=v.u32(8);
+    require(mode<=1 && count>0 && count<=4096 && total<=1500000,"invalid index groups");
+    auto headers=12u+count*8u;
+    require(v.size>=headers && total>0,"empty index groups");
+    auto bytes=v.size-headers;
+    require(bytes==std::size_t(total)*2 || bytes==std::size_t(total)*4,"invalid native index width");
+    auto width=bytes/total;
+    std::size_t at=12, used=0;
+    for (unsigned i=0; i<count; ++i) {
+        unsigned n=v.u32(at), slot=v.u32(at+4);
+        at+=8;
+        require(n<=total-used && slot<m.materials.size() && (mode==1 || n%3==0),"bad index group");
+        View indices=v.part(at,n*width);
+        unsigned a=0,b=0;
+        for (unsigned j=0; j<n; ++j) {
+            unsigned c = width==2 ? indices.u16(j*width) : indices.u32(j*width);
+            require(c<vertices,"vertex out of range");
+            if (mode==1 && j>=2) face(m,slot,j%2==0?a:b,j%2==0?b:a,c,vertices);
+            if (mode==0 && j%3==2) face(m,slot,a,b,c,vertices);
+            a=b; b=c;
+        }
+        used+=n; at+=n*width;
+    }
+    require(used==total && at==v.size,"incomplete index groups");
+}
+
+std::vector<Vec3> vectors(View bytes, unsigned count) {
+    bytes.part(0,std::size_t(count)*12);
+    std::vector<Vec3> result;
+    result.reserve(count);
+    for (unsigned i=0; i<count; ++i)
+        result.push_back({bytes.number(12*i),bytes.number(12*i+4),bytes.number(12*i+8)});
+    return result;
+}
+
+void nativeVertices(Mesh& m, View bytes, unsigned vertices) {
+    unsigned attributes=bytes.u32(0);
+    require(attributes>0 && attributes<=16,"unsupported native layout");
+    auto base=4+attributes*24;
+    for (unsigned i=0; i<attributes; ++i) {
+        auto d=bytes.part(4+i*24,24);
+        auto id=d.u32(0), type=d.u32(4), normalize=d.u32(8), dims=d.u32(12);
+        auto stride=d.u32(16), offset=d.u32(20);
+        if (id>3) continue;  // Skin weights and second colour set are not static world attributes.
+        require(type<=4 && dims>0 && dims<=4 && stride>0 && stride<=1024,"unknown vertex layout");
+        unsigned width=type==0?4:(type<3?1:2);
+        require(offset<=stride && dims*width<=stride-offset,"attribute exceeds stride");
+        bytes.part(std::size_t(base)+offset,(std::size_t(vertices)-1)*stride+dims*width);
+        auto component=[&](std::size_t pos) -> float {
+            if (type==0) return bytes.number(pos);
+            if (type==1) {
+                auto n=static_cast<std::int8_t>(bytes.u8(pos));
+                return normalize ? std::max(-1.f,n/127.f) : n;
+            }
+            if (type==2) { auto n=bytes.u8(pos); return normalize ? n/255.f : float(n); }
+            if (type==3) {
+                auto n=static_cast<std::int16_t>(bytes.u16(pos));
+                return normalize ? std::max(-1.f,n/32767.f) : n;
+            }
+            auto n=bytes.u16(pos); return normalize ? n/65535.f : float(n);
+        };
+        bool tex=id==1, color=id==3;
+        require(dims >= (tex?2u:3u),"short vertex attribute");
+        if ((id==0&&!m.positions.empty()) || (id==1&&!m.uv.empty()) ||
+            (id==2&&!m.normals.empty()) || (id==3&&!m.colors.empty())) continue;
+        for (unsigned j=0;j<vertices;++j) {
+            auto pos=std::size_t(base)+offset+std::size_t(j)*stride;
+            float values[4]={0,0,0,1};
+            for (unsigned k=0;k<dims;++k) values[k]=component(pos+k*width);
+            if (tex) m.uv.push_back({values[0]/512.f,values[1]/512.f});
+            else if (color) {
+                Color rgba{255,255,255,255};
+                for (unsigned k=0;k<dims;++k) {
+                    float v=values[k];
+                    if (normalize || type==0) v*=255;
+                    rgba[k]=static_cast<std::uint8_t>(std::clamp(v,0.f,255.f));
+                }
+                m.colors.push_back(rgba);
+            } else {
+                auto& dest=id==0 ? m.positions : m.normals;
+                dest.push_back({values[0],values[1],values[2]});
+            }
+        }
+    }
+    require(m.positions.size()==vertices,"missing native positions");
+}
+
+Mesh decodeGeometry(View obj) {
+    auto parts=children(obj);
+    auto structure=first(parts,1);
+    auto v=structure.body;
+    unsigned flags=v.u32(0), triangles=v.u32(4), count=v.u32(8), morphs=v.u32(12);
+    require(count>0 && count<=250000 && triangles<=500000 && morphs>0 && morphs<=128,"invalid mesh size");
+    Mesh m;
+    m.materials=materialList(first(parts,8).body);
+    std::vector<Chunk> ext;
+    for (const auto& p:parts) if(p.kind==3) ext=children(p.body);
+    if (flags & 0x01000000) {
+        nativeVertices(m,first(ext,0x510).body,count);
+        indexGroups(m,first(ext,0x50e).body,count);
+    } else {
+        unsigned version=structure.version;
+        unsigned rw=(version & 0xffff0000u) ? (((version>>14)&0x3ff00)+0x30000)|((version>>16)&63) : version<<8;
+        std::size_t at=16+(rw<0x34000?12:0);
+        if (flags&8) {
+            auto data=v.part(at,std::size_t(count)*4);
+            m.colors.resize(count); std::memcpy(m.colors.data(),data.data,data.size);
+            at+=data.size;
+        }
+        unsigned sets=(flags>>16)&255;
+        if (!sets) sets=(flags&128)?2:((flags&4)?1:0);
+        require(sets<=8,"too many UV sets");
+        if (sets) {
+            auto uv=v.part(at,std::size_t(count)*8*sets);
+            m.uv.reserve(count);
+            for (unsigned i=0;i<count;++i) m.uv.push_back({uv.number(i*8),uv.number(i*8+4)});
+            at+=uv.size;
+        }
+        auto faces=v.part(at,std::size_t(triangles)*8);
+        at+=faces.size;
+        for (unsigned i=0;i<triangles;++i) {
+            auto p=faces.part(i*8,8);
+            face(m,p.u16(4),p.u16(2),p.u16(0),p.u16(6),count);
+        }
+        if (!triangles) indexGroups(m,first(ext,0x50e).body,count);
+        auto morph=v.part(at,24);
+        require(morph.u32(16)!=0,"missing morph positions");
+        at+=24;
+        m.positions=vectors(v.part(at,std::size_t(count)*12),count);
+        at+=std::size_t(count)*12;
+        if(morph.u32(20)) m.normals=vectors(v.part(at,std::size_t(count)*12),count);
+    }
+    return m;
+}
+} // namespace
+
+Model Model::decode(const Bytes& data) {
+    View all{data.data(),data.size()};
+    require(all.size>=12,"empty DFF");
+    Model m;
+    // IMG entries are sector padded. Only inspect the declared clump contents.
+    std::size_t at=0;
+    while (all.size-at>=12 && all.u32(at)!=0x10) {
+        auto section=all.part(at+12,all.u32(at+4));
+        at+=12+section.size;
+    }
+    require(all.size-at>=12 && all.u32(at)==0x10,"missing clump");
+    auto parts=children(all.part(at+12,all.u32(at+4)));
+    auto frameData=first(children(first(parts,0xe).body),1).body;
+    unsigned n=frameData.u32(0);
+    require(n>0 && n<=8192 && n<=(frameData.size-4)/56,"invalid frame count");
+    for (unsigned i=0;i<n;++i) {
+        auto f=frameData.part(4+i*56,56);
+        Frame frame{};
+        for (unsigned j=0;j<12;++j) frame.axes[j]=f.number(j*4);
+        frame.parent=static_cast<std::int32_t>(f.u32(48));
+        require(frame.parent>=-1 && frame.parent<static_cast<int>(i),"invalid frame hierarchy");
+        m.frames.push_back(frame);
+    }
+    auto geos=children(first(parts,0x1a).body);
+    std::size_t totalVertices=0;
+    for (const auto& c:geos) if(c.kind==0xf) {
+        require(m.meshes.size()<1024,"too many geometries");
+        auto mesh=decodeGeometry(c.body);
+        totalVertices+=mesh.positions.size();
+        require(totalVertices<=400000,"model too large");
+        m.meshes.push_back(std::move(mesh));
+    }
+    for (const auto& c:parts) if(c.kind==0x14) {
+        auto info=first(children(c.body),1).body;
+        auto frame=info.u32(0), geom=info.u32(4);
+        require(frame<m.frames.size() && geom<m.meshes.size(),"invalid atomic reference");
+        if(info.u32(8)&4) m.atomics.push_back({frame,geom});
+    }
+    require(!m.atomics.empty(),"no renderable atomics");
+    return m;
+}
+} // namespace bastion::art

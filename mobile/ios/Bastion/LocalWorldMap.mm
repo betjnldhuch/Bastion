@@ -1,0 +1,252 @@
+#import "LocalWorldMap.h"
+#import <UIKit/UIKit.h>
+#import <ImageIO/ImageIO.h>
+#import <zlib.h>
+#include "../WorldAssets/WorldAssets.hpp"
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <set>
+
+using namespace bastion::art;
+
+@implementation BastionMapRegion
+- (instancetype)initWithNode:(SCNNode *)node drawn:(NSUInteger)drawn nearby:(NSUInteger)nearby
+             missingTextures:(NSUInteger)missing {
+    if ((self = [super init])) {
+        _node = node; _drawn = drawn; _nearby = nearby; _missingTextures = missing;
+    }
+    return self;
+}
+@end
+
+namespace {
+NSData *copied(const void *p, size_t length) { return [NSData dataWithBytes:p length:length]; }
+
+SCNGeometrySource *source(NSData *data, SCNGeometrySourceSemantic semantic, NSUInteger count,
+                          NSInteger components) {
+    return [SCNGeometrySource geometrySourceWithData:data semantic:semantic vectorCount:count
+                                     floatComponents:YES componentsPerVector:components
+                                   bytesPerComponent:sizeof(float) dataOffset:0 dataStride:components*sizeof(float)];
+}
+
+UIImage *androidTexture(const Bytes& data) {
+    if (data.size()<16 || memcmp(data.data(),"BTX1",4)!=0) return nil;
+    uint32_t fields[3];
+    memcpy(fields,data.data()+4,sizeof(fields));
+    auto w=fields[0], h=fields[1];
+    if (!w || !h || w>2048 || h>2048 || fields[2]!=data.size()-16) return nil;
+    uLongf length=size_t(w)*h*4;
+    NSMutableData *rgba=[NSMutableData dataWithLength:length];
+    if (uncompress(static_cast<Bytef*>(rgba.mutableBytes),&length,data.data()+16,fields[2])!=Z_OK ||
+        length!=rgba.length) return nil;
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)rgba);
+    CGImageRef image=CGImageCreate(w,h,8,32,size_t(w)*4,space,
+        kCGImageAlphaLast | kCGBitmapByteOrder32Big,provider,nullptr,true,kCGRenderingIntentDefault);
+    UIImage *result=image?[UIImage imageWithCGImage:image]:nil;
+    if(image) CGImageRelease(image);
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(space);
+    return result;
+}
+
+UIImage *thumbnail(CGImageSourceRef src) {
+    if (!src) return nil;
+    NSDictionary *options=@{(id)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                            (id)kCGImageSourceThumbnailMaxPixelSize:@512,
+                            (id)kCGImageSourceShouldCacheImmediately:@YES};
+    CGImageRef cg=CGImageSourceCreateThumbnailAtIndex(src,0,(__bridge CFDictionaryRef)options);
+    UIImage *image=cg?[UIImage imageWithCGImage:cg]:nil;
+    if(cg) CGImageRelease(cg);
+    CFRelease(src);
+    return image;
+}
+
+std::vector<Vec3> surfaceNormals(const Mesh& mesh) {
+    if (mesh.normals.size()==mesh.positions.size()) return mesh.normals;
+    std::vector<Vec3> normals(mesh.positions.size(),Vec3{});
+    for (const auto& m : mesh.materials) for (size_t t=0;t<m.indices.size();t+=3) {
+        auto ia=m.indices[t], ib=m.indices[t+1], ic=m.indices[t+2];
+        const auto &a=mesh.positions[ia], &b=mesh.positions[ib], &c=mesh.positions[ic];
+        simd_float3 u={b[0]-a[0],b[1]-a[1],b[2]-a[2]}, v={c[0]-a[0],c[1]-a[1],c[2]-a[2]};
+        auto n=simd_cross(u,v);
+        for(auto i : {ia,ib,ic}) for(int k=0;k<3;++k) normals[i][k]+=n[k];
+    }
+    for (auto& n:normals) {
+        float magnitude=std::hypot(n[0],n[1],n[2]);
+        if (magnitude>0 && std::isfinite(magnitude)) for(float& v:n) v/=magnitude;
+        else n={0,0,1};
+    }
+    return normals;
+}
+
+simd_float4x4 frameMatrix(const Axes& axes) {
+    auto m=matrix_identity_float4x4;
+    for(int col=0;col<4;++col)
+        for(int row=0;row<3;++row) m.columns[col][row]=axes[col*3+row];
+    return m;
+}
+} // namespace
+
+@implementation BastionMapFiles {
+    std::unique_ptr<Catalog> _catalog;
+    NSDictionary<NSString*,NSURL*> *_streetTextures;
+    NSCache<NSString*,UIImage*> *_images;
+    NSURL *_directory;
+    BOOL _holdsAccess;
+}
+
+- (nullable instancetype)initWithDirectory:(NSURL *)directory error:(NSError **)error {
+    if ((self=[super init])) {
+        _directory=directory;
+        _holdsAccess=[directory startAccessingSecurityScopedResource];
+        try {
+            _catalog=std::make_unique<Catalog>(directory.fileSystemRepresentation);
+        } catch (const std::exception&) {
+            if (error) *error=[NSError errorWithDomain:@"Bastion.Map" code:1
+                userInfo:@{NSLocalizedDescriptionKey:@"Не удалось открыть карту. Выбери распакованную папку игры с файлами IDE, IPL и моделями DFF или IMG."}];
+            return nil;
+        }
+        NSMutableDictionary *textures=[NSMutableDictionary dictionary];
+        for(NSURL *url in [NSBundle.mainBundle URLsForResourcesWithExtension:@"png" subdirectory:@"src"])
+            textures[url.URLByDeletingPathExtension.lastPathComponent.lowercaseString]=url;
+        _streetTextures=textures.copy;
+        _images=[NSCache new];
+        _images.totalCostLimit=32*1024*1024;
+    }
+    return self;
+}
+
+- (void)dealloc {
+    if (_holdsAccess) [_directory stopAccessingSecurityScopedResource];
+}
+
+- (NSUInteger)placementCount { return _catalog->count(); }
+
+- (UIImage *)texture:(const std::string&)name dictionary:(const std::string&)dictionary {
+    NSString *key=[NSString stringWithUTF8String:name.c_str()];
+    if (!key.length) return nil;
+    NSString *group=[NSString stringWithUTF8String:dictionary.c_str()] ?: @"";
+    NSString *cacheKey=[NSString stringWithFormat:@"%@/%@",group,key];
+    UIImage *image=[_images objectForKey:cacheKey];
+    if (image) return image;
+    // The operator's installed overrides win over the bundled Bastion street artwork.
+    if(auto asset=_catalog->texture(dictionary,name)) {
+        auto bytes=asset->read(16*1024*1024);
+        if(bytes.size()>=4 && !memcmp(bytes.data(),"BTX1",4)) image=androidTexture(bytes);
+        else if(!bytes.empty()) {
+            NSData *data=copied(bytes.data(),bytes.size());
+            image=thumbnail(CGImageSourceCreateWithData((__bridge CFDataRef)data,nullptr));
+        }
+    }
+    if (!image && _streetTextures[key])
+        image=thumbnail(CGImageSourceCreateWithURL((__bridge CFURLRef)_streetTextures[key],nullptr));
+    if (image) [_images setObject:image forKey:cacheKey cost:CGImageGetWidth(image.CGImage)*CGImageGetHeight(image.CGImage)*4];
+    return image;
+}
+
+- (SCNGeometry *)geometry:(const Mesh&)mesh dictionary:(const std::string&)dictionary
+                   missing:(std::set<std::string>&)missing {
+    const auto count=mesh.positions.size();
+    auto normals=surfaceNormals(mesh);
+    NSMutableArray *sources=[NSMutableArray arrayWithObjects:
+        source(copied(mesh.positions.data(),count*sizeof(Vec3)),SCNGeometrySourceSemanticVertex,count,3),
+        source(copied(normals.data(),count*sizeof(Vec3)),SCNGeometrySourceSemanticNormal,count,3),nil];
+    if (mesh.uv.size()==count) {
+        auto uv=mesh.uv;
+        for(auto& coord:uv) coord[1]=1.f-coord[1];
+        [sources addObject:source(copied(uv.data(),count*sizeof(uv[0])),SCNGeometrySourceSemanticTexcoord,count,2)];
+    }
+    if (mesh.colors.size()==count) {
+        std::vector<float> colors;
+        colors.reserve(4*count);
+        for(auto& color:mesh.colors) for(auto channel:color) colors.push_back(channel/255.f);
+        [sources addObject:source(copied(colors.data(),colors.size()*sizeof(float)),SCNGeometrySourceSemanticColor,count,4)];
+    }
+    NSMutableArray *elements=[NSMutableArray array], *materials=[NSMutableArray array];
+    for(const auto& part:mesh.materials) {
+        if(part.indices.empty()) continue;
+        auto& i=part.indices;
+        [elements addObject:[SCNGeometryElement geometryElementWithData:copied(i.data(),i.size()*sizeof(i[0]))
+            primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:i.size()/3 bytesPerIndex:sizeof(i[0])]];
+        auto m=[SCNMaterial material];
+        m.lightingModelName=SCNLightingModelLambert;
+        auto c=part.color;
+        UIColor *tint=[UIColor colorWithRed:c[0]/255.f green:c[1]/255.f blue:c[2]/255.f alpha:1];
+        UIImage *image=nil;
+        if(!part.texture.empty()) {
+            image=[self texture:part.texture dictionary:dictionary];
+            if(!image) missing.insert(dictionary+"/"+part.texture);
+        }
+        if(image) {
+            m.diffuse.contents=image;
+            m.multiply.contents=tint;
+            m.diffuse.wrapS=SCNWrapModeRepeat;
+            m.diffuse.wrapT=SCNWrapModeRepeat;
+            m.diffuse.mipFilter=SCNFilterModeLinear;
+        } else m.diffuse.contents=tint;
+        m.transparency=c[3]/255.f;
+        [materials addObject:m];
+    }
+    auto geometry=[SCNGeometry geometryWithSources:sources elements:elements];
+    geometry.materials=materials;
+    return geometry;
+}
+
+- (SCNNode *)prototype:(const Model&)model dictionary:(const std::string&)dictionary
+                missing:(std::set<std::string>&)missing {
+    auto root=[SCNNode node];
+    NSMutableArray<SCNNode*> *frames=[NSMutableArray array];
+    for(const auto& frame:model.frames) {
+        auto node=[SCNNode node];
+        node.simdTransform=frameMatrix(frame.axes);
+        SCNNode *parent=frame.parent<0?root:frames[NSUInteger(frame.parent)];
+        [parent addChildNode:node];
+        [frames addObject:node];
+    }
+    NSMutableDictionary<NSNumber*,SCNGeometry*> *meshes=[NSMutableDictionary dictionary];
+    for(const auto& atomic:model.atomics) {
+        NSNumber *key=@(atomic.mesh);
+        if(!meshes[key]) meshes[key]=[self geometry:model.meshes[atomic.mesh] dictionary:dictionary missing:missing];
+        [frames[atomic.frame] addChildNode:[SCNNode nodeWithGeometry:meshes[key]]];
+    }
+    return root;
+}
+
+- (BastionMapRegion *)regionAtX:(float)x y:(float)y z:(float)z {
+    auto objects=_catalog->near(x,y,z,240);
+    auto root=[SCNNode node];
+    root.eulerAngles=SCNVector3Make(-M_PI_2,0,0);
+    NSMutableDictionary<NSString*,SCNNode*> *prototypes=[NSMutableDictionary dictionary];
+    std::set<std::string> skipped, missing;
+    NSUInteger drawn=0, vertices=0;
+    for(const auto* placement:objects) { @autoreleasepool {
+        if(drawn>=1000) break;
+        auto& p=*placement;
+        auto materialKey=p.model+"/"+p.dictionary;
+        NSString *key=[NSString stringWithUTF8String:materialKey.c_str()];
+        if(!key || skipped.count(materialKey)) continue;
+        auto proto=prototypes[key];
+        if(!proto) {
+            if(vertices>=600000) continue;
+            try {
+                auto asset=_catalog->model(p.model);
+                if(!asset) continue;
+                auto model=Model::decode(asset->read(24*1024*1024));
+                std::size_t cost=0;
+                for(auto& mesh:model.meshes) cost+=mesh.positions.size();
+                if(cost>600000-vertices) { skipped.insert(materialKey); continue; }
+                proto=[self prototype:model dictionary:p.dictionary missing:missing];
+                prototypes[key]=proto; vertices+=cost;
+            } catch(const std::exception&) { skipped.insert(materialKey); continue; }
+        }
+        auto placed=[proto clone];
+        placed.simdPosition=(simd_float3){p.position[0],p.position[1],p.position[2]};
+        auto q=p.rotation;
+        placed.simdOrientation=simd_quaternion(-q[0],-q[1],-q[2],q[3]);
+        [root addChildNode:placed]; ++drawn;
+    }}
+    return [[BastionMapRegion alloc] initWithNode:root drawn:drawn nearby:objects.size() missingTextures:missing.size()];
+}
+@end
