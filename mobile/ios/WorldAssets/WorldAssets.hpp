@@ -26,20 +26,21 @@ struct Placement {
     std::array<float, 4> rotation{};  // IPL quaternion, conjugate of local-to-world.
 };
 
-struct VehicleDefinition { std::string model, dictionary; };
+struct ModelDefinition { std::string model, dictionary; };
 
 class Catalog {
 public:
     explicit Catalog(const std::filesystem::path& directory);
     std::vector<const Placement*> near(float x, float y, float z, float radius) const;
-    const VehicleDefinition* vehicle(int id) const;
+    const ModelDefinition* vehicle(int id) const;
+    const ModelDefinition* pedestrian(int id) const;
     const Asset* model(const std::string& name) const;
     const Asset* texture(const std::string& dictionary, const std::string& name) const;
     std::size_t count() const { return count_; }
 private:
     std::map<std::pair<int, int>, std::vector<Placement>> cells_;
     std::map<std::string, Asset> models_, textures_;
-    std::map<int, VehicleDefinition> vehicles_;
+    std::map<int, ModelDefinition> vehicles_, pedestrians_;
     std::size_t count_ = 0;
 };
 

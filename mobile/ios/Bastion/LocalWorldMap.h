@@ -16,3 +16,4 @@ NS_ASSUME_NONNULL_BEGIN
 - (BastionMapRegion *)regionAtX:(float)x y:(float)y z:(float)z NS_SWIFT_NAME(region(x:y:z:));
 @end
 NS_ASSUME_NONNULL_END
+- (nullable SCNNode *)pedestrianWithModelID:(int)modelID NS_SWIFT_NAME(pedestrian(modelID:));

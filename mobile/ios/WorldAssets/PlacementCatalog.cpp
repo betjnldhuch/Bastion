@@ -39,7 +39,7 @@ void rows(const Bytes& data, Visit visit) {
         line = trim(lower(line.substr(0, comment)));
         if (line.empty()) continue;
         if (line.find(',') == std::string::npos) { section = line == "end" ? "" : line; continue; }
-        if (section == "cars") {
+        if (section == "cars" || section == "peds") {
             // Mobile IDEs also use tabs between the model and dictionary.
             std::replace(line.begin(), line.end(), ',', ' ');
             std::istringstream fields(line);
@@ -214,11 +214,12 @@ Catalog::Catalog(const fs::path& root) {
     std::map<std::string,std::string> byName;
     for (const auto& a : ides) {
         rows(a.read(16*1024*1024), [&](const auto& section, const auto& row) {
-            if ((section != "objs" && section != "tobj" && section != "anim" && section != "cars") || row.size()<3) return;
+            if ((section != "objs" && section != "tobj" && section != "anim" && section != "cars" && section != "peds") || row.size()<3) return;
             int id;
             try { id = std::stoi(row.front()); } catch (const std::logic_error&) { return; }
-            if (section == "cars") {
-                if (!row[1].empty() && models_.count(row[1])) vehicles_[id] = {row[1],row[2]};
+            if (section == "cars" || section == "peds") {
+                auto& definitions = section == "cars" ? vehicles_ : pedestrians_;
+                if (!row[1].empty() && models_.count(row[1])) definitions[id] = {row[1],row[2]};
                 return;
             }
             byID[id] = {row[1],row[2]};
@@ -264,7 +265,12 @@ std::vector<const Placement*> Catalog::near(float x, float y, float z, float rad
     return result;
 }
 
-const VehicleDefinition* Catalog::vehicle(int id) const {
+const ModelDefinition* Catalog::pedestrian(int id) const {
+    auto it = pedestrians_.find(id);
+    return it == pedestrians_.end() ? nullptr : &it->second;
+}
+
+const ModelDefinition* Catalog::vehicle(int id) const {
     auto it = vehicles_.find(id);
     return it == vehicles_.end() ? nullptr : &it->second;
 }

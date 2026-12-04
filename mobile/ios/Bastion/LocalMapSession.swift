@@ -14,6 +14,11 @@ struct MapRegionKey: Hashable {
     }
 }
 
+enum StreamedModel: Hashable {
+    case vehicle(Int)
+    case pedestrian(Int)
+}
+
 // File reads and mesh construction run serially off the UI thread.
 private actor LocalMapReader {
     private let files: BastionMapFiles
@@ -22,9 +27,15 @@ private actor LocalMapReader {
 
     var count: Int { Int(files.placementCount) }
 
-    func vehicle(_ id: Int) -> SCNNode? {
-        guard let modelID = Int32(exactly: id) else { return nil }
-        return files.vehicle(modelID: modelID)
+    func load(_ model: StreamedModel) -> SCNNode? {
+        switch model {
+        case .vehicle(let id):
+            guard let id = Int32(exactly: id) else { return nil }
+            return files.vehicle(modelID: id)
+        case .pedestrian(let id):
+            guard let id = Int32(exactly: id) else { return nil }
+            return files.pedestrian(modelID: id)
+        }
     }
 
     func region(_ key: MapRegionKey) throws -> BastionMapRegion {
@@ -41,7 +52,7 @@ final class LocalMapSession: ObservableObject {
     @Published private(set) var message = ""
     @Published private(set) var opening = false
     @Published private(set) var installedDigest: String?
-    @Published private(set) var vehicles: [Int: SCNNode] = [:]
+    @Published private(set) var models: [StreamedModel: SCNNode] = [:]
     private var reader: LocalMapReader?
     private var selection = UUID()
     private var restored = false
@@ -82,7 +93,7 @@ final class LocalMapSession: ObservableObject {
             let expected = managed.flatMap { support?.appendingPathComponent("GameCaches").appendingPathComponent($0) }
             installedDigest = url.standardizedFileURL.path == expected?.standardizedFileURL.path
                 ? defaults.string(forKey: bookmarkKey + ".sha256") : nil
-            vehicles = [:]
+            models = [:]
             reader = candidate
             region = nil
             regionKey = nil
@@ -149,7 +160,7 @@ final class LocalMapSession: ObservableObject {
             installedDigest = package?.sha256
             incomplete = nil
             selection = UUID()
-            vehicles = [:]
+            models = [:]
             reader = candidate
             region = nil
             regionKey = nil
@@ -161,16 +172,16 @@ final class LocalMapSession: ObservableObject {
         }
     }
 
-    func showVehicles(_ ids: [Int]) async {
+    func showModels(_ ids: [StreamedModel]) async {
         guard let reader else { return }
         let current = selection
-        var visible = vehicles.filter { ids.contains($0.key) }
+        var visible = models.filter { ids.contains($0.key) }
         for id in ids where visible[id] == nil {
             guard !Task.isCancelled, current == selection else { return }
-            visible[id] = await reader.vehicle(id)
+            visible[id] = await reader.load(id)
         }
         guard !Task.isCancelled, current == selection else { return }
-        vehicles = visible
+        models = visible
     }
 
     func show(_ key: MapRegionKey?) async {
