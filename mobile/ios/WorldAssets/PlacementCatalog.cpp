@@ -206,9 +206,13 @@ Catalog::Catalog(const fs::path& root) {
     std::map<std::string,std::string> byName;
     for (const auto& a : ides) {
         rows(a.read(16*1024*1024), [&](const auto& section, const auto& row) {
-            if ((section != "objs" && section != "tobj" && section != "anim") || row.size()<3) return;
+            if ((section != "objs" && section != "tobj" && section != "anim" && section != "cars") || row.size()<3) return;
             int id;
             try { id = std::stoi(row.front()); } catch (const std::logic_error&) { return; }
+            if (section == "cars") {
+                if (!row[1].empty() && models_.count(row[1])) vehicles_[id] = {row[1],row[2]};
+                return;
+            }
             byID[id] = {row[1],row[2]};
             byName[row[1]] = row[2];
         });
@@ -250,6 +254,11 @@ std::vector<const Placement*> Catalog::near(float x, float y, float z, float rad
         }
     std::stable_sort(result.begin(),result.end(),[&](auto a,auto b){return distance(a)<distance(b);});
     return result;
+}
+
+const VehicleDefinition* Catalog::vehicle(int id) const {
+    auto it = vehicles_.find(id);
+    return it == vehicles_.end() ? nullptr : &it->second;
 }
 
 const Asset* Catalog::model(const std::string& name) const {

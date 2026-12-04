@@ -34,17 +34,17 @@ std::size_t nativeVertexLength(View data, unsigned vertices) {
     return 4 + descriptors.size + std::size_t(vertices) * stride;
 }
 
-// Some Android IMG models store complete payloads but understate the sizes
+// Some Android IMG models store complete payloads but misstate the sizes
 // of the WDGL data, breakable mesh, and enclosing sections.
 std::size_t repairChunk(Bytes& data, View asset, std::size_t at, unsigned parent,
                        unsigned vertexCount = 0) {
     const auto header = asset.part(at, 12);
     const auto kind = header.u32(0);
     const std::size_t declared = header.u32(4);
-    const auto body = asset.part(at + 12, declared);
+    const auto body = asset.part(at + 12, std::min(declared, asset.size - (at + 12)));
     std::size_t length = declared;
     if (parent == 3 && vertexCount && kind == 0x510) {
-        length = std::max(length, nativeVertexLength(body, vertexCount));
+        length = nativeVertexLength(body, vertexCount);
     } else if (parent == 3 && vertexCount && kind == 0x253f2fd && declared == 52) {
         // The Android breakable header stores counts beside legacy pointer slots.
         const auto vertices = body.u32(8), faces = body.u32(24), materials = body.u32(36);

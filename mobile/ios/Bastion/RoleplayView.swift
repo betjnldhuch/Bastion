@@ -152,6 +152,13 @@ struct RoleplayView: View {
         }.accessibilityIdentifier(title == "Контрольная точка" ? "onlineCheckpoint" : "onlineRaceCheckpoint")
     }
 
+    private var vehicleRequest: VehicleRequest {
+        let nearby = viewMode == 0 ? session.state?.nearestVehicles ?? [] : []
+        var seen = Set<Int>()
+        let models = nearby.map(\.model).filter { seen.insert($0).inserted }.prefix(8)
+        return VehicleRequest(version: localMap.version, models: models.sorted())
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -204,7 +211,8 @@ struct RoleplayView: View {
                             if viewMode == 0 {
                                 Toggle("Камера за персонажем", isOn: $followCamera)
                                 OnlineWorldViewport(world: world, followCamera: followCamera,
-                                                    region: MapRegionKey(world) == localMap.regionKey ? localMap.region : nil)
+                                                    region: MapRegionKey(world) == localMap.regionKey ? localMap.region : nil,
+                                                    vehicles: localMap.vehicles)
                                     .id(followCamera)
                                     .frame(height: 280)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -396,6 +404,9 @@ struct RoleplayView: View {
                 }
             }
             .task { await localMap.restore() }
+            .task(id: vehicleRequest) {
+                await localMap.showVehicles(vehicleRequest.models)
+            }
             .task(id: MapRequest(version: localMap.version, region: viewMode == 0 ? MapRegionKey(session.state) : nil)) {
                 await localMap.show(viewMode == 0 ? MapRegionKey(session.state) : nil)
             }
@@ -787,6 +798,11 @@ private struct Radar: View {
 }
 
 
+private struct VehicleRequest: Hashable {
+    let version: Int
+    let models: [Int]
+}
+
 private struct MapRequest: Hashable {
     let version: Int
     let region: MapRegionKey?
@@ -795,6 +811,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
     let followCamera: Bool
     let region: BastionMapRegion?
+    let vehicles: [Int: SCNNode]
 
     func makeCoordinator() -> SceneModel { SceneModel(followCamera: followCamera) }
 
@@ -814,7 +831,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
-        context.coordinator.update(world, region: region)
+        context.coordinator.update(world, region: region, vehicles: vehicles)
     }
 
     final class SceneModel {
@@ -828,6 +845,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private let checkpointRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.09))
         private let raceRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.14))
         private var others: [String: SCNNode] = [:]
+        private var carSources: [Int: SCNNode] = [:]
         private var cars: [Int: SCNNode] = [:]
         private var previousPosition: (Double, Double, Double)?
 
@@ -885,7 +903,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
-        func update(_ world: WorldSnapshot, region: BastionMapRegion?) {
+        func update(_ world: WorldSnapshot, region: BastionMapRegion?, vehicles: [Int: SCNNode]) {
             let gps = world.gps.flatMap { LocalWorldPoint(waypoint: $0, relativeTo: world) }
             gpsMarker.isHidden = gps == nil
             if let gps { gpsMarker.position = SCNVector3(gps.x, gps.y + 0.6, gps.z) }
@@ -956,14 +974,21 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 guard let p = LocalWorldPoint(vehicle: car, relativeTo: world),
                       visibleCars.insert(car.id).inserted else { continue }
                 // Pool IDs can be reused after a vehicle is destroyed.
-                if let old = cars[car.id], old.name != String(car.model) {
+                if let old = cars[car.id], (old.name != String(car.model) || carSources[car.id] !== vehicles[car.model]) {
                     old.removeFromParentNode()
                     cars.removeValue(forKey: car.id)
                 }
                 let existing = cars[car.id]
-                let node = existing ?? vehicleModel(model: car.model)
+                let node: SCNNode
+                if let existing { node = existing }
+                else if let prototype = vehicles[car.model] {
+                    node = SCNNode()
+                    node.name = String(car.model)
+                    node.addChildNode(prototype.clone())
+                } else { node = vehicleModel(model: car.model) }
                 if existing == nil {
                     scene.rootNode.addChildNode(node)
+                    carSources[car.id] = vehicles[car.model]
                     cars[car.id] = node
                 }
                 SCNTransaction.begin()
@@ -974,6 +999,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 SCNTransaction.commit()
             }
             for id in Array(cars.keys) where !visibleCars.contains(id) {
+                carSources.removeValue(forKey: id)
                 cars.removeValue(forKey: id)?.removeFromParentNode()
             }
         }

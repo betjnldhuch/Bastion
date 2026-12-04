@@ -229,6 +229,20 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     return root;
 }
 
+- (SCNNode *)vehicleWithModelID:(int)modelID {
+    const auto* definition = _catalog->vehicle(modelID);
+    if (!definition) return nil;
+    try {
+        const auto* asset = _catalog->model(definition->model);
+        if (!asset) return nil;
+        auto model = Model::decode(asset->read(24*1024*1024));
+        std::set<std::string> missing;
+        auto node = [self prototype:model dictionary:definition->dictionary missing:missing];
+        node.eulerAngles = SCNVector3Make(-M_PI_2,0,0);
+        return node;
+    } catch (const std::exception&) { return nil; }
+}
+
 - (BastionMapRegion *)regionAtX:(float)x y:(float)y z:(float)z {
     auto objects=_catalog->near(x,y,z,240);
     auto root=[SCNNode node];

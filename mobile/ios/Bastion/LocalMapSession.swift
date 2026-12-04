@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import SceneKit
 
 struct MapRegionKey: Hashable {
     let x, y, z: Int
@@ -21,6 +22,11 @@ private actor LocalMapReader {
 
     var count: Int { Int(files.placementCount) }
 
+    func vehicle(_ id: Int) -> SCNNode? {
+        guard let modelID = Int32(exactly: id) else { return nil }
+        return files.vehicle(modelID: modelID)
+    }
+
     func region(_ key: MapRegionKey) throws -> BastionMapRegion {
         try Task.checkCancellation()
         return files.region(x: Float(key.x * 64 + 32), y: Float(key.y * 64 + 32), z: Float(key.z * 32 + 16))
@@ -35,6 +41,7 @@ final class LocalMapSession: ObservableObject {
     @Published private(set) var message = ""
     @Published private(set) var opening = false
     @Published private(set) var installedDigest: String?
+    @Published private(set) var vehicles: [Int: SCNNode] = [:]
     private var reader: LocalMapReader?
     private var selection = UUID()
     private var restored = false
@@ -75,6 +82,7 @@ final class LocalMapSession: ObservableObject {
             let expected = managed.flatMap { support?.appendingPathComponent("GameCaches").appendingPathComponent($0) }
             installedDigest = url.standardizedFileURL.path == expected?.standardizedFileURL.path
                 ? defaults.string(forKey: bookmarkKey + ".sha256") : nil
+            vehicles = [:]
             reader = candidate
             region = nil
             regionKey = nil
@@ -141,6 +149,7 @@ final class LocalMapSession: ObservableObject {
             installedDigest = package?.sha256
             incomplete = nil
             selection = UUID()
+            vehicles = [:]
             reader = candidate
             region = nil
             regionKey = nil
@@ -150,6 +159,18 @@ final class LocalMapSession: ObservableObject {
         } catch {
             message = "Установить игровые данные не удалось. \(error.localizedDescription)"
         }
+    }
+
+    func showVehicles(_ ids: [Int]) async {
+        guard let reader else { return }
+        let current = selection
+        var visible = vehicles.filter { ids.contains($0.key) }
+        for id in ids where visible[id] == nil {
+            guard !Task.isCancelled, current == selection else { return }
+            visible[id] = await reader.vehicle(id)
+        }
+        guard !Task.isCancelled, current == selection else { return }
+        vehicles = visible
     }
 
     func show(_ key: MapRegionKey?) async {
