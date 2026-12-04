@@ -75,7 +75,7 @@ jobs:
         run: |
           xcodebuild test -project Bastion.xcodeproj -scheme Bastion \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
-            -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/BastionDerived" \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/BastionDerived" \
             -resultBundlePath "$RUNNER_TEMP/BastionTests.xcresult"
 
       - name: Archive native iPhone application
