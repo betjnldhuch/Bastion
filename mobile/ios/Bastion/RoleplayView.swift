@@ -615,25 +615,41 @@ private struct SharedInventoryArtwork: View {
 private struct RoleplayHUD: View {
     let world: WorldSnapshot
     var body: some View {
-        VStack(spacing: 8) {
-            meter("Здоровье", icon: "heart.fill", amount: world.health, tint: .red)
-            meter("Броня", icon: "shield.fill", amount: world.armour, tint: .cyan)
+        VStack(spacing: 0) {
+            meter("Здоровье", icon: "hp", fallback: "❤️", amount: world.health,
+                  tint: Color(red: 229/255, green: 72/255, blue: 77/255))
+            if let armour = world.armour, armour.isFinite, armour > 0 {
+                meter("Броня", icon: "armor", fallback: "🛡️", amount: armour,
+                      tint: Color(red: 110/255, green: 168/255, blue: 1))
+            }
         }.padding(12)
             .background(Color(red: 0.11, green: 0.12, blue: 0.15), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func meter(_ title: String, icon: String, amount: Double?, tint: Color) -> some View {
+    private func meter(_ title: String, icon: String, fallback: String, amount: Double?, tint: Color) -> some View {
         let value = amount.flatMap { $0.isFinite ? $0 : nil }
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Label(title, systemImage: icon)
-                Spacer()
-                Text(value.map { String(format: "%.0f", $0) } ?? "—").monospacedDigit()
-            }.font(.caption.weight(.semibold))
-            if let value {
-                ProgressView(value: min(100, max(0, value)), total: 100).tint(tint)
-            }
-        }.foregroundStyle(.white)
+        let number = value.map { String(format: "%.0f", $0) } ?? "—"
+        return HStack(spacing: 8) {
+            Group {
+                if let path = Bundle.main.path(forResource: icon, ofType: "png", inDirectory: "ui/hud"),
+                   let image = UIImage(contentsOfFile: path) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                } else {
+                    Text(fallback).font(.system(size: 13))
+                }
+            }.frame(width: 18, height: 18)
+            GeometryReader { bounds in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.08))
+                    Capsule().fill(tint).frame(width: bounds.size.width * CGFloat(min(100, max(0, value ?? 0)) / 100))
+                }
+            }.frame(height: 6)
+            Text(verbatim: number).font(.system(size: 12).monospacedDigit())
+                .frame(minWidth: 30, alignment: .trailing)
+        }.frame(height: 22)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text(verbatim: number))
     }
 }
 
