@@ -228,5 +228,7 @@
   "wstunnel_lod": "sw_tunnel01",
   "lodconcbigb256128": "concretebigb_lod",
   "curbyell_lod": "curbyell_64h",
-  "curb_64h_lod": "curb_64h"
+  "curb_64h_lod": "curb_64h",
+  "rockwall1_lod": "rockwall1_lae2",
+  "wslod_ctower1b": "airportwind03"
 }
