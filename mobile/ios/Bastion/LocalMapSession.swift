@@ -80,6 +80,68 @@ final class LocalMapSession: ObservableObject {
         opening = false
     }
 
+    func install(file: URL? = nil, package: CachePackage? = nil) async {
+        guard !opening, file != nil || package != nil else { return }
+        opening = true
+        restored = true
+        defer { opening = false }
+        let fm = FileManager.default
+        var temporaryDownload: URL?
+        var incomplete: URL?
+        defer {
+            if let temporaryDownload { try? fm.removeItem(at: temporaryDownload) }
+            if let incomplete { try? fm.removeItem(at: incomplete) }
+        }
+        do {
+            let source: URL
+            if let file {
+                source = file
+            } else if let package {
+                message = "Скачиваю игровые данные…"
+                let (url, response) = try await URLSession.shared.download(from: package.url)
+                temporaryDownload = url
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      http.url?.scheme?.lowercased() == "https" else { throw URLError(.badServerResponse) }
+                source = url
+            } else { return }
+            message = "Проверяю и распаковываю игровые данные…"
+            let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                  appropriateFor: nil, create: true).appendingPathComponent("GameCaches")
+            var folder = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            incomplete = folder
+            var options = URLResourceValues()
+            options.isExcludedFromBackup = true
+            try folder.setResourceValues(options)
+            let destination = folder
+            let work = Task.detached(priority: .utility) {
+                try CacheInstaller.unpack(source, into: destination, digest: package?.sha256)
+                return try LocalMapReader(destination)
+            }
+            let candidate = try await withTaskCancellationHandler(operation: { try await work.value },
+                                                                  onCancel: { work.cancel() })
+            let count = await candidate.count
+            try Task.checkCancellation()
+            guard count > 0 else { throw CocoaError(.fileReadCorruptFile) }
+            let bookmark = try folder.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
+            let defaults = UserDefaults.standard
+            let managedKey = bookmarkKey + ".managed"
+            let old = defaults.string(forKey: managedKey).flatMap { UUID(uuidString: $0) }
+            defaults.set(bookmark, forKey: bookmarkKey)
+            defaults.set(folder.lastPathComponent, forKey: managedKey)
+            incomplete = nil
+            selection = UUID()
+            reader = candidate
+            region = nil
+            regionKey = nil
+            version += 1
+            message = "Карта установлена. Размещено объектов: \(count)."
+            if let old { try? fm.removeItem(at: base.appendingPathComponent(old.uuidString)) }
+        } catch {
+            message = "Установить игровые данные не удалось. \(error.localizedDescription)"
+        }
+    }
+
     func show(_ key: MapRegionKey?) async {
         guard let key, let reader else { region = nil; regionKey = nil; return }
         if regionKey == key { return }

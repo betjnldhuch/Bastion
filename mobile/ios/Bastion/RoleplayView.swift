@@ -113,6 +113,7 @@ private func visibleText(_ text: String) -> String {
 struct RoleplayView: View {
     let server: GameServer
     let nick: String
+    let cachePackage: CachePackage?
     @State private var address: String
     @State private var serverPassword = ""
     @State private var chat = ""
@@ -129,7 +130,8 @@ struct RoleplayView: View {
     @Environment(\.scenePhase) private var phase
     private let key: String
 
-    init(server: GameServer, nick: String, published: RoleplayEndpoint?) {
+    init(server: GameServer, nick: String, published: RoleplayEndpoint?, cachePackage: CachePackage? = nil) {
+        self.cachePackage = cachePackage
         self.server = server; self.nick = nick
         _localMap = StateObject(wrappedValue: LocalMapSession(server: server.id))
         let key = "roleplay.endpoint." + server.id
@@ -333,14 +335,21 @@ struct RoleplayView: View {
                         }.buttonStyle(.borderedProminent).disabled(session.busy || RoleplayEndpoint(address) == nil)
                     }
                     if session.state?.dialog == nil {
+                        if let cachePackage {
+                            Button("Скачать и установить карту") {
+                                mapPickerError = ""
+                                Task { await localMap.install(package: cachePackage) }
+                            }.disabled(localMap.opening)
+                        }
+                        if localMap.opening { ProgressView() }
                         Button {
                             mapPickerError = ""
                             selectingMap = true
-                        } label: { Label("Подключить папку карты", systemImage: "folder") }
+                        } label: { Label("Выбрать папку или ZIP", systemImage: "folder") }
                         .disabled(localMap.opening)
                         .accessibilityIdentifier("selectGameMap")
                         Text(mapPickerError.isEmpty ? (localMap.message.isEmpty
-                             ? "В «Файлах» распакуй архив игры и выбери его папку." : localMap.message) : mapPickerError)
+                             ? "Выбери мобильный ZIP игры или папку с распакованной картой." : localMap.message) : mapPickerError)
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if !session.message.isEmpty { Text(session.message).font(.callout).foregroundStyle(.orange) }
@@ -375,9 +384,13 @@ struct RoleplayView: View {
                     }
                 }
             }
-            .fileImporter(isPresented: $selectingMap, allowedContentTypes: [.folder]) { result in
+            .fileImporter(isPresented: $selectingMap, allowedContentTypes: [.folder, .zip]) { result in
                 switch result {
-                case .success(let url): Task { await localMap.open(url) }
+                case .success(let url): Task {
+                    if url.hasDirectoryPath { await localMap.open(url) }
+                    else if url.pathExtension.lowercased() == "zip" { await localMap.install(file: url) }
+                    else { await localMap.open(url) }
+                }
                 case .failure(let error):
                     if (error as NSError).code != NSUserCancelledError { mapPickerError = error.localizedDescription }
                 }
