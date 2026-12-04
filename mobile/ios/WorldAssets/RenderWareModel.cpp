@@ -194,7 +194,11 @@ void nativeVertices(Mesh& m, View bytes, unsigned vertices) {
             auto pos=std::size_t(base)+offset+std::size_t(j)*stride;
             float values[4]={0,0,0,1};
             for (unsigned k=0;k<dims;++k) values[k]=component(pos+k*width);
-            if (tex) m.uv.push_back({values[0]/512.f,values[1]/512.f});
+            if (tex) {
+                // Float UVs already use texture units. Packed shorts use 9 fractional bits.
+                const float scale = (type == 3 && !normalize) ? 1.f / 512.f : 1.f;
+                m.uv.push_back({values[0] * scale, values[1] * scale});
+            }
             else if (color) {
                 Color rgba{255,255,255,255};
                 for (unsigned k=0;k<dims;++k) {
