@@ -116,6 +116,7 @@ struct RoleplayView: View {
     @State private var serverPassword = ""
     @State private var chat = ""
     @State private var viewMode = 0
+    @State private var followCamera = true
     @State private var mapZoom = 1.0
     @State private var walkingIntent: WalkIntent?
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
@@ -194,7 +195,9 @@ struct RoleplayView: View {
                                 Text("Карта").tag(2)
                             }.pickerStyle(.segmented)
                             if viewMode == 0 {
-                                OnlineWorldViewport(world: world)
+                                Toggle("Камера за персонажем", isOn: $followCamera)
+                                OnlineWorldViewport(world: world, followCamera: followCamera)
+                                    .id(followCamera)
                                     .frame(height: 280)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                                 Text("3D-прототип · позиции игроков и транспорта, условная сетка вместо карты")
@@ -728,8 +731,9 @@ private struct Radar: View {
 // A visualization of server snapshots, not a map or a physics simulation.
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
+    let followCamera: Bool
 
-    func makeCoordinator() -> SceneModel { SceneModel() }
+    func makeCoordinator() -> SceneModel { SceneModel(followCamera: followCamera) }
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
@@ -738,7 +742,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         view.backgroundColor = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
         view.antialiasingMode = .multisampling2X
         view.preferredFramesPerSecond = 30
-        view.allowsCameraControl = true
+        view.allowsCameraControl = !followCamera
         view.defaultCameraController.interactionMode = .orbitTurntable
         view.defaultCameraController.target = SCNVector3(0, 0, 0)
         view.accessibilityLabel = "Игроки, транспорт и цели на трёхмерной схеме"
@@ -762,10 +766,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var cars: [Int: SCNNode] = [:]
         private var previousPosition: (Double, Double, Double)?
 
-        init() {
+        private let followCamera: Bool
+
+        init(followCamera: Bool) {
+            self.followCamera = followCamera
             scene.background.contents = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
             camera.camera = SCNCamera()
-            camera.camera?.usesOrthographicProjection = true
+            camera.camera?.usesOrthographicProjection = !followCamera
+            camera.camera?.fieldOfView = 65
             camera.camera?.orthographicScale = 15
             camera.camera?.zFar = 250
             camera.position = SCNVector3(0, 18, 24)
@@ -813,6 +821,13 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),
                                        -0.9, Float(world.y.truncatingRemainder(dividingBy: 5)))
             if let heading = PlayerOrientation.radians(world.heading) { own.eulerAngles.y = heading }
+            if followCamera {
+                let yaw = own.eulerAngles.y
+                let driving = world.testDrive?.vehicleID != nil
+                let distance: Float = driving ? 10 : 4.5
+                camera.position = SCNVector3(distance * sin(yaw), driving ? 4 : 1.8, distance * cos(yaw))
+                camera.look(at: SCNVector3(0, 0.5, 0))
+            }
             own.isHidden = world.testDrive?.vehicleID != nil
             let streamedIDs = Set(world.nearestVehicles.map(\.id))
             var seen = Set<String>()
