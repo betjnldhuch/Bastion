@@ -331,7 +331,7 @@ def make(n,f,w,h):
             image = source.convert('RGB')
             image.thumbnail((w,h), Image.Resampling.LANCZOS)
             return image
-    if f in ('plant_cutout', 'lowrise_distance', 'theater_blocks', 'retail_courts', 'lombard_facades', 'vegas_arcades', 'hotel_distant_panels', 'airfield_distance', 'uptown_windows', 'harbor_surfaces', 'ferry_hall', 'print_props', 'florist_fronts', 'record_shops', 'pavement_edges', 'wharf_fittings', 'tideglass_wharf', 'campus_cafes', 'dining_frontages', 'resort_details', 'hotel_architecture', 'motel_frontages', 'civic_exteriors', 'city_landmarks', 'road_structures', 'city_concrete', 'metal_mesh', 'palm_bark', 'display_windows', 'city_sign_art', 'hotel_facade_art', 'airport_art', 'airport_wayfinding', 'airport_finish', 'terminal_structure', 'city_junction', 'rail_network', 'outdoor_posters', 'suburban_housing', 'industrial_blocks', 'city_ground', 'roof_landmarks', 'world_opaque', 'world_cutout', 'pedestrian_streets', 'parking_areas'):
+    if f in batch_families or f in ('plant_cutout', 'lowrise_distance', 'theater_blocks', 'retail_courts', 'lombard_facades', 'vegas_arcades', 'hotel_distant_panels', 'airfield_distance', 'uptown_windows', 'harbor_surfaces', 'ferry_hall', 'print_props', 'florist_fronts', 'record_shops', 'pavement_edges', 'wharf_fittings', 'tideglass_wharf', 'campus_cafes', 'dining_frontages', 'resort_details', 'hotel_architecture', 'motel_frontages', 'civic_exteriors', 'city_landmarks', 'road_structures', 'city_concrete', 'metal_mesh', 'palm_bark', 'display_windows', 'city_sign_art', 'hotel_facade_art', 'airport_art', 'airport_wayfinding', 'airport_finish', 'terminal_structure', 'city_junction', 'rail_network', 'outdoor_posters', 'suburban_housing', 'industrial_blocks', 'city_ground', 'roof_landmarks', 'world_opaque', 'world_cutout', 'pedestrian_streets', 'parking_areas'):
         with Image.open(src/(n+'.png')) as image:
             return image.copy()
     if f == "wire_mesh":
@@ -521,6 +521,26 @@ aliases=json.loads((root/'material-aliases.json').read_bytes())
 matched_layouts = json.loads((root/'matched-layouts.json').read_bytes())
 recipes['matched_layout'] = tuple(matched_layouts)
 recipes['lod']=sorted(aliases)
+# Each new opaque batch declares its inventory keys in one manifest.
+batch_manifests = sorted((root / 'batches').glob('*.json'))
+batch_families = set()
+claimed = {key for keys in recipes.values() for key in keys}
+for manifest in batch_manifests:
+    family = manifest.stem
+    keys = json.loads(manifest.read_bytes())
+    if family in recipes or not isinstance(keys, list) or not keys:
+        raise ValueError(f'Invalid batch: {manifest.name}')
+    for key in keys:
+        if not isinstance(key, str) or key in claimed or key not in inventory:
+            raise ValueError(f'{manifest.name}: unknown or duplicate material {key!r}')
+        slots = inventory[key]
+        with Image.open(src / (key + '.png')) as image:
+            if (image.format != 'PNG' or image.mode != 'RGB' or 'transparency' in image.info or not slots
+                    or any(alpha or image.width * h != image.height * w for _, _, w, h, alpha in slots)):
+                raise ValueError(f'{manifest.name}: incompatible opaque PNG for {key}')
+        claimed.add(key)
+    batch_families.add(family)
+    recipes[family] = keys
 archive=root/'Bastion-original-materials.zip'
 pending=archive.with_suffix('.zip.pending')
 stamp=hashlib.sha256()
@@ -618,6 +638,8 @@ with ExitStack() as stack:
     z.write(repo.parent/'streets/Install-PC.ps1','PC/Install-PC.ps1')
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
     z.write(__file__,'source/materials.py')
+    for manifest in batch_manifests:
+        z.write(manifest, 'source/batches/' + manifest.name)
     z.writestr('source/encoder.sha256',signature)
     for dependency in ('lowrise-distance.json','theater-blocks.json','retail-courts.json','lombard-facades.json','vegas-arcades.json','hotel-distant-panels.json','airfield-distance.json','uptown-windows.json','shared-surfaces.json','ferry-hall.json','print-props.json','florist-fronts.json','record-shops.json','pavement-edges.json','wharf-fittings.json','tideglass-wharf.json','campus-cafes.json','dining-frontages.json','resort-details.json','hotel-architecture.json','motel-frontages.json','civic-exteriors.json','city-landmarks.json','road-structures.json','city-concrete.json','parking-areas.json','pedestrian-streets.json','bastion-world-assets.json','roof-landmarks.json','city-ground.json','industrial-blocks.json','suburban-housing.json','outdoor-posters.json','rail-network.json','city-junctions.json','terminal-structures.json','airport-finishes.json','airport-wayfinding.json','airport-art.json','hotel-facade-art.json','city-sign-art.json','display-window-prompts.json','distant_housing.py','housing-distance.json','distant_roads.py','distant-roads.json','palm-bark-prompts.json','civic_placards.py','service_surfaces.py','open-mesh-masks.json','depot_shops.py','depot-specs.json','boardwalk_fronts.py','boardwalk-specs.json','pier-art-prompts.json','east_blocks.py','east-block-specs.json','fremont_trim.py','fremont-specs.json','marine_fittings.py','marine-specs.json','victorian_houses.py','victorian-specs.json','roof_decks.py','deck-specs.json','city_venues.py','venue-specs.json','pool_materials.py','pool-specs.json','site_notices.py','notice-specs.json','city_kitchens.py','kitchen-specs.json','salvage_yard.py','yard-specs.json','rubble-tile.png','litter-tile.png','waste-prompts.json','traffic_fixtures.py','traffic-specs.json','street_kiosks.py','kiosk-specs.json','city_equipment.py','equipment-specs.json','port_fittings.py','port-specs.json','bridge_works.py','bridge-specs.json','shared_surfaces.py','shared-specs.json','shop_shades.py','shade-specs.json','skull-rock-prompt.txt','warehouse_cases.py','case-specs.json','city_vents.py','vent-specs.json','matched-layouts.json','city_gardens.py','garden-specs.json','sports.py','sport-specs.json','city_tanks.py','tank-specs.json','metalwork.py','metalwork-specs.json','quarries.py','quarry-specs.json','city_fabrics.py','fabric-specs.json','city_lighting.py','lighting-specs.json','poster-prompts.json','city_piers.py','pier-specs.json','tideline-prompt.txt','city_transit.py','transit-specs.json','city_floors.py','city-floors.json','city_doors.py','door-specs.json','urban_roofs.py','urban-roofs.json','city_fronts.py','city-facades.json','cutout_alpha.py','cutout-masks.json','cutout-prompts.json','freight.py','freight-specs.json','street-expansion.json','utility_surfaces.py','utility-specs.json','fence_mesh.py','wire-master.png','elevations.py','elevation-specs.json','workshop.py','workshop-specs.json','interior_finishes.py','interior-specs.json','glazing.py','window-specs.json','plant_surfaces.py','plant-specs.json','bark-master.png','hedge-master.png','terrain.py','terrain-specs.json','garage_finishes.py','garage-specs.json','roller-steel.png','industrial.py','surface-specs.json','roofing.py','roof-specs.json','material-aliases.json','streetscape.py','street-specs.json','facades.py','facade-specs.json','flooring.py','floor-specs.json','prop_finish.py','prop-slots.json'):
         z.write(root/dependency,'source/'+dependency)
