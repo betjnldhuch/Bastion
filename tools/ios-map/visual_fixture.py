@@ -1,0 +1,74 @@
+"""Generate two original test triangles in portable and Android packed vertex formats."""
+from pathlib import Path
+import math
+import struct
+import subprocess
+import sys
+import tempfile
+
+VERSION = 0x1803FFFF
+
+
+def chunk(kind, payload):
+    return struct.pack("<III", kind, len(payload), VERSION) + payload
+
+
+def sample_model(native=False):
+    points = [(0., 0., 0.), (2., 0., 0.), (0., 1., 0.)]
+    uv = [(0., 0.), (1., 0.), (0., 1.)]
+    tex = chunk(6, chunk(1, bytes(4)) + chunk(2, b"brick\0") + chunk(2, b"\0"))
+    mat = chunk(7, chunk(1, struct.pack("<I4BII3f", 0, 255, 255, 255, 255, 0, 1, 1, 1, 1)) + tex)
+    mats = chunk(8, chunk(1, struct.pack("<Ii", 1, -1)) + mat)
+    if native:
+        st = struct.pack("<4I4f2I", 0x01000000, 1, 3, 1, 0, 0, 0, 3, 0, 0)
+        desc = struct.pack("<I", 2) + struct.pack("<6I", 0, 0, 0, 3, 16, 0)
+        desc += struct.pack("<6I", 1, 3, 0, 2, 16, 12)
+        desc += b"".join(struct.pack("<3f2h", *point, int(u*512), int(v*512)) for point,(u,v) in zip(points, uv))
+        indices = struct.pack("<5I3H", 1, 1, 3, 3, 0, 0, 1, 2)
+        ext = chunk(0x510, desc) + chunk(0x50e, indices)
+    else:
+        st = struct.pack("<4I", 0x10006, 1, 3, 1)
+        st += b"".join(struct.pack("<2f", *pair) for pair in uv)
+        st += struct.pack("<4H4f2I", 1, 0, 0, 2, 0, 0, 0, 3, 1, 0)
+        st += b"".join(struct.pack("<3f", *p) for p in points)
+        ext = b""
+    geo = chunk(15, chunk(1, st) + mats + chunk(3, ext))
+    frm = chunk(14, chunk(1, struct.pack("<I12fiI", 1, 1,0,0, 0,1,0, 0,0,1, 0,0,0, -1,0)))
+    return chunk(16, chunk(1, struct.pack("<3I",1,0,0)) + frm + chunk(26,chunk(1,struct.pack("<I",1)) + geo)
+                 + chunk(20,chunk(1,struct.pack("<4I",0,0,5,0))))
+
+
+def make_fixture(root):
+    root.mkdir(exist_ok=True)
+    (root/"objects.ide").write_text("objs\n101, sign, station, 100, 0\n102, step, station, 100, 0\nend\n")
+    (root/"site.ipl").write_text("inst\n101, sign, 0, 4, 5, 6, 0, 0, 0, 1, -1\n"
+                                 "101, sign, 0, 900, 5, 6, 0, 0, 0, 1, -1\n"
+                                 "101, sign, 1, 4, 5, 6, 0, 0, 0, 1, -1\nend\n")
+    (root/"sign.dff").write_bytes(sample_model())
+    (root/"station").mkdir()
+    # A two by two RGBA PNG for rendering the fixture in SceneKit as well.
+    import zlib
+    def png_chunk(tag, body):
+        return struct.pack(">I",len(body))+tag+body+struct.pack(">I",zlib.crc32(tag+body))
+    pixels = (b"\x00\xff\x20\x20\xff\xff\xff\x20\xff" +
+              b"\x00\x20\x20\xff\xff\x20\xff\x20\xff")
+    (root/"station"/"brick.png").write_bytes(b"\x89PNG\r\n\x1a\n" +
+        png_chunk(b"IHDR",struct.pack(">2I5B",2,2,8,6,0,0,0)) +
+        png_chunk(b"IDAT",zlib.compress(pixels))+png_chunk(b"IEND",b""))
+    q=math.sqrt(.5)
+    ipl=b"bnry" + struct.pack("<I20xI",1,32) + struct.pack("<7f3i",4,6,6,0,0,q,q,102,0,-1)
+    models=[("STEPS.IPL",ipl),("step.dff",sample_model(True))]
+    table=b"".join(struct.pack("<IHH24s",i+1,1,1,name.encode()) for i,(name,_) in enumerate(models))
+    (root/"visual.img").write_bytes((b"VER2"+struct.pack("<I",2)+table).ljust(2048,b"\0") +
+                                   b"".join(data.ljust(2048,b"\0") for _,data in models))
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as stage:
+        root=Path(stage)
+        make_fixture(root)
+        result=subprocess.run([sys.argv[1],str(root),"4","5","6",str(root/"station")],
+                              check=True,stdout=subprocess.PIPE,text=True)
+        if "area_placements=2 decoded_placements=2 triangles_in_models=2 textured_materials=1 resolved_materials=1" not in result.stdout:
+            raise SystemExit(result.stdout)
+        print(result.stdout.strip())

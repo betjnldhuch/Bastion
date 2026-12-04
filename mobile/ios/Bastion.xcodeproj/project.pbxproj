@@ -5,6 +5,19 @@
 	};
 	objectVersion = 56;
 	objects = {
+		9EEEDA590D113C2C1B891FC6 = { isa = PBXFileReference; lastKnownFileType = "folder"; path = "../../client-mods/streets/src"; sourceTree = "<group>"; };
+		20BEFAA89ADCD93A963631BD = { isa = PBXBuildFile; fileRef = 9EEEDA590D113C2C1B891FC6; };
+		CFEB64E378B2F081B7C4B10F = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.cpp"; path = "WorldAssets/RenderWareModel.cpp"; sourceTree = "<group>"; };
+		62B7A53E4D7013B19A1062A7 = { isa = PBXBuildFile; fileRef = CFEB64E378B2F081B7C4B10F; };
+		4561D249A061115FA970DB7D = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.cpp"; path = "WorldAssets/PlacementCatalog.cpp"; sourceTree = "<group>"; };
+		98886F07D3192051B4C00F58 = { isa = PBXBuildFile; fileRef = 4561D249A061115FA970DB7D; };
+		6202D31E0562E9772A08D5C8 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.h"; path = "WorldAssets/AssetBytes.hpp"; sourceTree = "<group>"; };
+		3D315712735E130642CE1F9A = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.h"; path = "WorldAssets/WorldAssets.hpp"; sourceTree = "<group>"; };
+		44C9A1A09EB30CBF5931C069 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.swift"; path = "Bastion/LocalMapSession.swift"; sourceTree = "<group>"; };
+		98FE12586381D41CD8A905DA = { isa = PBXBuildFile; fileRef = 44C9A1A09EB30CBF5931C069; };
+		97F4051CDF6DE65B52BBD408 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.objcpp"; path = "Bastion/LocalWorldMap.mm"; sourceTree = "<group>"; };
+		DBBC34DA8A8025BA4CFE8BDE = { isa = PBXBuildFile; fileRef = 97F4051CDF6DE65B52BBD408; };
+		73BCFFA84D687A30CE11287A = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = "Bastion/LocalWorldMap.h"; sourceTree = "<group>"; };
 		C77BB3FBC6A00D1D45D93B43 = {
 			isa = "PBXFileReference";
 			lastKnownFileType = "sourcecode.swift";
@@ -246,6 +259,14 @@
 				70A07413BD64FD7A8C2D85F1,
 				2581C6EEBC26263ADF05FA09,
 				26A3FA222183F990CA1BDCB3,
+				9EEEDA590D113C2C1B891FC6,
+				CFEB64E378B2F081B7C4B10F,
+				4561D249A061115FA970DB7D,
+				6202D31E0562E9772A08D5C8,
+				3D315712735E130642CE1F9A,
+				44C9A1A09EB30CBF5931C069,
+				97F4051CDF6DE65B52BBD408,
+				73BCFFA84D687A30CE11287A,
 				4FC5309B1CBC29FA0E3CF928,
 				984727D841ECF7DCA5A3A17B,
 				A352A5CF09D0953A5D262706,
@@ -275,6 +296,10 @@
 				AE4B5D8FE3B0E94027682BBE,
 				60E1052D376659E3FCD286A5,
 				332EB0C25901AF82E7B87C26,
+				62B7A53E4D7013B19A1062A7,
+				98886F07D3192051B4C00F58,
+				98FE12586381D41CD8A905DA,
+				DBBC34DA8A8025BA4CFE8BDE,
 				A395CC6063707BC9745CBE0C,
 				362DFD0F0DFD13F4F0A36B31,
 				186AF673C2C87988252EB5AA,
@@ -303,6 +328,7 @@
 				B57000000000000000000008,
 				B57000000000000000000010,
 				B57000000000000000000012,
+				20BEFAA89ADCD93A963631BD,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -366,6 +392,10 @@
 			isa = "XCBuildConfiguration";
 			buildSettings = {
 				PRODUCT_NAME = "Bastion";
+                SWIFT_OBJC_BRIDGING_HEADER = "Bastion/LocalWorldMap.h";
+                CLANG_ENABLE_OBJC_ARC = YES;
+                CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+                OTHER_LDFLAGS = ("$(inherited)", "-lz", "-lc++");
 				PRODUCT_BUNDLE_IDENTIFIER = "online.bastion.launcher.ios";
 				CURRENT_PROJECT_VERSION = "2";
 				MARKETING_VERSION = "0.2.0";
@@ -387,6 +417,10 @@
 			isa = "XCBuildConfiguration";
 			buildSettings = {
 				PRODUCT_NAME = "Bastion";
+                SWIFT_OBJC_BRIDGING_HEADER = "Bastion/LocalWorldMap.h";
+                CLANG_ENABLE_OBJC_ARC = YES;
+                CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+                OTHER_LDFLAGS = ("$(inherited)", "-lz", "-lc++");
 				PRODUCT_BUNDLE_IDENTIFIER = "online.bastion.launcher.ios";
 				CURRENT_PROJECT_VERSION = "2";
 				MARKETING_VERSION = "0.2.0";

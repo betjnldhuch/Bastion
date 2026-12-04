@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'tools/ios-map/**'
+      - 'mobile/ios/WorldAssets/**'
       - '.github/workflows/ios-map-inventory.yml'
   push:
     branches: [main]
     paths:
       - 'tools/ios-map/**'
+      - 'mobile/ios/WorldAssets/**'
       - '.github/workflows/ios-map-inventory.yml'
 
 permissions:
@@ -26,9 +28,20 @@ jobs:
           sparse-checkout: |
             /launcher/source/*.cs
             /tools/ios-map/
+            /mobile/ios/WorldAssets/
+            /client-mods/streets/src/
             /server/gamemodes/bastion/config.inc
       - name: Test ZIP and IMG directory inventory
         run: python -m unittest discover -s tools/ios-map -p "test_*.py"
+      - name: Build and verify the iPhone map reader
+        shell: pwsh
+        run: |
+          $sources = @(Get-ChildItem mobile/ios/WorldAssets/*.cpp | ForEach-Object FullName)
+          $exe = Join-Path $env:RUNNER_TEMP 'BastionVisual.exe'
+          & g++ -std=c++17 -O2 tools/ios-map/probe_visual.cpp @sources -o $exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/ios-map/visual_fixture.py $exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Compile the standard archive downloader
         shell: pwsh
         run: |
@@ -56,6 +69,8 @@ jobs:
             python tools/ios-map/inspect_archive.py $archive
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             python tools/ios-map/spawn_surface.py $archive server/gamemodes/bastion/config.inc
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            python tools/ios-map/probe_mobile_archive.py $archive server/gamemodes/bastion/config.inc "$env:RUNNER_TEMP/BastionVisual.exe" client-mods/streets/src
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           } finally {
             Remove-Item $work.FullName -Recurse -Force

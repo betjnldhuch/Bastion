@@ -6,6 +6,7 @@ on:
       - 'mobile/ios/**'
       - 'launcher/remote/**'
       - 'client-mods/map/preview.png'
+      - 'client-mods/streets/src/**'
       - 'launcher/source/logo-shield.png'
       - 'launcher/source/loadscreens/pier_sunset.jpg'
       - 'mobile/launcher/app/src/main/assets/ui/**'
@@ -42,6 +43,7 @@ jobs:
         with:
           sparse-checkout: |
             mobile/ios
+            client-mods/streets/src
             launcher/remote
             client-mods/map/preview.png
             launcher/source/logo-shield.png
@@ -84,6 +86,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
           ditto -c -k --keepParent "$RUNNER_TEMP/Bastion.xcarchive" "$RUNNER_TEMP/Bastion-iOS-unsigned.xcarchive.zip"
           test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/preview.png"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/src/lasunion1.png"
           test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/index.html"
           test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/items/burger.png"
           test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/fonts/RussoOne-Regular.ttf"

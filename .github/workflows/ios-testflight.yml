@@ -41,6 +41,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /mobile/ios/
+            /client-mods/streets/src/
             /tools/ios-release/
             /launcher/remote/
             /client-mods/map/preview.png

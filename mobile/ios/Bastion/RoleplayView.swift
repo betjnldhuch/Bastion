@@ -3,6 +3,7 @@ import SceneKit
 import UIKit
 import WebKit
 import ImageIO
+import UniformTypeIdentifiers
 
 @MainActor
 final class RoleplaySession: ObservableObject {
@@ -117,6 +118,9 @@ struct RoleplayView: View {
     @State private var chat = ""
     @State private var viewMode = 0
     @State private var followCamera = true
+    @StateObject private var localMap: LocalMapSession
+    @State private var selectingMap = false
+    @State private var mapPickerError = ""
     @State private var mapZoom = 1.0
     @State private var walkingIntent: WalkIntent?
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
@@ -127,6 +131,7 @@ struct RoleplayView: View {
 
     init(server: GameServer, nick: String, published: RoleplayEndpoint?) {
         self.server = server; self.nick = nick
+        _localMap = StateObject(wrappedValue: LocalMapSession(server: server.id))
         let key = "roleplay.endpoint." + server.id
         self.key = key
         _address = State(initialValue: published?.url.absoluteString ?? UserDefaults.standard.string(forKey: key) ?? "")
@@ -196,12 +201,15 @@ struct RoleplayView: View {
                             }.pickerStyle(.segmented)
                             if viewMode == 0 {
                                 Toggle("Камера за персонажем", isOn: $followCamera)
-                                OnlineWorldViewport(world: world, followCamera: followCamera)
+                                OnlineWorldViewport(world: world, followCamera: followCamera,
+                                                    region: MapRegionKey(world) == localMap.regionKey ? localMap.region : nil)
                                     .id(followCamera)
                                     .frame(height: 280)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                                Text("3D-схема · игроки, транспорт и цели")
-                                    .font(.caption2).foregroundStyle(.secondary)
+                                if let region = localMap.region, MapRegionKey(world) == localMap.regionKey {
+                                    Text("Объекты рядом: \(region.drawn) из \(region.nearby). Без текстуры: \(region.missingTextures) материалов.")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
                             } else if viewMode == 1 {
                                 Radar(world: world, span: 400).frame(height: 230)
                                 Text("Север сверху · 400 м по короткой стороне")
@@ -324,6 +332,17 @@ struct RoleplayView: View {
                             Label(session.busy ? "Подключение…" : "Подключиться", systemImage: "network")
                         }.buttonStyle(.borderedProminent).disabled(session.busy || RoleplayEndpoint(address) == nil)
                     }
+                    if session.state?.dialog == nil {
+                        Button {
+                            mapPickerError = ""
+                            selectingMap = true
+                        } label: { Label("Подключить папку карты", systemImage: "folder") }
+                        .disabled(localMap.opening)
+                        .accessibilityIdentifier("selectGameMap")
+                        Text(mapPickerError.isEmpty ? (localMap.message.isEmpty
+                             ? "В «Файлах» распакуй архив игры и выбери его папку." : localMap.message) : mapPickerError)
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if !session.message.isEmpty { Text(session.message).font(.callout).foregroundStyle(.orange) }
                 }.frame(maxWidth: 640, alignment: .leading).padding().frame(maxWidth: .infinity)
             }.scrollDismissesKeyboard(.interactively)
@@ -355,6 +374,17 @@ struct RoleplayView: View {
                         do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
                     }
                 }
+            }
+            .fileImporter(isPresented: $selectingMap, allowedContentTypes: [.folder]) { result in
+                switch result {
+                case .success(let url): Task { await localMap.open(url) }
+                case .failure(let error):
+                    if (error as NSError).code != NSUserCancelledError { mapPickerError = error.localizedDescription }
+                }
+            }
+            .task { await localMap.restore() }
+            .task(id: MapRequest(version: localMap.version, region: viewMode == 0 ? MapRegionKey(session.state) : nil)) {
+                await localMap.show(viewMode == 0 ? MapRegionKey(session.state) : nil)
             }
             .onChange(of: phase) { if $0 != .active { walkingIntent = nil }; if $0 == .background { session.leave() } }
             .onDisappear { walkingIntent = nil; session.leave() }
@@ -744,10 +774,14 @@ private struct Radar: View {
 }
 
 
-// A visualization of server snapshots, not a map or a physics simulation.
+private struct MapRequest: Hashable {
+    let version: Int
+    let region: MapRegionKey?
+}
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
     let followCamera: Bool
+    let region: BastionMapRegion?
 
     func makeCoordinator() -> SceneModel { SceneModel(followCamera: followCamera) }
 
@@ -767,11 +801,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
-        context.coordinator.update(world)
+        context.coordinator.update(world, region: region)
     }
 
     final class SceneModel {
         private let map = SCNNode()
+        private var placedModels: SCNNode?
         let scene = SCNScene()
         let camera = SCNNode()
         private let grid = SCNNode()
@@ -837,15 +872,22 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
-        func update(_ world: WorldSnapshot) {
+        func update(_ world: WorldSnapshot, region: BastionMapRegion?) {
             let gps = world.gps.flatMap { LocalWorldPoint(waypoint: $0, relativeTo: world) }
             gpsMarker.isHidden = gps == nil
             if let gps { gpsMarker.position = SCNVector3(gps.x, gps.y + 0.6, gps.z) }
             updateRing(checkpointRing, world.checkpoint, world: world)
             updateRing(raceRing, world.raceCheckpoint, world: world)
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
-            map.isHidden = !world.usesOutdoorMap || map.geometry == nil
-            grid.isHidden = !map.isHidden
+            let selected = world.usesOutdoorMap && (region?.drawn ?? 0) > 0 ? region?.node : nil
+            if placedModels !== selected {
+                placedModels?.removeFromParentNode()
+                placedModels = selected
+                if let selected { scene.rootNode.addChildNode(selected) }
+            }
+            placedModels?.position = SCNVector3(Float(-world.x), Float(-world.z), Float(world.y))
+            map.isHidden = placedModels != nil || !world.usesOutdoorMap || map.geometry == nil
+            grid.isHidden = placedModels != nil || !map.isHidden
             if !map.isHidden { map.position = SCNVector3(Float(-world.x), -0.97, Float(world.y)) }
             // Anchor the local avatar at the origin while the grid and peers follow actual coordinates.
             grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),

@@ -36,6 +36,7 @@ final class LauncherUITests: XCTestCase {
         if !online.isHittable { app.swipeUp() }
         online.tap()
         XCTAssertTrue(app.textFields["onlineAddress"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["selectGameMap"].exists)
         app.buttons["Выйти"].tap()
         XCTAssertTrue(online.waitForExistence(timeout: 6))
     }
