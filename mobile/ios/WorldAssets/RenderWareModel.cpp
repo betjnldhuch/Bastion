@@ -23,6 +23,64 @@ const Chunk& first(const std::vector<Chunk>& chunks, unsigned kind) {
     return *it;
 }
 
+std::size_t nativeVertexLength(View data, unsigned vertices) {
+    const auto attributes = data.u32(0);
+    require(attributes > 0 && attributes <= 16, "unsupported native layout");
+    const auto descriptors = data.part(4, attributes * 24);
+    const auto stride = descriptors.u32(16);
+    require(stride > 0 && stride <= 1024, "unknown vertex layout");
+    for (unsigned i = 1; i < attributes; ++i)
+        require(descriptors.u32(i * 24 + 16) == stride, "mixed native strides");
+    return 4 + descriptors.size + std::size_t(vertices) * stride;
+}
+
+// Some Android IMG models store complete payloads but understate the sizes
+// of the WDGL data, breakable mesh, and enclosing sections.
+std::size_t repairChunk(Bytes& data, View asset, std::size_t at, unsigned parent,
+                       unsigned vertexCount = 0) {
+    const auto header = asset.part(at, 12);
+    const auto kind = header.u32(0);
+    const std::size_t declared = header.u32(4);
+    const auto body = asset.part(at + 12, declared);
+    std::size_t length = declared;
+    if (parent == 3 && vertexCount && kind == 0x510) {
+        length = std::max(length, nativeVertexLength(body, vertexCount));
+    } else if (parent == 3 && vertexCount && kind == 0x253f2fd && declared == 52) {
+        // The Android breakable header stores counts beside legacy pointer slots.
+        const auto vertices = body.u32(8), faces = body.u32(24), materials = body.u32(36);
+        const auto fullLength = 56ull + 24ull * vertices + 8ull * faces + 76ull * materials;
+        require(fullLength <= asset.size - (at + 12), "short breakable mesh");
+        length = static_cast<std::size_t>(fullLength);
+    } else if ((parent == 0 && kind == 0x10) || (parent == 0x10 && kind == 0x1a) ||
+               (parent == 0x1a && kind == 0xf) ||
+               (parent == 0xf && kind == 3 && vertexCount)) {
+        if (kind == 0xf) {
+            require(body.u32(0) == 1 && body.u32(4) >= 16, "missing geometry structure");
+            const auto structure = body.part(12, body.u32(4));
+            if (structure.u32(0) & 0x01000000) {
+                vertexCount = structure.u32(8);
+                require(vertexCount > 0 && vertexCount <= 250000, "invalid mesh size");
+            }
+        }
+        std::size_t physical = at + 12;
+        for (std::size_t remaining = declared, count = 0; remaining;) {
+            require(++count <= 65536 && remaining >= 12, "invalid section table");
+            const std::size_t childSize = asset.u32(physical + 4);
+            require(childSize <= remaining - 12, "short asset");
+            physical += repairChunk(data, asset, physical, kind, vertexCount);
+            remaining -= 12 + childSize;
+        }
+        length = physical - (at + 12);
+    }
+    asset.part(at + 12, length);
+    if (length != declared) {
+        require(length <= std::numeric_limits<std::uint32_t>::max(), "model too large");
+        for (unsigned i = 0; i < 4; ++i)
+            data[at + 4 + i] = static_cast<std::uint8_t>(length >> (8 * i));
+    }
+    return 12 + length;
+}
+
 Material material(View data) {
     auto parts = children(data);
     auto info = first(parts,1).body;
@@ -201,9 +259,7 @@ Mesh decodeGeometry(View obj) {
     }
     return m;
 }
-} // namespace
-
-Model Model::decode(const Bytes& data) {
+Model decodeModel(const Bytes& data) {
     View all{data.data(),data.size()};
     require(all.size>=12,"empty DFF");
     Model m;
@@ -243,5 +299,25 @@ Model Model::decode(const Bytes& data) {
     }
     require(!m.atomics.empty(),"no renderable atomics");
     return m;
+}
+} // namespace
+
+Model Model::decode(const Bytes& data) {
+    try {
+        return decodeModel(data);
+    } catch (const std::runtime_error&) {
+        if (data.size() < 12) throw;
+        const View original{data.data(), data.size()};
+        if (original.u32(0) != 0x10) throw;
+        auto repaired = data;
+        try {
+            const View asset{repaired.data(), repaired.size()};
+            if (repairChunk(repaired, asset, 0, 0) != 12ull + original.u32(4))
+                return decodeModel(repaired);
+        } catch (const std::runtime_error&) {
+            // Keep the original decoder's diagnostic for models that cannot be repaired.
+        }
+        throw;
+    }
 }
 } // namespace bastion::art
