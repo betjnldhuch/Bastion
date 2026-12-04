@@ -1,4 +1,5 @@
 """Start a disposable Windows open.mp server with Bastion's real Pawn gamemode."""
+from verify_station_route import STRIDE, station_route
 import argparse
 import hashlib
 import http.client
@@ -219,15 +220,7 @@ def verify(client, udp, server_password, observer, grid):
     observer.to_spawn("Observer" + secrets.token_hex(4))
     start = client.call("state")
     visible_position(observer, nick, start)
-    # A thin north-side test barrier crosses the swept path. The sender and
-    # observer must stay at the original position, and the sequence stays usable.
     seq = start["sequence"] + 1
-    blocked = client.call("move", {"dx": 0, "dy": 1, "sequence": seq}, expected=403)
-    assert blocked["error"] == "Проход закрыт или нет опоры.", blocked
-    after = client.call("state")
-    assert all(after[k] == start[k] for k in ("x","y","z","sequence"))
-    visible_position(observer, nick, after)
-    time.sleep(.3)
     client.call("move", {"dx": 10, "dy": 0, "sequence": seq}, expected=400)
     time.sleep(0.3)
     move = {"dx": 1, "dy": 0, "sequence": seq}
@@ -236,16 +229,37 @@ def verify(client, udp, server_password, observer, grid):
     assert abs(client.state["y"] - start["y"]) < 0.01
     assert abs(client.state["z"] - 1 - floor_at(grid,client.state["x"],client.state["y"])) < .002
     visible_position(observer, nick, client.state)
-    observer.close()
-    print("PASS: blocked step kept both clients in place; second player received the accepted grounded step")
-    assert abs((client.state["heading"] - 270 + 180) % 360 - 180) < 2.0, client.state["heading"]
+    assert abs((client.state["heading"] - 270 + 180) % 360 - 180) < 2.0
     replay = client.call("move", move)
     assert replay["sequence"] == seq and abs(replay["x"] - client.state["x"]) < 0.01
-    for _ in range(3):
-        time.sleep(0.3)
-        client.state = client.call("move", {"dx": 1, "dy": 0, "sequence": client.state["sequence"] + 1})
-    time.sleep(0.3)
-    client.call("move", {"dx": 1, "dy": 0, "sequence": client.state["sequence"] + 1}, expected=403)
+    def step(dx,dy,expected=200):
+        time.sleep(.28)
+        return client.call("move", {"dx":dx, "dy":dy, "sequence":client.state["sequence"]+1}, expected=expected)
+    client.state = step(-1,0)
+    sx,sy,sz = (client.state[k] for k in ("x","y","z"))
+    route, blocked, reached, touches_edge = station_route(grid,sx,sy,sz)
+    heights=[sz]
+    max_distance=0
+    for src,dst in zip(route,route[1:]):
+        client.state=step((dst[0]-src[0])*STRIDE/.45,(dst[1]-src[1])*STRIDE/.45)
+        x,y,z = (client.state[k] for k in ("x","y","z"))
+        assert abs(x-sx-dst[0]*STRIDE)<.01 and abs(y-sy-dst[1]*STRIDE)<.01
+        assert abs(z-1-floor_at(grid,x,y))<.002
+        visible_position(observer,nick,client.state)
+        max_distance=max(max_distance,((x-sx)**2+(y-sy)**2)**.5)
+        heights.append(z)
+    assert max_distance>=3.99
+    wall=route[-1]
+    before=client.state
+    denied=step((blocked[0]-wall[0])*STRIDE/.45,(blocked[1]-wall[1])*STRIDE/.45,403)
+    assert denied["error"] == "Проход закрыт или нет опоры."
+    after=client.call("state")
+    assert all(after[k]==before[k] for k in ("sequence","x","y","z"))
+    visible_position(observer,nick,after)
+    observer.close()
+    print(f"PASS station route: steps={len(route)-1} length_m={(len(route)-1)*STRIDE:.2f} "
+          f"max_distance_m={max_distance:.2f} height_range_m={max(heights)-min(heights):.3f} "
+          f"reachable_nodes={reached} observable_obstacle_rejection=true")
     time.sleep(0.3)
     client.state = client.call("state")
     assert 0 <= client.state["health"] <= 100
@@ -367,14 +381,16 @@ public IOSFixtureVehicles(playerid)
         if sector:
             grid = json.loads(sector.read_bytes())
         else:
-            side, step = 24, .25
-            heights = [[sz-1+.08*((i-side/2+dx)*step) for dx in (0,1,0,1)]
+            side, step = 64, .25
+            heights = [[sz-1+.08*int(max(0,(i-side/2)*step)/.75)]*4
                        for j in range(side) for i in range(side)]
-            grid = dict(version=1,x=sx-3,y=sy-3,step=step,side=side,world=0,interior=0,cells=heights)
-        # Add an isolated fixture wall to the test copy only.
-        wall_row = int((sy+.5-grid["y"])/grid["step"])
-        for i in range(grid["side"]):
-            grid["cells"][wall_row*grid["side"]+i] = None
+            grid = dict(version=1,x=sx-side*step/2,y=sy-side*step/2,step=step,side=side,
+                        world=0,interior=0,cells=heights,obstacles=[])
+            # Synthetic steps and a short wall only in the public test fixture.
+            for i in range(side//2+8,side//2+24):
+                cell=(side//2+3)*side+i
+                grid["cells"][cell]=None
+                grid["obstacles"].append(cell)
         grid_path = stage/"walk.json"
         grid_path.write_text(json.dumps(grid),encoding="utf-8")
         env = dict(os.environ, BASTION_IOS_CERT=str(cert), BASTION_IOS_KEY=str(key),

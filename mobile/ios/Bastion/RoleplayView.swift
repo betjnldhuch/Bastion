@@ -200,7 +200,7 @@ struct RoleplayView: View {
                                     .id(followCamera)
                                     .frame(height: 280)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                                Text("3D-прототип · позиции игроков и транспорта, условная сетка вместо карты")
+                                Text("3D-схема · игроки, транспорт и цели")
                                     .font(.caption2).foregroundStyle(.secondary)
                             } else if viewMode == 1 {
                                 Radar(world: world, span: 400).frame(height: 230)
@@ -265,7 +265,7 @@ struct RoleplayView: View {
                                     Text("Локальная тестовая ходьба").font(.caption.bold())
                                     TestWalkStick { walkingIntent = $0 }
                                     Text("Удерживай направление для шагов").font(.caption2)
-                                    Text("Тестовая зона 2 м · без игровой геометрии")
+                                    Text("Тестовая ходьба · границы участка задаёт сервер")
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }.frame(maxWidth: .infinity)
                             }
@@ -662,7 +662,7 @@ private struct Radar: View {
     var overview = false
 
     // Shared project map, downsampled once rather than decoding on every snapshot.
-    private static let artwork: UIImage? = {
+    fileprivate static let artwork: UIImage? = {
         guard let url = Bundle.main.url(forResource: "preview", withExtension: "png"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0,
@@ -771,6 +771,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     }
 
     final class SceneModel {
+        private let map = SCNNode()
         let scene = SCNScene()
         let camera = SCNNode()
         private let grid = SCNNode()
@@ -807,6 +808,16 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             light.eulerAngles = SCNVector3(-0.9, -0.5, 0)
             scene.rootNode.addChildNode(light)
 
+            if let artwork = Radar.artwork {
+                let size = CGFloat(BastionMapProjection.extent)
+                let plane = SCNPlane(width: size, height: size)
+                plane.firstMaterial?.diffuse.contents = artwork
+                plane.firstMaterial?.lightingModel = .constant
+                map.geometry = plane
+                map.eulerAngles.x = -.pi / 2
+                map.isHidden = true
+                scene.rootNode.addChildNode(map)
+            }
             scene.rootNode.addChildNode(grid)
             let lineColor = UIColor(red: 0.20, green: 0.25, blue: 0.30, alpha: 1)
             for i in -17...17 {
@@ -833,6 +844,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             updateRing(checkpointRing, world.checkpoint, world: world)
             updateRing(raceRing, world.raceCheckpoint, world: world)
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
+            map.isHidden = !world.usesOutdoorMap || map.geometry == nil
+            grid.isHidden = !map.isHidden
+            if !map.isHidden { map.position = SCNVector3(Float(-world.x), -0.97, Float(world.y)) }
             // Anchor the local avatar at the origin while the grid and peers follow actual coordinates.
             grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),
                                        -0.9, Float(world.y.truncatingRemainder(dividingBy: 5)))

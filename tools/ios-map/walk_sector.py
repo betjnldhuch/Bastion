@@ -8,7 +8,7 @@ import struct
 from spawn_surface import floor_z, spawn_point, triangles, visit_nearby, world_vertex
 
 STEP = 0.25
-SIDE = 24
+SIDE = 128
 
 
 def clip(poly, axis, bound, sign):
@@ -71,7 +71,7 @@ def make_sector(archive, spawn):
                     for i in cell_range(lo[0],hi[0],x0):
                         pieces[j*SIDE+i].append((None,lo[2],hi[2]))
     visit_nearby(archive,spawn,math.sqrt(2)*SIDE*STEP/2,visit)
-    cells = []
+    cells, obstacles = [], []
     for index, parts in enumerate(pieces):
         x, y = x0+(index%SIDE)*STEP, y0+(index//SIDE)*STEP
         samples = []
@@ -81,11 +81,21 @@ def make_sector(archive, spawn):
                 samples.append(max(heights))
         supported = len(samples)==5 and max(samples)-min(samples) <= .25
         if supported:
-            supported = not any(high > min(samples)+.12 and low < max(samples)+1.85
-                                and (not tri or floor_z(*tri, sum(v[0] for v in tri)/3, sum(v[1] for v in tri)/3) is None
-                                     or high > max(samples)+.12) for tri,low,high in parts)
+            low_ground, high_ground = min(samples), max(samples)
+            for tri, low, high in parts:
+                if high <= low_ground+.12 or low >= high_ground+1.85:
+                    continue
+                if tri:
+                    center_x, center_y = (sum(v[k] for v in tri)/3 for k in (0,1))
+                    if floor_z(*tri, center_x, center_y) is not None and high <= high_ground+.12:
+                        continue
+                # Unlike a missing floor, an intersecting COL primitive or face
+                # is positive evidence of an obstruction in the standing volume.
+                obstacles.append(index)
+                supported = False
+                break
         cells.append([round(h,4) for h in samples[:4]] if supported else None)
-    return dict(version=1,x=x0,y=y0,side=SIDE,step=STEP,world=0,interior=0,cells=cells)
+    return dict(version=1,x=x0,y=y0,side=SIDE,step=STEP,world=0,interior=0,cells=cells,obstacles=obstacles)
 
 
 if __name__ == "__main__":
