@@ -9,25 +9,28 @@ enum CacheInstaller {
         case verifying(UInt64), extracting(UInt64)
     }
 
+    private static func checksum(_ source: URL, progress: (Progress) -> Void) throws -> String {
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        var hash = SHA256()
+        var checked: UInt64 = 0
+        progress(.verifying(0))
+        while let bytes = try input.read(upToCount: 1024 * 1024), !bytes.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: bytes)
+            checked += UInt64(bytes.count)
+            if checked.isMultiple(of: 8 * 1024 * 1024) { progress(.verifying(checked)) }
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
     static func unpack(_ source: URL, into root: URL, digest: String?,
-                       progress: @escaping (Progress) -> Void) throws {
+                       progress: @escaping (Progress) -> Void) throws -> String {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-        if let digest {
-            let input = try FileHandle(forReadingFrom: source)
-            defer { try? input.close() }
-            var hash = SHA256()
-            var checked: UInt64 = 0
-            progress(.verifying(0))
-            while let bytes = try input.read(upToCount: 1024 * 1024), !bytes.isEmpty {
-                try Task.checkCancellation()
-                hash.update(data: bytes)
-                checked += UInt64(bytes.count)
-                if checked.isMultiple(of: 8 * 1024 * 1024) { progress(.verifying(checked)) }
-            }
-            guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == digest else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
+        let actualDigest = try checksum(source, progress: progress)
+        if let digest, digest != actualDigest {
+            throw CocoaError(.fileReadCorruptFile)
         }
         let archive = try Archive(url: source, accessMode: .read)
         let fm = FileManager.default
@@ -62,5 +65,6 @@ enum CacheInstaller {
             guard crc == entry.checksum, count == entry.uncompressedSize else { throw CocoaError(.fileReadCorruptFile) }
             written += count
         }
+        return actualDigest
     }
 }

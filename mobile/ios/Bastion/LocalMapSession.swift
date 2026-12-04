@@ -155,11 +155,11 @@ final class LocalMapSession: ObservableObject {
             defer { display.cancel() }
             let work = Task.detached(priority: .utility) {
                 defer { progress.finish() }
-                try CacheInstaller.unpack(source, into: destination, digest: package?.sha256) { progress.yield($0) }
+                let digest = try CacheInstaller.unpack(source, into: destination, digest: package?.sha256) { progress.yield($0) }
                 try Task.checkCancellation()
-                return try LocalMapReader(destination)
+                return (try LocalMapReader(destination), digest)
             }
-            let candidate = try await withTaskCancellationHandler(operation: { try await work.value },
+            let (candidate, digest) = try await withTaskCancellationHandler(operation: { try await work.value },
                                                                   onCancel: { work.cancel() })
             let count = await candidate.count
             await display.value
@@ -171,8 +171,8 @@ final class LocalMapSession: ObservableObject {
             let old = defaults.string(forKey: managedKey).flatMap { UUID(uuidString: $0) }
             defaults.set(bookmark, forKey: bookmarkKey)
             defaults.set(folder.lastPathComponent, forKey: managedKey)
-            defaults.set(package?.sha256, forKey: bookmarkKey + ".sha256")
-            installedDigest = package?.sha256
+            defaults.set(digest, forKey: bookmarkKey + ".sha256")
+            installedDigest = digest
             incomplete = nil
             selection = UUID()
             models = [:]
