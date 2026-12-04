@@ -56,12 +56,13 @@ struct Mesh {
     std::vector<Material> materials;
 };
 
-struct Frame { Axes axes; int parent; };
+struct Frame { Axes axes; int parent; std::string name; };
 struct Atomic { unsigned frame, mesh; };
 struct Model {
     std::vector<Mesh> meshes;
     std::vector<Frame> frames;
     std::vector<Atomic> atomics;
+    void prepareVehicle();
     static Model decode(const Bytes& data);
 };
 

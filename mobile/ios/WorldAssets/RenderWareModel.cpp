@@ -275,7 +275,8 @@ Model decodeModel(const Bytes& data) {
     }
     require(all.size-at>=12 && all.u32(at)==0x10,"missing clump");
     auto parts=children(all.part(at+12,all.u32(at+4)));
-    auto frameData=first(children(first(parts,0xe).body),1).body;
+    auto frameSections = children(first(parts,0xe).body);
+    auto frameData = first(frameSections,1).body;
     unsigned n=frameData.u32(0);
     require(n>0 && n<=8192 && n<=(frameData.size-4)/56,"invalid frame count");
     for (unsigned i=0;i<n;++i) {
@@ -285,6 +286,15 @@ Model decodeModel(const Bytes& data) {
         frame.parent=static_cast<std::int32_t>(f.u32(48));
         require(frame.parent>=-1 && frame.parent<static_cast<int>(i),"invalid frame hierarchy");
         m.frames.push_back(frame);
+    }
+    unsigned frameIndex = 0;
+    for (const auto& section : frameSections) if (section.kind == 3) {
+        if (frameIndex == n) break;
+        for (const auto& plugin : children(section.body)) if (plugin.kind == 0x253f2fe) {
+            m.frames[frameIndex].name = lower(plugin.body.name(0,std::min<std::size_t>(plugin.body.size,64)));
+            break;
+        }
+        ++frameIndex;
     }
     auto geos=children(first(parts,0x1a).body);
     std::size_t totalVertices=0;
@@ -305,6 +315,60 @@ Model decodeModel(const Bytes& data) {
     return m;
 }
 } // namespace
+
+void Model::prepareVehicle() {
+    std::vector<bool> hidden(frames.size()), occupied(frames.size());
+    auto endsWith = [](const std::string& name, const std::string& suffix) {
+        return name.size() >= suffix.size() && name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0;
+    };
+    for (std::size_t i=0; i<frames.size(); ++i) {
+        const auto& frame = frames[i];
+        hidden[i] = (frame.parent >= 0 && hidden[frame.parent]) ||
+                    endsWith(frame.name,"_dam") || endsWith(frame.name,"_vlo");
+    }
+    auto visible = atomics;
+    visible.erase(std::remove_if(visible.begin(),visible.end(),
+        [&](const Atomic& a){ return hidden[a.frame]; }),visible.end());
+    if (!visible.empty()) atomics.swap(visible);
+
+    // Cars commonly store one wheel under a single mount and reuse it on each axle.
+    int wheel = -1;
+    std::vector<unsigned> meshesToCopy;
+    for (const auto& atomic : atomics) {
+        const auto& frame = frames[atomic.frame];
+        occupied[atomic.frame] = true;
+        if (frame.parent < 0 || frame.name != "wheel") continue;
+        if (wheel >= 0 && unsigned(wheel) != atomic.frame) return;
+        wheel = int(atomic.frame);
+        meshesToCopy.push_back(atomic.mesh);
+    }
+    if (wheel < 0) return;
+    for (std::size_t i=frames.size(); i-- > 0;)
+        if (occupied[i] && frames[i].parent >= 0) occupied[frames[i].parent] = true;
+    const auto prototype = frames[wheel];
+    const auto& mountName = frames[prototype.parent].name;
+    if (mountName.size()!=14 || mountName.compare(0,6,"wheel_") || !endsWith(mountName,"_dummy")) return;
+    const char side = mountName[6];
+    if (side!='r' && side!='l') return;
+    for (std::size_t i=0; i<occupied.size(); ++i) {
+        const auto& name = frames[i].name;
+        if (hidden[i] || occupied[i] || name.size()!=14 || name.compare(0,6,"wheel_") ||
+            !endsWith(name,"_dummy") || (name[6]!='r' && name[6]!='l')) continue;
+        if (meshesToCopy.size() > 65536 - atomics.size()) return;
+        auto clone = prototype;
+        clone.parent = int(i);
+        if (name[6]!=side) {
+            // Rotate the shared wheel 180 degrees around the mount's vertical axis.
+            for (unsigned axis=0; axis<12; axis+=3) {
+                clone.axes[axis] *= -1;
+                clone.axes[axis+1] *= -1;
+            }
+        }
+        unsigned index = unsigned(frames.size());
+        frames.push_back(std::move(clone));
+        for (unsigned mesh : meshesToCopy) atomics.push_back({index,mesh});
+    }
+}
 
 Model Model::decode(const Bytes& data) {
     try {
