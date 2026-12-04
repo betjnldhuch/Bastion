@@ -2,7 +2,7 @@
 #import <UIKit/UIKit.h>
 #import <ImageIO/ImageIO.h>
 #import <zlib.h>
-#include "../WorldAssets/WorldAssets.hpp"
+#include "../WorldAssets/DatabaseImage.hpp"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -142,6 +142,21 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     }
     if (!image && _streetTextures[key])
         image=thumbnail(CGImageSourceCreateWithURL((__bridge CFURLRef)_streetTextures[key],nullptr));
+    if (!image) {
+        if (auto asset=_catalog->texture("texdb",name); asset && asset->file.extension()==".dat") {
+            try {
+                auto pixels=databaseImage(asset->read(32*1024*1024));
+                NSData *rgba=copied(pixels.pixels.data(),pixels.pixels.size()*sizeof(Color));
+                CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)rgba);
+                CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+                CGImageRef cg=CGImageCreate(pixels.width,pixels.height,8,32,pixels.width*4,space,
+                    kCGImageAlphaLast | kCGBitmapByteOrder32Big,provider,nullptr,true,kCGRenderingIntentDefault);
+                if(cg) { image=[UIImage imageWithCGImage:cg]; CGImageRelease(cg); }
+                CGColorSpaceRelease(space);
+                CGDataProviderRelease(provider);
+            } catch(const std::runtime_error&) { /* Use the material color for an unreadable record. */ }
+        }
+    }
     if (image) [_images setObject:image forKey:cacheKey cost:CGImageGetWidth(image.CGImage)*CGImageGetHeight(image.CGImage)*4];
     return image;
 }

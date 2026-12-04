@@ -1,4 +1,4 @@
-#include "../../mobile/ios/WorldAssets/WorldAssets.hpp"
+#include "../../mobile/ios/WorldAssets/DatabaseImage.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <map>
@@ -49,6 +49,12 @@ int main(int argc, char** argv) {
                         materials.insert(texture);
                         if(bundled.count(mat.texture) || catalog.texture(p->dictionary,mat.texture))
                             matched.insert(texture);
+                        else if (!matched.count(texture)) {
+                            if (auto asset=catalog.texture("texdb",mat.texture)) {
+                                try { databaseImage(asset->read(32*1024*1024)); matched.insert(texture); }
+                                catch(const std::runtime_error&) { /* Count as unresolved. */ }
+                            }
+                        }
                     }
                     entry->second=count>0;
                     triangles+=count;
