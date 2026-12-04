@@ -54,6 +54,10 @@ jobs:
           $package = Join-Path $env:RUNNER_TEMP 'openmp3218.zip'
           Invoke-WebRequest 'https://github.com/openmultiplayer/open.mp/releases/download/v1.6.7.3218/open.mp-win-x86.zip' -OutFile $package
           python server/ios/verify_world.py $package build-ios-server/Release/BastionIOS.dll server/gamemodes "C:/Program Files/Git/usr/bin/openssl.exe"
+      - name: Test online station walking with the normal launcher settings
+        shell: pwsh
+        run: |
+          python server/ios/verify_world.py "$env:RUNNER_TEMP/openmp3218.zip" build-ios-server/Release/BastionIOS.dll server/gamemodes "C:/Program Files/Git/usr/bin/openssl.exe" --station
       - name: Compile the standard archive downloader
         if: github.ref == 'refs/heads/main'
         shell: pwsh
@@ -79,9 +83,11 @@ jobs:
             & "$env:RUNNER_TEMP/FetchArchive.exe" $archive
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             Get-ChildItem env:BASTION_* | Remove-Item
-            python tools/ios-map/walk_sector.py $archive server/gamemodes/bastion/config.inc "$work/station.json"
+            python tools/ios-map/build_station_tool.py server/gamemodes/bastion/config.inc "$work/make-station.pyz"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            python server/ios/verify_world.py "$env:RUNNER_TEMP/openmp3218.zip" build-ios-server/Release/BastionIOS.dll server/gamemodes "C:/Program Files/Git/usr/bin/openssl.exe" --sector "$work/station.json"
+            python "$work/make-station.pyz" $archive "$work/station.json"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            python server/ios/verify_world.py "$env:RUNNER_TEMP/openmp3218.zip" build-ios-server/Release/BastionIOS.dll server/gamemodes "C:/Program Files/Git/usr/bin/openssl.exe" --sector "$work/station.json" --station
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           } finally {
             Remove-Item $work.FullName -Recurse -Force

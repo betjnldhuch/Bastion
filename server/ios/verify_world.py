@@ -178,7 +178,35 @@ def floor_at(grid, x, y):
     return (1-v)*((1-u)*a+u*b)+v*((1-u)*c+u*d)
 
 
-def verify(client, udp, server_password, observer, grid):
+def verify_station_controls(client):
+    def command(text):
+        time.sleep(.65)
+        client.state = client.call("chat", {"text": text, "sequence": client.state["sequence"] + 1})
+
+    command("/ios_station_car")
+    for _ in range(24):
+        time.sleep(.25)
+        before = client.call("state")
+        if any(car["model"] == 411 and abs(car["x"]-before["x"]-1.5) < .1 and
+               abs(car["y"]-before["y"]) < .1 for car in before["vehicles"]):
+            break
+    else:
+        raise AssertionError("Station obstacle vehicle did not stream")
+    denied = client.call("move", {"dx": 1, "dy": 0, "sequence": before["sequence"]+1}, expected=403)
+    assert denied["error"] == "Путь перекрыт транспортом.", denied
+    after = client.call("state")
+    assert all(after[k] == before[k] for k in ("sequence","x","y","z"))
+    command("/ios_station_freeze")
+    assert not client.state["stationWalking"]
+    time.sleep(.3)
+    client.call("move", {"dx": 1, "dy": 0, "sequence": client.state["sequence"]+1}, expected=403)
+    command("/ios_station_clear")
+    assert client.state["stationWalking"] and not client.state["testWalking"]
+    print("PASS station mode: vehicle obstruction and Pawn freeze respected")
+
+
+def verify(client, udp, server_password, observer, grid, station):
+    walk = "stationWalking" if station else "testWalking"
     nick = "Test_Docker"
     account_password = "Port" + secrets.token_hex(4)
     client.call("join", {"nick": nick, "installation": str(uuid.uuid4()), "serverPassword": "wrong"}, expected=403)
@@ -196,11 +224,12 @@ def verify(client, udp, server_password, observer, grid):
     for _ in range(20):
         time.sleep(0.25)
         client.state = client.call("state")
-        if client.state.get("testWalking"):
+        if client.state.get(walk):
             break
         if client.state["dialog"]:
             client.respond(account_password)
-    assert client.state.get("testWalking"), "Test walking should be available after spawn"
+    assert client.state.get(walk), "Walking should be available after spawn"
+    assert client.state["testWalking"] != client.state["stationWalking"]
     verify_vehicle_visibility(client)
     print("PASS: actual vehicle streaming, hidden world filtering and nearest-first ordering")
     # Quest_Intro is scheduled by the real mod three seconds after registration.
@@ -216,6 +245,8 @@ def verify(client, udp, server_password, observer, grid):
     assert client.state["dialog"] is None, client.state["dialog"]
     assert client.state["gps"] is not None, "The existing introductory quest must send a GPS marker"
     assert all(isinstance(client.state["gps"][k], (int, float)) for k in ("x", "y", "z"))
+    if station:
+        verify_station_controls(client)
     observer.join("Port_Observer", server_password)
     observer.to_spawn("Observer" + secrets.token_hex(4))
     start = client.call("state")
@@ -294,12 +325,24 @@ def verify(client, udp, server_password, observer, grid):
     assert not client.state["spawned"] and client.state["dialog"]["style"] == 3
     client.to_spawn(account_password)
     assert reported_count(udp) == 1
-    verify_drive(client)
+    if station:
+        time.sleep(.65)
+        client.state = client.call("chat", {"text": "/ios_drive_fixture", "sequence": client.state["sequence"]+1})
+        time.sleep(.35)
+        client.state = client.call("state")
+        assert client.state["virtualWorld"] == 987654 and not client.state["stationWalking"]
+        assert not client.state["testDrive"]["canEnter"]
+        client.call("move", {"dx": 1, "dy": 0, "sequence": client.state["sequence"]+1}, expected=403)
+        time.sleep(.3)
+        client.call("drive", {"action": "enter", "sequence": client.state["sequence"]+1}, expected=403)
+        print("PASS station mode: other world rejected and fixture driving disabled")
+    else:
+        verify_drive(client)
     client.close()
     print("PASS: server password, registration, actual Pawn spawn, UDP player count, /help, repeat action, logout, incorrect and correct account password")
 
 
-def run(archive, module, gamemodes, openssl, sector=None):
+def run(archive, module, gamemodes, openssl, sector=None, station=False):
     expected = "db44b6cedc78e79fa4c7470ec81186ad9e880ad34529ae78fddfea70ec603223"
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected, "Unexpected open.mp distribution"
     with tempfile.TemporaryDirectory(prefix="bastion-ios-test-") as directory:
@@ -317,7 +360,7 @@ def run(archive, module, gamemodes, openssl, sector=None):
         raw = source.read_bytes()
         anchor = b"public OnPlayerSpawn(playerid)"
         assert raw.count(anchor) == 1
-        raw = raw.replace(anchor, b"forward IOSFixtureVehicles(playerid);\n" + anchor, 1)
+        raw = raw.replace(anchor, b"new IOSStationCar = INVALID_VEHICLE_ID;\nforward IOSFixtureVehicles(playerid);\n" + anchor, 1)
         hook = b"AC_OnSpawn(playerid);"
         assert raw.count(hook) == 1
         raw = raw.replace(hook, b'SetTimerEx("IOSFixtureVehicles", 1000, false, "i", playerid);\n\t' + hook, 1)
@@ -326,6 +369,25 @@ def run(archive, module, gamemodes, openssl, sector=None):
         # The command exists only in this temporary compiled test copy.
         start = raw.index(b"{", raw.index(command))
         raw = raw[:start+1] + b'''
+    if (!strcmp(cmdtext, "/ios_station_car") && Player[playerid][pLogged])
+    {
+        new Float:x, Float:y, Float:z;
+        GetPlayerPos(playerid, x, y, z);
+        IOSStationCar = CreateVehicle(411, x+1.5, y, z, 90.0, 1, 1, -1);
+        return 1;
+    }
+    if (!strcmp(cmdtext, "/ios_station_freeze") && Player[playerid][pLogged])
+    {
+        TogglePlayerControllable(playerid, false);
+        return 1;
+    }
+    if (!strcmp(cmdtext, "/ios_station_clear") && Player[playerid][pLogged])
+    {
+        if (IsValidVehicle(IOSStationCar)) DestroyVehicle(IOSStationCar);
+        IOSStationCar = INVALID_VEHICLE_ID;
+        TogglePlayerControllable(playerid, true);
+        return 1;
+    }
     if (!strcmp(cmdtext, "/ios_drive_fixture") && Player[playerid][pLogged])
     {
         SetPlayerVirtualWorld(playerid, 987654);
@@ -344,7 +406,7 @@ public IOSFixtureVehicles(playerid)
     new Float:x, Float:y, Float:z, world = GetPlayerVirtualWorld(playerid);
     GetPlayerPos(playerid, x, y, z);
     Inv_Add(playerid, INV_WATER, 1);
-    new nearCar = CreateVehicle(411, x+6.0, y, z, 90.0, 1, 1, -1);
+    new nearCar = CreateVehicle(411, x+30.0, y, z, 90.0, 1, 1, -1);
     new farCar = CreateVehicle(415, x+500.0, y, z, 0.0, 1, 1, -1);
     new hiddenCar = CreateVehicle(429, x-6.0, y, z, 0.0, 1, 1, -1);
     SetVehicleVirtualWorld(nearCar, world); SetVehicleVirtualWorld(farCar, world);
@@ -391,10 +453,16 @@ public IOSFixtureVehicles(playerid)
                 cell=(side//2+3)*side+i
                 grid["cells"][cell]=None
                 grid["obstacles"].append(cell)
-        grid_path = stage/"walk.json"
+        grid_path = root/"scriptfiles"/"ios"/"station-walk.json" if station else stage/"walk.json"
+        grid_path.parent.mkdir(parents=True, exist_ok=True)
         grid_path.write_text(json.dumps(grid),encoding="utf-8")
         env = dict(os.environ, BASTION_IOS_CERT=str(cert), BASTION_IOS_KEY=str(key),
-                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp), BASTION_IOS_WALK_SECTOR=str(grid_path), BASTION_IOS_TEST_WALK="1", BASTION_IOS_TEST_DRIVE="1")
+                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp))
+        if station:
+            for name in ("BASTION_IOS_TEST_WALK","BASTION_IOS_TEST_DRIVE","BASTION_IOS_STATION_SECTOR"):
+                env.pop(name, None)
+        else:
+            env.update(BASTION_IOS_WALK_SECTOR=str(grid_path), BASTION_IOS_TEST_WALK="1", BASTION_IOS_TEST_DRIVE="1")
         log = stage / "startup.log"
         with log.open("wb") as output:
             proc = subprocess.Popen([str(root / "omp-server.exe")],cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT)
@@ -410,7 +478,7 @@ public IOSFixtureVehicles(playerid)
                         time.sleep(0.5)
                 else:
                     raise RuntimeError("HTTPS listener did not start")
-                verify(client,udp,server_password,Client(tcp,cert),grid)
+                verify(client,udp,server_password,Client(tcp,cert),grid,station)
             except Exception:
                 output.flush()
                 print(log.read_bytes().decode("cp1251", errors="replace")[-5000:].encode("ascii","backslashreplace").decode())
@@ -428,5 +496,6 @@ if __name__ == "__main__":
     parser.add_argument("gamemodes", type=Path)
     parser.add_argument("openssl")
     parser.add_argument("--sector", type=Path)
+    parser.add_argument("--station", action="store_true")
     args = parser.parse_args()
-    run(args.archive.resolve(), args.module.resolve(), args.gamemodes.resolve(), args.openssl, args.sector)
+    run(args.archive.resolve(), args.module.resolve(), args.gamemodes.resolve(), args.openssl, args.sector, args.station)

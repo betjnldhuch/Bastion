@@ -286,6 +286,9 @@ struct WorldSnapshot: Decodable {
     let nearby: [NearbyPlayer]
     let sequence: Int
     let testWalking: Bool?
+    let stationWalking: Bool?
+
+    var canWalk: Bool { stationWalking == true || testWalking == true }
     let health, armour: Double?
     let vehicles: [NearbyVehicle]?
     let gps: GPSWaypoint?
