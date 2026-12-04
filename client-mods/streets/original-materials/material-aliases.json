@@ -225,5 +225,6 @@
   "sjmlodd5": "sjmroof1",
   "sjmlodf5": "tuntest1las",
   "ws_skywins4lod": "ws_skywins4",
-  "wstunnel_lod": "sw_tunnel01"
+  "wstunnel_lod": "sw_tunnel01",
+  "lodconcbigb256128": "concretebigb_lod"
 }
