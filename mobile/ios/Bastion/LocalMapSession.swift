@@ -34,6 +34,7 @@ final class LocalMapSession: ObservableObject {
     @Published private(set) var regionKey: MapRegionKey?
     @Published private(set) var message = ""
     @Published private(set) var opening = false
+    @Published private(set) var installedDigest: String?
     private var reader: LocalMapReader?
     private var selection = UUID()
     private var restored = false
@@ -68,6 +69,12 @@ final class LocalMapSession: ObservableObject {
                                                     relativeTo: nil)
                 UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
             }
+            let defaults = UserDefaults.standard
+            let managed = defaults.string(forKey: bookmarkKey + ".managed")
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            let expected = managed.flatMap { support?.appendingPathComponent("GameCaches").appendingPathComponent($0) }
+            installedDigest = url.standardizedFileURL.path == expected?.standardizedFileURL.path
+                ? defaults.string(forKey: bookmarkKey + ".sha256") : nil
             reader = candidate
             region = nil
             regionKey = nil
@@ -82,6 +89,7 @@ final class LocalMapSession: ObservableObject {
 
     func install(file: URL? = nil, package: CachePackage? = nil) async {
         guard !opening, file != nil || package != nil else { return }
+        if let package, reader != nil, installedDigest == package.sha256 { return }
         opening = true
         restored = true
         defer { opening = false }
@@ -129,6 +137,8 @@ final class LocalMapSession: ObservableObject {
             let old = defaults.string(forKey: managedKey).flatMap { UUID(uuidString: $0) }
             defaults.set(bookmark, forKey: bookmarkKey)
             defaults.set(folder.lastPathComponent, forKey: managedKey)
+            defaults.set(package?.sha256, forKey: bookmarkKey + ".sha256")
+            installedDigest = package?.sha256
             incomplete = nil
             selection = UUID()
             reader = candidate

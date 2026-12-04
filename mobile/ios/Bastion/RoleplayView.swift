@@ -335,8 +335,8 @@ struct RoleplayView: View {
                         }.buttonStyle(.borderedProminent).disabled(session.busy || RoleplayEndpoint(address) == nil)
                     }
                     if session.state?.dialog == nil {
-                        if let cachePackage {
-                            Button("Скачать и установить карту") {
+                        if let cachePackage, localMap.installedDigest != cachePackage.sha256 {
+                            Button(localMap.installedDigest == nil ? "Скачать и установить карту" : "Обновить карту") {
                                 mapPickerError = ""
                                 Task { await localMap.install(package: cachePackage) }
                             }.disabled(localMap.opening)
