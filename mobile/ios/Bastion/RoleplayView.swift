@@ -125,6 +125,7 @@ struct RoleplayView: View {
     @State private var cacheInstallation: Task<Void, Never>?
     @State private var mapZoom = 1.0
     @State private var walkingIntent: WalkIntent?
+    @State private var gestureHeading = 0.0
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
     @StateObject private var session = RoleplaySession()
     @Environment(\.dismiss) private var dismiss
@@ -163,6 +164,13 @@ struct RoleplayView: View {
         let selected = ([world?.skin].compactMap { $0 } + visible).filter { skins.insert($0).inserted }.prefix(8)
         return ModelRequest(version: localMap.version, models: models.sorted().map(StreamedModel.vehicle)
                             + selected.sorted().map(StreamedModel.pedestrian))
+    }
+
+    private func updateStick(x: Double, down: Double) {
+        if walkingIntent == nil {
+            gestureHeading = viewMode == 0 && followCamera ? (session.state?.heading ?? 0) : 0
+        }
+        walkingIntent = WalkIntent(x: x, down: down, cameraHeading: gestureHeading)
     }
 
     private func installCache(file: URL? = nil, package: CachePackage? = nil) {
@@ -225,6 +233,7 @@ struct RoleplayView: View {
                             if viewMode == 0 {
                                 Toggle("Камера за персонажем", isOn: $followCamera)
                                 OnlineWorldViewport(world: world, followCamera: followCamera,
+                                                    gestureHeading: walkingIntent == nil ? nil : gestureHeading,
                                                     region: localMap.visibleRegion(for: world),
                                                     models: localMap.models)
                                     .id(followCamera)
@@ -295,7 +304,7 @@ struct RoleplayView: View {
                             if world.testWalking == true && world.dialog == nil && world.testDrive?.canEnter != true {
                                 VStack(spacing: 8) {
                                     Text("Локальная тестовая ходьба").font(.caption.bold())
-                                    TestWalkStick { walkingIntent = $0 }
+                                    TestWalkStick(changed: updateStick)
                                     Text("Удерживай направление для шагов").font(.caption2)
                                     Text("Тестовая ходьба · границы участка задаёт сервер")
                                         .font(.caption2).foregroundStyle(.secondary)
@@ -305,7 +314,7 @@ struct RoleplayView: View {
                                 VStack(spacing: 8) {
                                     Text("Изолированный тест транспорта").font(.caption.bold())
                                     if drive.vehicleID != nil {
-                                        TestWalkStick { walkingIntent = $0 }
+                                        TestWalkStick(changed: updateStick)
                                         Button("Выйти из тестовой машины") {
                                             walkingIntent = nil
                                             Task { await session.drive("exit") }
@@ -440,7 +449,7 @@ struct RoleplayView: View {
 }
 
 private struct TestWalkStick: View {
-    let changed: (WalkIntent?) -> Void
+    let changed: (Double, Double) -> Void
     @GestureState private var touch: CGSize = .zero
     var body: some View {
         ZStack {
@@ -457,9 +466,9 @@ private struct TestWalkStick: View {
                     state = CGSize(width:x/scale,height:y/scale)
                 })
             .onChange(of: touch) { value in
-                changed(WalkIntent(x:Double(value.width),down:Double(value.height)))
+                changed(Double(value.width), Double(value.height))
             }
-            .onDisappear { changed(nil) }
+            .onDisappear { changed(0, 0) }
             .accessibilityLabel("Тестовый джойстик")
     }
 }
@@ -832,6 +841,7 @@ private struct MapRequest: Hashable {
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
     let followCamera: Bool
+    let gestureHeading: Double?
     let region: BastionMapRegion?
     let models: [StreamedModel: SCNNode]
 
@@ -853,7 +863,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
-        context.coordinator.update(world, region: region, models: models)
+        context.coordinator.update(world, gestureHeading: gestureHeading, region: region, models: models)
     }
 
     final class SceneModel {
@@ -926,7 +936,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
-        func update(_ world: WorldSnapshot, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
+        func update(_ world: WorldSnapshot, gestureHeading: Double?, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
             let gps = world.gps.flatMap { LocalWorldPoint(waypoint: $0, relativeTo: world) }
             gpsMarker.isHidden = gps == nil
             if let gps { gpsMarker.position = SCNVector3(gps.x, gps.y + 0.6, gps.z) }
@@ -951,7 +961,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let ownVehicle = world.vehicleID ?? world.testDrive?.vehicleID
             let riding = ownVehicle.map { streamedIDs.contains($0) } ?? false
             if followCamera {
-                let yaw = own.eulerAngles.y
+                let yaw = PlayerOrientation.radians(gestureHeading) ?? own.eulerAngles.y
                 let distance: Float = riding ? 10 : 4.5
                 camera.position = SCNVector3(distance * sin(yaw), riding ? 4 : 1.8, distance * cos(yaw))
                 camera.look(at: SCNVector3(0, 0.5, 0))
