@@ -13,6 +13,7 @@ final class LauncherStore: ObservableObject {
     @Published private(set) var status = QueryState.idle
     @Published private(set) var updating = false
     @Published private(set) var catalogNotice: String?
+    private var serverCatalog: String?
     private var queryID = UUID()
     private let defaults = UserDefaults.standard
     private let base = URL(string: "https://raw.githubusercontent.com/betjnldhuch/Bastion/main/launcher/remote/")!
@@ -24,8 +25,11 @@ final class LauncherStore: ObservableObject {
     }()
 
     init() {
-        servers = cached("servers.ini", parser: Catalog.servers)
-        news = cached("news.txt", parser: Catalog.news)
+        if let catalog = cached("servers.ini", parser: Catalog.servers) {
+            servers = catalog.items
+            serverCatalog = catalog.text
+        }
+        news = cached("news.txt", parser: Catalog.news)?.items ?? []
         if let host = defaults.string(forKey: "localHost"), let port = defaults.string(forKey: "localPort"),
            let endpoint = ServerEndpoint(host: host, port: port) {
             custom = GameServer(name: "Свой адрес", endpoint: endpoint, detail: "")
@@ -67,35 +71,25 @@ final class LauncherStore: ObservableObject {
     }
 
     func cachePackage(for server: GameServer) -> CachePackage? {
-        serverCatalog().flatMap { CachePackage.lookup($0, server: server.id) }
+        serverCatalog.flatMap { CachePackage.lookup($0, server: server.id) }
     }
 
     func roleplayEndpoint(for server: GameServer) -> RoleplayEndpoint? {
-        serverCatalog().flatMap { RoleplayEndpoint.catalog($0)[server.id] }
+        serverCatalog.flatMap { RoleplayEndpoint.catalog($0)[server.id] }
     }
 
-    private func serverCatalog() -> String? {
-        let urls = [cacheURL("servers.ini"), Bundle.main.url(forResource: "servers.ini", withExtension: nil)]
-        for url in urls.compactMap({ $0 }) {
-            if let text = try? String(contentsOf: url, encoding: .utf8), !Catalog.servers(text).isEmpty {
-                return text
+    private func cached<T>(_ name: String, parser: (String) -> [T]) -> (text: String, items: [T])? {
+        let bundled = Bundle.main.url(forResource: name, withExtension: nil)
+        for url in [cacheURL(name), bundled].compactMap({ $0 }) {
+            if let text = try? String(contentsOf: url, encoding: .utf8) {
+                let result = parser(text)
+                if !result.isEmpty { return (text, result) }
             }
         }
         return nil
     }
 
-    private func cached<T>(_ name: String, parser: (String) -> [T]) -> [T] {
-        let bundled = Bundle.main.url(forResource: name, withExtension: nil)
-        for url in [cacheURL(name), bundled].compactMap({ $0 }) {
-            if let text = try? String(contentsOf: url, encoding: .utf8) {
-                let result = parser(text)
-                if !result.isEmpty { return result }
-            }
-        }
-        return []
-    }
-
-    private func fetch<T>(_ name: String, parser: (String) -> [T]) async throws -> [T] {
+    private func fetch<T>(_ name: String, parser: (String) -> [T]) async throws -> (text: String, items: [T]) {
         var request = URLRequest(url: base.appendingPathComponent(name))
         request.cachePolicy = .reloadRevalidatingCacheData
         let (bytes, response) = try await catalogSession.bytes(for: request)
@@ -112,21 +106,22 @@ final class LauncherStore: ObservableObject {
         guard !items.isEmpty else { throw URLError(.cannotParseResponse) }
         try Task.checkCancellation()
         try? data.write(to: cacheURL(name), options: .atomic)
-        return items
+        return (text, items)
     }
 
     private func refreshServers() async -> Bool {
-        guard let items = try? await fetch("servers.ini", parser: Catalog.servers),
+        guard let catalog = try? await fetch("servers.ini", parser: Catalog.servers),
               !Task.isCancelled else { return false }
-        servers = items
+        serverCatalog = catalog.text
+        servers = catalog.items
         reconcileSelection()
         return true
     }
 
     private func refreshNews() async -> Bool {
-        guard let items = try? await fetch("news.txt", parser: Catalog.news),
+        guard let catalog = try? await fetch("news.txt", parser: Catalog.news),
               !Task.isCancelled else { return false }
-        news = items
+        news = catalog.items
         return true
     }
 
