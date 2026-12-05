@@ -11,9 +11,12 @@ public sealed class StationSession : MonoBehaviour
     [Serializable] class Chat { public string text; public int sequence; }
     [Serializable] class Failure { public string error; }
     [Serializable] class Reply { public string token; public Snapshot state; }
-    [Serializable] class Snapshot { public string nick; public bool spawned,testWalking; public float x,y,z; public int sequence,virtualWorld,interior; public Dialog dialog; public Peer[] nearby; public string[] messages; }
+    [Serializable] class Snapshot { public string nick; public bool spawned,testWalking; public float x,y,z; public int sequence,virtualWorld,interior; public Dialog dialog; public Peer[] nearby; public string[] messages; public Vehicle[] vehicles; public Driving testDrive; }
+    [Serializable] class Vehicle { public int id,model; public float x,y,z,angle; }
+    [Serializable] class Driving { public bool canEnter,canControl; public int vehicleID; }
+    [Serializable] class DriveRequest { public string action; public float dx,dy; public int sequence; }
     [Serializable] class Step { public float dx,dy; public int sequence; }
-    [Serializable] class Peer { public string name; public float x,y,z; }
+    [Serializable] class Peer { public string name; public float x,y,z; public int vehicleID; }
     [Serializable] class Dialog { public int id,revision,style; public string body,title,first,second; }
     [Serializable] class Answer { public int id,revision,sequence,row; public bool accepted; public string text; }
 
@@ -29,6 +32,8 @@ public sealed class StationSession : MonoBehaviour
     Vector2 scroll;
     Snapshot state;
     readonly Dictionary<string,GameObject> peers = new Dictionary<string,GameObject>();
+    readonly Dictionary<int,NetworkVehicle> vehicles = new Dictionary<int,NetworkVehicle>();
+    public bool DriverVisibleInCar => Online && state.testDrive != null && vehicles.ContainsKey(state.testDrive.vehicleID);
     Vector3 localOrigin, serverOrigin;
     bool anchored, releaseRequired;
     float nextStep;
@@ -40,10 +45,22 @@ public sealed class StationSession : MonoBehaviour
     public void Walk(Vector3 direction)
     {
         if (direction.sqrMagnitude < .001f) { releaseRequired = false; return; }
-        if (releaseRequired || busy || !Online || CapturesInput || !state.testWalking ||
+        if (releaseRequired || busy || !Online || CapturesInput ||
             !Application.isFocused || Time.unscaledTime < nextStep) return;
+        if (state.testDrive?.canControl == true)
+        {
+            Drive("step", direction);
+            return;
+        }
+        if (!state.testWalking) return;
         var step = new Step { dx = direction.x, dy = direction.z, sequence = state.sequence + 1 };
         StartCoroutine(Post("move", JsonUtility.ToJson(step)));
+    }
+
+    void Drive(string action, Vector3 direction)
+    {
+        var request = new DriveRequest { action = action, dx = direction.x, dy = direction.z, sequence = state.sequence + 1 };
+        StartCoroutine(Post("drive", JsonUtility.ToJson(request)));
     }
 
     void OnApplicationPause(bool paused) { if (paused) releaseRequired = true; }
@@ -66,6 +83,14 @@ public sealed class StationSession : MonoBehaviour
             if (GUI.Button(new Rect(Screen.width-138,12,126,42),Online ? "Сессия" : "RP-сервер")) panel = true;
             if (Online && GUI.Button(new Rect(Screen.width-138,62,126,42),"Чат"))
                 chatOpen = true;
+            if (Online && (state.testDrive?.canEnter == true || state.testDrive?.canControl == true))
+            {
+                bool driving = state.testDrive.canControl;
+                GUI.enabled = !busy && pendingChatSequence == 0;
+                if (GUI.Button(new Rect(Screen.width-138,112,126,42),driving ? "Выйти из авто" : "За руль"))
+                    Drive(driving ? "exit" : "enter", Vector3.zero);
+                GUI.enabled = true;
+            }
             return;
         }
         GUILayout.BeginArea(new Rect(10,60,Mathf.Min(440,Screen.width-20),Screen.height-80),GUI.skin.box);
@@ -236,6 +261,7 @@ public sealed class StationSession : MonoBehaviour
                 if (snapshot.spawned && state?.spawned != true) panel = false;
                 anchored = snapshot.spawned;
                 state = snapshot;
+                DrawVehicles();
                 DrawPeers();
             }
         }
@@ -243,8 +269,28 @@ public sealed class StationSession : MonoBehaviour
         {
             busy=false;
             nextPoll=Time.unscaledTime+1;
-            if (op=="move") nextStep=Time.unscaledTime+.26f;
+            if (op=="move" || op=="drive") nextStep=Time.unscaledTime+.26f;
         }
+    }
+
+    void DrawVehicles()
+    {
+        var visible = new HashSet<int>();
+        if (state.spawned && state.vehicles != null)
+            foreach (var car in state.vehicles)
+            {
+                if (car == null || car.id <= 0 || !visible.Add(car.id)) continue;
+                if (!vehicles.TryGetValue(car.id,out var marker) || marker.Model != car.model)
+                {
+                    if (marker != null) Destroy(marker.gameObject);
+                    marker = new GameObject("Транспорт " + car.id).AddComponent<NetworkVehicle>();
+                    marker.Build(car.model);
+                    vehicles[car.id] = marker;
+                }
+                marker.Place(localOrigin + (new Vector3(car.x,car.z,car.y) - serverOrigin),car.angle);
+            }
+        foreach (int id in new List<int>(vehicles.Keys))
+            if (!visible.Contains(id)) { Destroy(vehicles[id].gameObject); vehicles.Remove(id); }
     }
 
     void DrawPeers()
@@ -261,6 +307,7 @@ public sealed class StationSession : MonoBehaviour
                     marker.GetComponent<Collider>().enabled = false;
                     peers.Add(peer.name,marker);
                 }
+                marker.SetActive(!vehicles.ContainsKey(peer.vehicleID));
                 marker.transform.position = transform.position + new Vector3(peer.x-state.x,peer.z-state.z+1,peer.y-state.y);
             }
         foreach (var name in new List<string>(peers.Keys))
@@ -275,5 +322,7 @@ public sealed class StationSession : MonoBehaviour
         pendingChatSequence=0; pendingChatText=null;
         foreach (var marker in peers.Values) Destroy(marker);
         peers.Clear();
+        foreach (var marker in vehicles.Values) Destroy(marker.gameObject);
+        vehicles.Clear();
     }
 }
