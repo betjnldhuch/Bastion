@@ -838,6 +838,47 @@ private struct MapRequest: Hashable {
     let version: Int
     let region: MapRegionKey?
 }
+struct StationMapView: View {
+    @StateObject private var map: LocalMapSession
+    @State private var loading = true
+    @State private var followCamera = true
+
+    // Outdoor registration spawn in server/gamemodes/bastion/config.inc.
+    private let spawn = WorldSnapshot(nick: "", spawned: true, x: 1743, y: -1862, z: 13.58,
+        dialog: nil, messages: [], nearby: [], sequence: 0, testWalking: nil,
+        health: nil, armour: nil, vehicles: nil, gps: nil, checkpoint: nil, raceCheckpoint: nil,
+        virtualWorld: 0, interior: 0, testDrive: nil, vehicleID: nil, seat: nil, heading: 0, skin: 7)
+
+    init(server: String) {
+        _map = StateObject(wrappedValue: LocalMapSession(server: server))
+    }
+
+    var body: some View {
+        Group {
+            if let region = map.visibleRegion(for: spawn), region.drawn > 0 {
+                OnlineWorldViewport(world: spawn, followCamera: followCamera, gestureHeading: nil,
+                                    region: region, models: map.models)
+                    .id(followCamera)
+                    .toolbar {
+                        Button(followCamera ? "Осмотреться" : "За персонажем") { followCamera.toggle() }
+                    }
+            } else if loading {
+                ProgressView("Загружаю карту вокзала…")
+            } else {
+                Text("Для просмотра вокзала открой вход на RP-сервер и установи игровой кэш.")
+                    .padding()
+            }
+        }
+        .navigationTitle("Вокзал").navigationBarTitleDisplayMode(.inline)
+        .task {
+            await map.restore()
+            await map.showModels([.pedestrian(7)])
+            await map.show(MapRegionKey(spawn))
+            loading = false
+        }
+    }
+}
+
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
     let followCamera: Bool

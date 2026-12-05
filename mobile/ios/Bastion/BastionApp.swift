@@ -43,6 +43,11 @@ struct LauncherView: View {
                         }
                     }
                     if let server = store.current {
+                        NavigationLink {
+                            StationMapView(server: server.id)
+                        } label: {
+                            Label("Осмотреть вокзал в 3D", systemImage: "map")
+                        }
                         Button {
                             editingNick = false
                             onlineServer = server
