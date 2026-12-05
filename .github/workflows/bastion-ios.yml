@@ -13,6 +13,11 @@ on:
       - 'mobile/launcher/app/src/main/assets/fonts/**'
       - '.github/workflows/bastion-ios.yml'
   workflow_dispatch:
+    inputs:
+      station_preview:
+        description: 'Capture the station using the private draft cache'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -71,14 +76,56 @@ jobs:
           PY
 
       - name: Run launcher and enter the port
+        if: ${{ !inputs.station_preview }}
         working-directory: mobile/ios
         run: |
           xcodebuild test -project Bastion.xcodeproj -scheme Bastion \
+            -skip-testing:BastionUITests/LauncherUITests/testStationFromGameCache \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/BastionDerived" \
             -resultBundlePath "$RUNNER_TEMP/BastionTests.xcresult"
 
+      - name: Build the simulator client and station test
+        if: github.event_name == 'workflow_dispatch' && inputs.station_preview && github.actor == github.repository_owner
+        working-directory: mobile/ios
+        run: |
+          xcrun simctl boot "$SIMULATOR_ID"
+          xcodebuild build-for-testing -project Bastion.xcodeproj -scheme Bastion \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES -derivedDataPath "$RUNNER_TEMP/BastionDerived"
+
+      - name: Capture the installed station on the iPhone simulator
+        if: github.event_name == 'workflow_dispatch' && inputs.station_preview && github.actor == github.repository_owner
+        working-directory: mobile/ios
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/station-game-cache.zip"
+          gh release download ios-station-sim-e148cecb --repo "$GITHUB_REPOSITORY" --pattern station-game-cache.zip --dir "$RUNNER_TEMP"
+          unset GH_TOKEN
+          digest=0345df33a61e0801f457b4c779815de8b21b867c37155dfba77dff7902d336af
+          echo "$digest  $cache" | shasum -a 256 --check
+          # Keep the archived simulator app free of the private cache.
+          preview=$(mktemp -d "$RUNNER_TEMP/station-preview.XXXXXX")
+          ditto "$RUNNER_TEMP/BastionDerived/Build/Products" "$preview/Products"
+          app="$preview/Products/Debug-iphonesimulator/Bastion.app"
+          mkdir "$app/BastionGameCache"
+          unzip -q "$cache" -d "$app/BastionGameCache"
+          printf '%s' "$digest" > "$app/BastionGameCache/archive.sha256"
+          codesign --force --sign - --preserve-metadata=identifier,entitlements "$app"
+          spec=$(find "$preview/Products" -name '*.xctestrun' -print -quit)
+          xcodebuild test-without-building -xctestrun "$spec" \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -parallel-testing-enabled NO -only-testing:BastionUITests/LauncherUITests/testStationFromGameCache
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          for screen in station station-overview; do
+            file=$(find "$HOME/Library/Developer/CoreSimulator/Devices" -name "bastion-preview-$screen.png" -print -quit)
+            cp "$file" "$RUNNER_TEMP/screenshots/$screen.png"
+          done
+
       - name: Collect simulator screenshots
+        if: ${{ !inputs.station_preview }}
         run: |
           mkdir -p "$RUNNER_TEMP/screenshots"
           for screen in launcher port connection; do
@@ -92,6 +139,7 @@ jobs:
           retention-days: 7
 
       - name: Archive native iPhone application
+        if: ${{ !inputs.station_preview }}
         working-directory: mobile/ios
         run: |
           xcodebuild archive -project Bastion.xcodeproj -scheme Bastion -configuration Release \
@@ -109,6 +157,7 @@ jobs:
           ditto -c -k --keepParent "$RUNNER_TEMP/BastionDerived/Build/Products/Debug-iphonesimulator/Bastion.app" "$RUNNER_TEMP/Bastion-iOS-simulator.zip"
 
       - name: Save builds
+        if: ${{ !inputs.station_preview }}
         uses: actions/upload-artifact@v4
         with:
           name: Bastion-iOS

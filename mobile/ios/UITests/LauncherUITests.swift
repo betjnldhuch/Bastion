@@ -48,4 +48,19 @@ final class LauncherUITests: XCTestCase {
         app.buttons["Выйти"].tap()
         XCTAssertTrue(online.waitForExistence(timeout: 6))
     }
+
+    func testStationFromGameCache() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let station = app.buttons["Осмотреть вокзал в 3D"]
+        XCTAssertTrue(station.waitForExistence(timeout: 15))
+        if !station.isHittable { app.swipeUp() }
+        station.tap()
+        // This control appears only once SceneKit has a region with actual map geometry.
+        XCTAssertTrue(app.buttons["Осмотреться"].waitForExistence(timeout: 120))
+        try savePreview("station")
+        app.buttons["Осмотреться"].tap()
+        XCTAssertTrue(app.buttons["За персонажем"].waitForExistence(timeout: 10))
+        try savePreview("station-overview")
+    }
 }
