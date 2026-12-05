@@ -225,7 +225,7 @@ struct RoleplayView: View {
                             if viewMode == 0 {
                                 Toggle("Камера за персонажем", isOn: $followCamera)
                                 OnlineWorldViewport(world: world, followCamera: followCamera,
-                                                    region: MapRegionKey(world) == localMap.regionKey ? localMap.region : nil,
+                                                    region: localMap.visibleRegion(for: world),
                                                     models: localMap.models)
                                     .id(followCamera)
                                     .frame(height: 280)
