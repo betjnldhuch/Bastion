@@ -208,7 +208,7 @@ struct RoleplayView: View {
                         } else if !world.spawned {
                             HStack { ProgressView(); Text("Сервер готовит персонажа…") }
                         }
-                        if world.spawned {
+                        if world.spawned && showingMenu {
                             RoleplayHUD(world: world)
                             if world.dialog == nil {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
