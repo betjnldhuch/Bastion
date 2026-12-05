@@ -119,6 +119,7 @@ struct RoleplayView: View {
     @State private var chat = ""
     @State private var viewMode = 0
     @State private var followCamera = true
+    @State private var showingMenu = false
     @StateObject private var localMap: LocalMapSession
     @State private var selectingMap = false
     @State private var mapPickerError = ""
@@ -395,6 +396,46 @@ struct RoleplayView: View {
             }.scrollDismissesKeyboard(.interactively)
             .navigationTitle("Bastion RP").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Выйти") { dismiss() } } }
+            .overlay {
+                if let world = session.state, world.spawned, world.dialog == nil, !showingMenu {
+                    ZStack {
+                        OnlineWorldViewport(world: world, followCamera: followCamera,
+                                            gestureHeading: walkingIntent == nil ? nil : gestureHeading,
+                                            region: localMap.visibleRegion(for: world), models: localMap.models)
+                            .id(followCamera)
+                            .ignoresSafeArea()
+                        VStack {
+                            HStack {
+                                Text(world.nick).font(.headline)
+                                Spacer()
+                                Button("Меню") { walkingIntent = nil; showingMenu = true }
+                            }
+                            Spacer()
+                            HStack(alignment: .bottom) {
+                                if world.testWalking == true || world.testDrive?.canControl == true {
+                                    TestWalkStick(changed: updateStick)
+                                }
+                                Spacer()
+                                if let drive = world.testDrive, drive.canEnter || drive.canControl {
+                                    Button(drive.canControl ? "Выйти из машины" : "За руль") {
+                                        walkingIntent = nil
+                                        Task { await session.drive(drive.canControl ? "exit" : "enter") }
+                                    }.disabled(session.busy)
+                                }
+                            }
+                        }.padding().foregroundStyle(.white).shadow(radius: 2)
+                    }
+                }
+            }
+            .toolbar {
+                if showingMenu && session.state?.spawned == true {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("В игру") { viewMode = 0; showingMenu = false }
+                    }
+                }
+            }
+            .toolbar(session.state?.spawned == true && session.state?.dialog == nil && !showingMenu ? .hidden : .visible,
+                     for: .navigationBar)
             .task {
                 var lastPoll = Date.distantPast
                 while !Task.isCancelled {
