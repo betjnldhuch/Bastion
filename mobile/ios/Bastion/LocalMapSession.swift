@@ -63,16 +63,22 @@ final class LocalMapSession: ObservableObject {
     func restore() async {
         guard !restored else { return }
         restored = true
-        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
-        var stale = false
-        do {
-            let url = try URL(resolvingBookmarkData: data, options: [],
-                              relativeTo: nil, bookmarkDataIsStale: &stale)
-            await open(url, save: stale)
-        } catch { message = "Выбери папку карты повторно." }
+        if let data = UserDefaults.standard.data(forKey: bookmarkKey) {
+            var stale = false
+            do {
+                let url = try URL(resolvingBookmarkData: data, options: [],
+                                  relativeTo: nil, bookmarkDataIsStale: &stale)
+                await open(url, save: stale)
+            } catch { message = "Выбери папку карты повторно." }
+        }
+        guard reader == nil, !opening, !Task.isCancelled,
+              let folder = Bundle.main.url(forResource: "BastionGameCache", withExtension: nil),
+              let digest = try? String(contentsOf: folder.appendingPathComponent("archive.sha256"), encoding: .utf8)
+        else { return }
+        await open(folder, save: false, bundledDigest: digest)
     }
 
-    func open(_ url: URL, save: Bool = true) async {
+    func open(_ url: URL, save: Bool = true, bundledDigest: String? = nil) async {
         restored = true
         let request = UUID()
         selection = request
@@ -82,6 +88,7 @@ final class LocalMapSession: ObservableObject {
             let candidate = try await Task.detached(priority: .userInitiated) { try LocalMapReader(url) }.value
             let count = await candidate.count
             guard request == selection else { return }
+            guard count > 0 else { throw CocoaError(.fileReadCorruptFile) }
             if save {
                 let bookmark = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil,
                                                     relativeTo: nil)
@@ -92,7 +99,7 @@ final class LocalMapSession: ObservableObject {
             let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             let expected = managed.flatMap { support?.appendingPathComponent("GameCaches").appendingPathComponent($0) }
             installedDigest = url.standardizedFileURL.path == expected?.standardizedFileURL.path
-                ? defaults.string(forKey: bookmarkKey + ".sha256") : nil
+                ? defaults.string(forKey: bookmarkKey + ".sha256") : bundledDigest
             models = [:]
             reader = candidate
             region = nil
