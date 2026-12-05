@@ -18,6 +18,9 @@ on:
         description: 'Capture the station using the private draft cache'
         type: boolean
         default: false
+      station_draft_id:
+        description: 'Draft release ID for the station preview'
+        type: string
 
 permissions:
   contents: read
@@ -177,11 +180,15 @@ jobs:
         working-directory: mobile/ios
         env:
           GH_TOKEN: ${{ github.token }}
+          STATION_DRAFT_ID: ${{ inputs.station_draft_id }}
         run: |
           set -euo pipefail
           cache="$RUNNER_TEMP/station-game-cache.zip"
           parts=$(mktemp -d "$RUNNER_TEMP/station-parts.XXXXXX")
-          gh api "repos/$GITHUB_REPOSITORY/releases/470456100/assets?per_page=100" --jq '.[] | select(.name | test("^station-part-[0-9]{3}$")) | [.id,.name] | @tsv' > "$parts/list.tsv"
+          [[ "$STATION_DRAFT_ID" =~ ^[0-9]+$ ]]
+          release="repos/$GITHUB_REPOSITORY/releases/$STATION_DRAFT_ID"
+          test "$(gh api "$release" --jq '.draft and .tag_name == "ios-station-sim-e148cecb"')" = true
+          gh api "$release/assets?per_page=100" --jq '.[] | select(.name | test("^station-part-[0-9]{3}$")) | [.id,.name] | @tsv' > "$parts/list.tsv"
           while read -r id name; do
             gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$parts/$name"
           done < "$parts/list.tsv"
