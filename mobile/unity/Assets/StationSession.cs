@@ -8,8 +8,10 @@ using UnityEngine.Networking;
 public sealed class StationSession : MonoBehaviour
 {
     [Serializable] class Join { public string nick, serverPassword, installation; }
+    [Serializable] class Chat { public string text; public int sequence; }
+    [Serializable] class Failure { public string error; }
     [Serializable] class Reply { public string token; public Snapshot state; }
-    [Serializable] class Snapshot { public string nick; public bool spawned,testWalking; public float x,y,z; public int sequence,virtualWorld,interior; public Dialog dialog; public Peer[] nearby; }
+    [Serializable] class Snapshot { public string nick; public bool spawned,testWalking; public float x,y,z; public int sequence,virtualWorld,interior; public Dialog dialog; public Peer[] nearby; public string[] messages; }
     [Serializable] class Step { public float dx,dy; public int sequence; }
     [Serializable] class Peer { public string name; public float x,y,z; }
     [Serializable] class Dialog { public int id,revision,style; public string body,title,first,second; }
@@ -17,6 +19,11 @@ public sealed class StationSession : MonoBehaviour
 
     string endpoint = "", nick = "", password = "", replyText = "", token, root, status = "";
     bool panel, busy;
+    bool chatOpen;
+    string chatDraft = "";
+    int pendingChatSequence;
+    string pendingChatText;
+    Vector2 chatScroll;
     float nextPoll;
     int row = -1;
     Vector2 scroll;
@@ -28,7 +35,7 @@ public sealed class StationSession : MonoBehaviour
     public bool Online => token != null;
     bool HasDialog => state?.dialog != null && (!string.IsNullOrEmpty(state.dialog.title) ||
         !string.IsNullOrEmpty(state.dialog.body) || !string.IsNullOrEmpty(state.dialog.first));
-    public bool CapturesInput => panel || HasDialog || (Online && !state.spawned);
+    public bool CapturesInput => panel || chatOpen || HasDialog || (Online && !state.spawned);
 
     public void Walk(Vector3 direction)
     {
@@ -49,9 +56,16 @@ public sealed class StationSession : MonoBehaviour
 
     void OnGUI()
     {
+        if (chatOpen && Online && state.spawned && !HasDialog && !panel)
+        {
+            DrawChat();
+            return;
+        }
         if (!panel && !HasDialog && (!Online || state.spawned))
         {
             if (GUI.Button(new Rect(Screen.width-138,12,126,42),Online ? "Сессия" : "RP-сервер")) panel = true;
+            if (Online && GUI.Button(new Rect(Screen.width-138,62,126,42),"Чат"))
+                chatOpen = true;
             return;
         }
         GUILayout.BeginArea(new Rect(10,60,Mathf.Min(440,Screen.width-20),Screen.height-80),GUI.skin.box);
@@ -99,6 +113,43 @@ public sealed class StationSession : MonoBehaviour
         GUILayout.EndArea();
     }
 
+    void DrawChat()
+    {
+        var safe = Screen.safeArea;
+        float width = Mathf.Min(480, safe.width - 20);
+        GUILayout.BeginArea(new Rect(safe.x + 10, Screen.height - safe.yMax + 10,
+            width, Mathf.Min(400, safe.height - 20)), GUI.skin.box);
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("Чат Bastion");
+        GUILayout.FlexibleSpace();
+        if (GUILayout.Button("Закрыть")) chatOpen = false;
+        GUILayout.EndHorizontal();
+        chatScroll = GUILayout.BeginScrollView(chatScroll);
+        var messages = state.messages;
+        if (messages != null)
+            for (int i = messages.Length - 1; i >= 0; i--)
+                GUILayout.Label(messages[i] ?? "");
+        GUILayout.EndScrollView();
+        GUILayout.Label("Сообщение или команда /");
+        GUI.enabled = !busy;
+        chatDraft = GUILayout.TextField(chatDraft, 128);
+        GUI.enabled = !busy && !string.IsNullOrWhiteSpace(chatDraft);
+        if (GUILayout.Button("Отправить"))
+        {
+            var text = chatDraft.Trim();
+            if (pendingChatSequence == 0 || pendingChatText != text)
+            {
+                pendingChatSequence = state.sequence + 1;
+                pendingChatText = text;
+            }
+            var message = new Chat { text = text, sequence = pendingChatSequence };
+            StartCoroutine(Post("chat", JsonUtility.ToJson(message)));
+        }
+        GUI.enabled = true;
+        GUILayout.Label(status);
+        GUILayout.EndArea();
+    }
+
     void Connect()
     {
         if (!Uri.TryCreate(endpoint.Trim(),UriKind.Absolute,out var uri) || uri.Scheme != "https" ||
@@ -122,7 +173,8 @@ public sealed class StationSession : MonoBehaviour
 
     IEnumerator Post(string op,string json)
     {
-        if (busy) yield break;
+        if (busy || (pendingChatSequence > 0 && op != "chat" && op != "state" && op != "leave"))
+            yield break;
         busy = true;
         try
         {
@@ -137,8 +189,19 @@ public sealed class StationSession : MonoBehaviour
                 yield return req.SendWebRequest();
                 if (op=="leave" || req.responseCode==401) Clear();
                 if (req.result != UnityWebRequest.Result.Success)
-                { status = "Ошибка подключения: " + req.error; panel = true; releaseRequired = true; yield break; }
-                status = "";
+                {
+                    status = req.error;
+                    if (req.responseCode >= 400)
+                    {
+                        if (op == "chat") pendingChatSequence = 0;
+                        try { status = JsonUtility.FromJson<Failure>(req.downloadHandler.text)?.error ?? status; }
+                        catch (ArgumentException) { }
+                    }
+                    if (op != "chat" || !Online) panel = true;
+                    releaseRequired = true;
+                    yield break;
+                }
+                if (op != "state") status = "";
                 if (op=="leave") yield break;
                 Snapshot snapshot;
                 if (op=="join")
@@ -151,6 +214,16 @@ public sealed class StationSession : MonoBehaviour
                 }
                 else snapshot = JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);
                 if (snapshot == null) yield break;
+                if (pendingChatSequence > 0 && snapshot.sequence >= pendingChatSequence)
+                {
+                    if (chatDraft.Trim() == pendingChatText) chatDraft = "";
+                    pendingChatSequence = 0;
+                    pendingChatText = null;
+                    chatScroll = Vector2.zero;
+                    status = "";
+                }
+                else if (op == "state" && pendingChatSequence > 0)
+                    pendingChatSequence = 0;
                 if (snapshot.dialog?.revision != state?.dialog?.revision || snapshot.dialog?.id != state?.dialog?.id)
                 { row=-1; replyText=""; scroll=Vector2.zero; }
                 if (snapshot.spawned)
@@ -198,6 +271,8 @@ public sealed class StationSession : MonoBehaviour
     {
         if (Online) transform.position=localOrigin;
         anchored=false; panel=true; token=null; state=null; replyText=""; row=-1;
+        chatOpen=false; chatDraft=""; chatScroll=Vector2.zero;
+        pendingChatSequence=0; pendingChatText=null;
         foreach (var marker in peers.Values) Destroy(marker);
         peers.Clear();
     }
