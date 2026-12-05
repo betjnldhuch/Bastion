@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface BastionMapFiles : NSObject
 - (nullable instancetype)initWithDirectory:(NSURL *)directory error:(NSError **)error;
 @property(nonatomic, readonly) NSUInteger placementCount;
+- (nullable SCNNode *)pedestrianWithModelID:(int)modelID NS_SWIFT_NAME(pedestrian(modelID:));
+- (nullable SCNNode *)vehicleWithModelID:(int)modelID NS_SWIFT_NAME(vehicle(modelID:));
 - (BastionMapRegion *)regionAtX:(float)x y:(float)y z:(float)z NS_SWIFT_NAME(region(x:y:z:));
 @end
 NS_ASSUME_NONNULL_END

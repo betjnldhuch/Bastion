@@ -17,13 +17,13 @@ struct WalkSector {
 
     static std::optional<WalkSector> load(const char* path) {
         std::ifstream input(path, std::ios::binary | std::ios::ate);
-        if (!input || input.tellg() < 0 || input.tellg() > 1024*1024) return {};
+        if (!input || input.tellg() < 0 || input.tellg() > 4*1024*1024) return {};
         input.seekg(0);
         try {
             const Json j=Json::parse(input);
             WalkSector s{j.at("x"),j.at("y"),j.at("step"),j.at("side"),j.at("world"),j.at("interior"),{}};
             if (j.at("version")!=1 || !std::isfinite(s.x) || !std::isfinite(s.y)
-                || !(s.step>=0.1 && s.step<=0.5) || s.side<2 || s.side>128
+                || !(s.step>=0.1 && s.step<=0.5) || s.side<2 || s.side>256
                 || s.world!=0 || s.interior!=0 || !j.at("cells").is_array()
                 || j.at("cells").size()!=size_t(s.side*s.side)) return {};
             for (const auto& value : j.at("cells")) {

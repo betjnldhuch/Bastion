@@ -23,6 +23,64 @@ const Chunk& first(const std::vector<Chunk>& chunks, unsigned kind) {
     return *it;
 }
 
+std::size_t nativeVertexLength(View data, unsigned vertices) {
+    const auto attributes = data.u32(0);
+    require(attributes > 0 && attributes <= 16, "unsupported native layout");
+    const auto descriptors = data.part(4, attributes * 24);
+    const auto stride = descriptors.u32(16);
+    require(stride > 0 && stride <= 1024, "unknown vertex layout");
+    for (unsigned i = 1; i < attributes; ++i)
+        require(descriptors.u32(i * 24 + 16) == stride, "mixed native strides");
+    return 4 + descriptors.size + std::size_t(vertices) * stride;
+}
+
+// Some Android IMG models store complete payloads but misstate the sizes
+// of the WDGL data, breakable mesh, and enclosing sections.
+std::size_t repairChunk(Bytes& data, View asset, std::size_t at, unsigned parent,
+                       unsigned vertexCount = 0) {
+    const auto header = asset.part(at, 12);
+    const auto kind = header.u32(0);
+    const std::size_t declared = header.u32(4);
+    const auto body = asset.part(at + 12, std::min(declared, asset.size - (at + 12)));
+    std::size_t length = declared;
+    if (parent == 3 && vertexCount && kind == 0x510) {
+        length = nativeVertexLength(body, vertexCount);
+    } else if (parent == 3 && vertexCount && kind == 0x253f2fd && declared == 52) {
+        // The Android breakable header stores counts beside legacy pointer slots.
+        const auto vertices = body.u32(8), faces = body.u32(24), materials = body.u32(36);
+        const auto fullLength = 56ull + 24ull * vertices + 8ull * faces + 76ull * materials;
+        require(fullLength <= asset.size - (at + 12), "short breakable mesh");
+        length = static_cast<std::size_t>(fullLength);
+    } else if ((parent == 0 && kind == 0x10) || (parent == 0x10 && kind == 0x1a) ||
+               (parent == 0x1a && kind == 0xf) ||
+               (parent == 0xf && kind == 3 && vertexCount)) {
+        if (kind == 0xf) {
+            require(body.u32(0) == 1 && body.u32(4) >= 16, "missing geometry structure");
+            const auto structure = body.part(12, body.u32(4));
+            if (structure.u32(0) & 0x01000000) {
+                vertexCount = structure.u32(8);
+                require(vertexCount > 0 && vertexCount <= 250000, "invalid mesh size");
+            }
+        }
+        std::size_t physical = at + 12;
+        for (std::size_t remaining = declared, count = 0; remaining;) {
+            require(++count <= 65536 && remaining >= 12, "invalid section table");
+            const std::size_t childSize = asset.u32(physical + 4);
+            require(childSize <= remaining - 12, "short asset");
+            physical += repairChunk(data, asset, physical, kind, vertexCount);
+            remaining -= 12 + childSize;
+        }
+        length = physical - (at + 12);
+    }
+    asset.part(at + 12, length);
+    if (length != declared) {
+        require(length <= std::numeric_limits<std::uint32_t>::max(), "model too large");
+        for (unsigned i = 0; i < 4; ++i)
+            data[at + 4 + i] = static_cast<std::uint8_t>(length >> (8 * i));
+    }
+    return 12 + length;
+}
+
 Material material(View data) {
     auto parts = children(data);
     auto info = first(parts,1).body;
@@ -136,7 +194,11 @@ void nativeVertices(Mesh& m, View bytes, unsigned vertices) {
             auto pos=std::size_t(base)+offset+std::size_t(j)*stride;
             float values[4]={0,0,0,1};
             for (unsigned k=0;k<dims;++k) values[k]=component(pos+k*width);
-            if (tex) m.uv.push_back({values[0]/512.f,values[1]/512.f});
+            if (tex) {
+                // Float UVs already use texture units. Packed shorts use 9 fractional bits.
+                const float scale = (type == 3 && !normalize) ? 1.f / 512.f : 1.f;
+                m.uv.push_back({values[0] * scale, values[1] * scale});
+            }
             else if (color) {
                 Color rgba{255,255,255,255};
                 for (unsigned k=0;k<dims;++k) {
@@ -201,9 +263,7 @@ Mesh decodeGeometry(View obj) {
     }
     return m;
 }
-} // namespace
-
-Model Model::decode(const Bytes& data) {
+Model decodeModel(const Bytes& data) {
     View all{data.data(),data.size()};
     require(all.size>=12,"empty DFF");
     Model m;
@@ -215,7 +275,8 @@ Model Model::decode(const Bytes& data) {
     }
     require(all.size-at>=12 && all.u32(at)==0x10,"missing clump");
     auto parts=children(all.part(at+12,all.u32(at+4)));
-    auto frameData=first(children(first(parts,0xe).body),1).body;
+    auto frameSections = children(first(parts,0xe).body);
+    auto frameData = first(frameSections,1).body;
     unsigned n=frameData.u32(0);
     require(n>0 && n<=8192 && n<=(frameData.size-4)/56,"invalid frame count");
     for (unsigned i=0;i<n;++i) {
@@ -225,6 +286,15 @@ Model Model::decode(const Bytes& data) {
         frame.parent=static_cast<std::int32_t>(f.u32(48));
         require(frame.parent>=-1 && frame.parent<static_cast<int>(i),"invalid frame hierarchy");
         m.frames.push_back(frame);
+    }
+    unsigned frameIndex = 0;
+    for (const auto& section : frameSections) if (section.kind == 3) {
+        if (frameIndex == n) break;
+        for (const auto& plugin : children(section.body)) if (plugin.kind == 0x253f2fe) {
+            m.frames[frameIndex].name = lower(plugin.body.name(0,std::min<std::size_t>(plugin.body.size,64)));
+            break;
+        }
+        ++frameIndex;
     }
     auto geos=children(first(parts,0x1a).body);
     std::size_t totalVertices=0;
@@ -243,5 +313,79 @@ Model Model::decode(const Bytes& data) {
     }
     require(!m.atomics.empty(),"no renderable atomics");
     return m;
+}
+} // namespace
+
+void Model::prepareVehicle() {
+    std::vector<bool> hidden(frames.size()), occupied(frames.size());
+    auto endsWith = [](const std::string& name, const std::string& suffix) {
+        return name.size() >= suffix.size() && name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0;
+    };
+    for (std::size_t i=0; i<frames.size(); ++i) {
+        const auto& frame = frames[i];
+        hidden[i] = (frame.parent >= 0 && hidden[frame.parent]) ||
+                    endsWith(frame.name,"_dam") || endsWith(frame.name,"_vlo");
+    }
+    auto visible = atomics;
+    visible.erase(std::remove_if(visible.begin(),visible.end(),
+        [&](const Atomic& a){ return hidden[a.frame]; }),visible.end());
+    if (!visible.empty()) atomics.swap(visible);
+
+    // Cars commonly store one wheel under a single mount and reuse it on each axle.
+    int wheel = -1;
+    std::vector<unsigned> meshesToCopy;
+    for (const auto& atomic : atomics) {
+        const auto& frame = frames[atomic.frame];
+        occupied[atomic.frame] = true;
+        if (frame.parent < 0 || frame.name != "wheel") continue;
+        if (wheel >= 0 && unsigned(wheel) != atomic.frame) return;
+        wheel = int(atomic.frame);
+        meshesToCopy.push_back(atomic.mesh);
+    }
+    if (wheel < 0) return;
+    for (std::size_t i=frames.size(); i-- > 0;)
+        if (occupied[i] && frames[i].parent >= 0) occupied[frames[i].parent] = true;
+    const auto prototype = frames[wheel];
+    const auto& mountName = frames[prototype.parent].name;
+    if (mountName.size()!=14 || mountName.compare(0,6,"wheel_") || !endsWith(mountName,"_dummy")) return;
+    const char side = mountName[6];
+    if (side!='r' && side!='l') return;
+    for (std::size_t i=0; i<occupied.size(); ++i) {
+        const auto& name = frames[i].name;
+        if (hidden[i] || occupied[i] || name.size()!=14 || name.compare(0,6,"wheel_") ||
+            !endsWith(name,"_dummy") || (name[6]!='r' && name[6]!='l')) continue;
+        if (meshesToCopy.size() > 65536 - atomics.size()) return;
+        auto clone = prototype;
+        clone.parent = int(i);
+        if (name[6]!=side) {
+            // Rotate the shared wheel 180 degrees around the mount's vertical axis.
+            for (unsigned axis=0; axis<12; axis+=3) {
+                clone.axes[axis] *= -1;
+                clone.axes[axis+1] *= -1;
+            }
+        }
+        unsigned index = unsigned(frames.size());
+        frames.push_back(std::move(clone));
+        for (unsigned mesh : meshesToCopy) atomics.push_back({index,mesh});
+    }
+}
+
+Model Model::decode(const Bytes& data) {
+    try {
+        return decodeModel(data);
+    } catch (const std::runtime_error&) {
+        if (data.size() < 12) throw;
+        const View original{data.data(), data.size()};
+        if (original.u32(0) != 0x10) throw;
+        auto repaired = data;
+        try {
+            const View asset{repaired.data(), repaired.size()};
+            if (repairChunk(repaired, asset, 0, 0) != 12ull + original.u32(4))
+                return decodeModel(repaired);
+        } catch (const std::runtime_error&) {
+            // Keep the original decoder's diagnostic for models that cannot be repaired.
+        }
+        throw;
+    }
 }
 } // namespace bastion::art

@@ -39,6 +39,14 @@ void rows(const Bytes& data, Visit visit) {
         line = trim(lower(line.substr(0, comment)));
         if (line.empty()) continue;
         if (line.find(',') == std::string::npos) { section = line == "end" ? "" : line; continue; }
+        if (section == "cars" || section == "peds") {
+            // Mobile IDEs also use tabs between the model and dictionary.
+            std::replace(line.begin(), line.end(), ',', ' ');
+            std::istringstream fields(line);
+            std::vector<std::string> definition(3);
+            if (fields >> definition[0] >> definition[1] >> definition[2]) visit(section, definition);
+            continue;
+        }
         std::istringstream fields(line);
         std::vector<std::string> row;
         for (std::string field; std::getline(fields, field, ',');) row.push_back(trim(field));
@@ -119,12 +127,59 @@ void indexImage(const Asset& img, const Asset* sidecar, Assets& models, std::vec
 }
 } // namespace
 
+
+void indexWorldTextures(const fs::path& manifest, Assets& textures) {
+    auto folder = manifest.parent_path();
+    auto toc = folder/"gta3.dxt.toc", dat = folder/"gta3.dxt.dat";
+    std::error_code error;
+    auto datSize = fs::file_size(dat,error);
+    if (error || fs::is_symlink(dat) || fs::is_symlink(toc)) return;
+    auto tocSize = fs::file_size(toc,error);
+    if (error || tocSize<8 || tocSize%4 || tocSize>1024*1024 || fs::file_size(manifest)>8*1024*1024) return;
+    auto bytes=Asset{toc,0,tocSize}.read(1024*1024);
+    View table{bytes.data(),bytes.size()};
+    if(table.u32(0)!=datSize) return;
+    std::ifstream input(manifest);
+    std::vector<std::string> names;
+    std::map<std::string,std::string> aliases;
+    for(std::string line;std::getline(input,line);) {
+        if(line.empty() || line[0]!='"') continue;
+        auto end=line.find('"',1);
+        if(end==std::string::npos || names.size()>=tocSize/4-1) return;
+        auto name=lower(line.substr(1,end-1));
+        names.push_back(name);
+        auto alias=line.find("\"affiliate=",end);
+        if(alias!=std::string::npos) {
+            auto last=line.find('"',alias+11);
+            if(last!=std::string::npos) aliases[name]=lower(line.substr(alias+11,last-alias-11));
+        }
+    }
+    if(names.size()!=tocSize/4-1) return;
+    Assets indexed;
+    uint64_t next=datSize;
+    for(size_t i=names.size();i>0;--i) {
+        auto at=table.u32(i*4);
+        if(at==0xffffffffu) continue;
+        if(at>=next || next-at<16) return;
+        indexed.emplace(names[i-1],Asset{dat,at,next-at});
+        next=at;
+    }
+    for(const auto& [name,target]:aliases) {
+        auto it=indexed.find(target);
+        if(it!=indexed.end()) indexed.emplace(name,it->second);
+    }
+    for(const auto& [name,asset]:indexed) textures.emplace("texdb/"+name,asset);
+}
+
 Catalog::Catalog(const fs::path& root) {
     std::vector<Asset> files, images, ipls, ides;
     Assets sidecars, loose;
+    std::vector<fs::path> databases;
     for (const auto& entry : fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied)) {
         if (entry.is_symlink() || !entry.is_regular_file()) continue;
         const auto ext = lower(entry.path().extension().string());
+        if (entry.path().filename()=="gta3.txt" && entry.path().parent_path().filename()=="gta3" &&
+            entry.path().parent_path().parent_path().filename()=="texdb") databases.push_back(entry.path());
         if (ext == ".img" || ext == ".dir" || ext == ".ipl" || ext == ".ide" ||
             ext == ".dff" || ext == ".png" || ext == ".btx") {
             require(files.size() < 250000, "too many files");
@@ -146,6 +201,10 @@ Catalog::Catalog(const fs::path& root) {
             if (folder == "tex" || folder == "textures") textures_[key] = asset;
         }
     }
+    std::sort(databases.begin(),databases.end());
+    for(const auto& path:databases) {
+        try { indexWorldTextures(path,textures_); } catch(const std::exception&) { /* Optional mobile database. */ }
+    }
     for (const auto& img : images) {
         auto side = sidecars.find(lower(fs::path(img.file).replace_extension(".dir").string()));
         indexImage(img, side == sidecars.end() ? nullptr : &side->second, models_, ipls, ides);
@@ -155,9 +214,14 @@ Catalog::Catalog(const fs::path& root) {
     std::map<std::string,std::string> byName;
     for (const auto& a : ides) {
         rows(a.read(16*1024*1024), [&](const auto& section, const auto& row) {
-            if ((section != "objs" && section != "tobj" && section != "anim") || row.size()<3) return;
+            if ((section != "objs" && section != "tobj" && section != "anim" && section != "cars" && section != "peds") || row.size()<3) return;
             int id;
             try { id = std::stoi(row.front()); } catch (const std::logic_error&) { return; }
+            if (section == "cars" || section == "peds") {
+                auto& definitions = section == "cars" ? vehicles_ : pedestrians_;
+                if (!row[1].empty() && models_.count(row[1])) definitions[id] = {row[1],row[2]};
+                return;
+            }
             byID[id] = {row[1],row[2]};
             byName[row[1]] = row[2];
         });
@@ -199,6 +263,16 @@ std::vector<const Placement*> Catalog::near(float x, float y, float z, float rad
         }
     std::stable_sort(result.begin(),result.end(),[&](auto a,auto b){return distance(a)<distance(b);});
     return result;
+}
+
+const ModelDefinition* Catalog::pedestrian(int id) const {
+    auto it = pedestrians_.find(id);
+    return it == pedestrians_.end() ? nullptr : &it->second;
+}
+
+const ModelDefinition* Catalog::vehicle(int id) const {
+    auto it = vehicles_.find(id);
+    return it == vehicles_.end() ? nullptr : &it->second;
 }
 
 const Asset* Catalog::model(const std::string& name) const {
