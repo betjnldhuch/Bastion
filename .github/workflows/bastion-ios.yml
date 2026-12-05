@@ -78,6 +78,19 @@ jobs:
             ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/BastionDerived" \
             -resultBundlePath "$RUNNER_TEMP/BastionTests.xcresult"
 
+      - name: Collect simulator screenshots
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          for screen in launcher port connection; do
+            file=$(find "$HOME/Library/Developer/CoreSimulator/Devices" -name "bastion-preview-$screen.png" -print -quit)
+            cp "$file" "$RUNNER_TEMP/screenshots/$screen.png"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bastion-iOS-screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 7
+
       - name: Archive native iPhone application
         working-directory: mobile/ios
         run: |
