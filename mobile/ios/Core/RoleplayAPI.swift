@@ -292,6 +292,7 @@ struct WorldSnapshot: Decodable {
     let checkpoint, raceCheckpoint: GameCheckpoint?
     let virtualWorld, interior: Int?
     let testDrive: TestDriveState?
+    let vehicleID, seat: Int?
     let heading: Double?
     let skin: Int?
 

@@ -140,6 +140,7 @@ def verify_drive(client, observer):
     assert abs(client.state["armour"] - before["armour"]) < 1.01, (before["armour"], client.state["armour"])
     car_id = client.state["testDrive"]["vehicleID"]
     assert isinstance(car_id, int) and client.state["testDrive"]["canControl"], client.state
+    assert client.state["vehicleID"] == car_id and client.state["seat"] == 0
     assert not client.state["testWalking"]
     start = next(car for car in client.state["vehicles"] if car["id"] == car_id)
     observe_vehicle(observer, client.state, start, driving=True)
@@ -160,6 +161,7 @@ def verify_drive(client, observer):
     time.sleep(0.3)
     client.state = client.call("drive", {"action": "exit", "sequence": client.state["sequence"] + 1})
     assert client.state["testDrive"]["vehicleID"] is None, client.state
+    assert client.state["vehicleID"] is None and client.state["seat"] is None
     car = next(car for car in client.state["vehicles"] if car["id"] == car_id)
     assert not car["occupied"], car
     observe_vehicle(observer, client.state, car, driving=False)

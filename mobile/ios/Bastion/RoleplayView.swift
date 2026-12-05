@@ -947,16 +947,17 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),
                                        -0.9, Float(world.y.truncatingRemainder(dividingBy: 5)))
             if let heading = PlayerOrientation.radians(world.heading) { own.eulerAngles.y = heading }
+            let streamedIDs = Set(world.nearestVehicles.map(\.id))
+            let ownVehicle = world.vehicleID ?? world.testDrive?.vehicleID
+            let riding = ownVehicle.map { streamedIDs.contains($0) } ?? false
             if followCamera {
                 let yaw = own.eulerAngles.y
-                let driving = world.testDrive?.vehicleID != nil
-                let distance: Float = driving ? 10 : 4.5
-                camera.position = SCNVector3(distance * sin(yaw), driving ? 4 : 1.8, distance * cos(yaw))
+                let distance: Float = riding ? 10 : 4.5
+                camera.position = SCNVector3(distance * sin(yaw), riding ? 4 : 1.8, distance * cos(yaw))
                 camera.look(at: SCNVector3(0, 0.5, 0))
             }
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
-            own.isHidden = world.testDrive?.vehicleID != nil
-            let streamedIDs = Set(world.nearestVehicles.map(\.id))
+            own.isHidden = riding
             var seen = Set<String>()
             let teleported = previousPosition.map {
                 hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10

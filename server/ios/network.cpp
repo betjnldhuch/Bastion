@@ -53,6 +53,16 @@ Json playerHeading(IPlayer& p) {
     return std::isfinite(angle) ? Json(angle) : Json(nullptr);
 }
 
+std::pair<Json,Json> visibleSeat(IPlayer& occupant, IPlayer& viewer) {
+    if (occupant.getState()!=PlayerState_Driver && occupant.getState()!=PlayerState_Passenger)
+        return {nullptr,nullptr};
+    auto* data=queryExtension<IPlayerVehicleData>(occupant);
+    auto* car=data ? data->getVehicle() : nullptr;
+    if (!car || car->getVirtualWorld()!=viewer.getVirtualWorld() || car->getInterior()!=viewer.getInterior()
+        || !car->isStreamedInForPlayer(viewer)) return {nullptr,nullptr};
+    return {car->getID(),data->getSeat()};
+}
+
 struct Session {
     std::string token, address;
     Clock::time_point touched = Clock::now(), lastSync{}, lastAction{}, lastMove{};
@@ -194,15 +204,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 auto at = other->getPosition();
                 const auto distance = glm::distance(pos,at);
                 if (!std::isfinite(distance) || distance>80) continue;
-                Json vehicleID=nullptr, seat=nullptr;
-                if (other->getState()==PlayerState_Driver || other->getState()==PlayerState_Passenger) {
-                    if (auto* vd=queryExtension<IPlayerVehicleData>(*other)) {
-                        if (auto* car=vd->getVehicle(); car && car->getVirtualWorld()==p.getVirtualWorld()
-                            && car->getInterior()==p.getInterior() && car->isStreamedInForPlayer(p)) {
-                            vehicleID=car->getID(); seat=vd->getSeat();
-                        }
-                    }
-                }
+                const auto [vehicleID,seat]=visibleSeat(*other,p);
                 nearby.push_back({{"name",utf8(plain(other->getName()))},{"x",at.x},{"y",at.y},{"z",at.z},
                     {"heading",playerHeading(*other)},{"skin",other->getSkin()},
                     {"vehicleID",vehicleID},{"seat",seat}});
@@ -253,10 +255,12 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         }
         auto* driven=currentTestCar(p,s);
         auto* available=availableTestCar(p,s);
+        const auto [vehicleID,seat]=visibleSeat(p,p);
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
                 {"virtualWorld",p.getVirtualWorld()},{"interior",p.getInterior()},
                 {"heading",playerHeading(p)},{"skin",p.getSkin()},
+                {"vehicleID",vehicleID},{"seat",seat},
                 {"testWalking",canTestWalk(p,s)},{"vehicles",vehicles},
                 {"testDrive",{{"canEnter",available!=nullptr},{"vehicleID",driven?Json(driven->getID()):Json(nullptr)},
                               {"canControl",driven && driveTestControls(p,s)}}},
