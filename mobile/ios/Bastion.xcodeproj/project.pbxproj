@@ -10,6 +10,11 @@
         B57410000000000000000003 = { isa = PBXBuildFile; productRef = B57410000000000000000002; };
         B57410000000000000000004 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Bastion/CacheInstaller.swift"; sourceTree = "<group>"; };
         B57410000000000000000005 = { isa = PBXBuildFile; fileRef = B57410000000000000000004; };
+        B57410000000000000000006 = { isa = PBXBuildFile; fileRef = B57410000000000000000004; };
+        B57410000000000000000007 = { isa = XCSwiftPackageProductDependency; package = B57410000000000000000001; productName = ZIPFoundation; };
+        B57410000000000000000008 = { isa = PBXBuildFile; productRef = B57410000000000000000007; };
+        B57410000000000000000009 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITests/CacheInstallerTests.swift"; sourceTree = "<group>"; };
+        B5741000000000000000000A = { isa = PBXBuildFile; fileRef = B57410000000000000000009; };
 		9EEEDA590D113C2C1B891FC6 = { isa = PBXFileReference; lastKnownFileType = "folder"; path = "../../client-mods/streets/src"; sourceTree = "<group>"; };
 		20BEFAA89ADCD93A963631BD = { isa = PBXBuildFile; fileRef = 9EEEDA590D113C2C1B891FC6; };
 		CFEB64E378B2F081B7C4B10F = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.cpp"; path = "WorldAssets/RenderWareModel.cpp"; sourceTree = "<group>"; };
@@ -270,6 +275,7 @@
 				6202D31E0562E9772A08D5C8,
 				3D315712735E130642CE1F9A,
 				B57410000000000000000004,
+				B57410000000000000000009,
 				44C9A1A09EB30CBF5931C069,
 				97F4051CDF6DE65B52BBD408,
 				73BCFFA84D687A30CE11287A,
@@ -344,13 +350,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				C02DCA0836D32533DBF4C8F5,
+				B57410000000000000000006,
+				B5741000000000000000000A,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		586DA11B40AD765F10C028A0 = {
 			isa = "PBXFrameworksBuildPhase";
 			buildActionMask = 2147483647;
-			files = ();
+			files = (B57410000000000000000008,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5C49D21040400EC75EBF21F5 = {
@@ -527,6 +535,7 @@
 				AD574EC6030C16F9B2B608BD,
 			);
 			name = "BastionUITests";
+			packageProductDependencies = (B57410000000000000000007,);
 			productName = "BastionUITests";
 			productReference = 5F09E371A316ACEC1D7DF992;
 			productType = "com.apple.product-type.bundle.ui-testing";
