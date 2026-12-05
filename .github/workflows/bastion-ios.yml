@@ -102,7 +102,9 @@ jobs:
         run: |
           set -euo pipefail
           cache="$RUNNER_TEMP/station-game-cache.zip"
-          gh release download ios-station-sim-e148cecb --repo "$GITHUB_REPOSITORY" --pattern station-game-cache.zip --dir "$RUNNER_TEMP"
+          parts=$(mktemp -d "$RUNNER_TEMP/station-parts.XXXXXX")
+          gh release download ios-station-sim-e148cecb --repo "$GITHUB_REPOSITORY" --pattern 'station-part-*' --dir "$parts"
+          cat "$parts"/station-part-* > "$cache"
           unset GH_TOKEN
           digest=0345df33a61e0801f457b4c779815de8b21b867c37155dfba77dff7902d336af
           echo "$digest  $cache" | shasum -a 256 --check
