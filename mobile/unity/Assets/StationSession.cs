@@ -9,7 +9,8 @@ public sealed class StationSession : MonoBehaviour
 {
     [Serializable] class Join { public string nick, serverPassword, installation; }
     [Serializable] class Reply { public string token; public Snapshot state; }
-    [Serializable] class Snapshot { public string nick; public bool spawned; public float x,y,z; public int sequence; public Dialog dialog; public Peer[] nearby; }
+    [Serializable] class Snapshot { public string nick; public bool spawned,testWalking; public float x,y,z; public int sequence,virtualWorld,interior; public Dialog dialog; public Peer[] nearby; }
+    [Serializable] class Step { public float dx,dy; public int sequence; }
     [Serializable] class Peer { public string name; public float x,y,z; }
     [Serializable] class Dialog { public int id,revision,style; public string body,title,first,second; }
     [Serializable] class Answer { public int id,revision,sequence,row; public bool accepted; public string text; }
@@ -21,7 +22,24 @@ public sealed class StationSession : MonoBehaviour
     Vector2 scroll;
     Snapshot state;
     readonly Dictionary<string,GameObject> peers = new Dictionary<string,GameObject>();
-    public bool CapturesInput => panel || token != null;
+    Vector3 localOrigin, serverOrigin;
+    bool anchored, releaseRequired;
+    float nextStep;
+    public bool Online => token != null;
+    bool HasDialog => state?.dialog != null && (!string.IsNullOrEmpty(state.dialog.title) ||
+        !string.IsNullOrEmpty(state.dialog.body) || !string.IsNullOrEmpty(state.dialog.first));
+    public bool CapturesInput => panel || HasDialog || (Online && !state.spawned);
+
+    public void Walk(Vector3 direction)
+    {
+        if (direction.sqrMagnitude < .001f) { releaseRequired = false; return; }
+        if (releaseRequired || busy || !Online || CapturesInput || !state.testWalking ||
+            !Application.isFocused || Time.unscaledTime < nextStep) return;
+        var step = new Step { dx = direction.x, dy = direction.z, sequence = state.sequence + 1 };
+        StartCoroutine(Post("move", JsonUtility.ToJson(step)));
+    }
+
+    void OnApplicationPause(bool paused) { if (paused) releaseRequired = true; }
 
     void Update()
     {
@@ -31,9 +49,9 @@ public sealed class StationSession : MonoBehaviour
 
     void OnGUI()
     {
-        if (!panel && token == null)
+        if (!panel && !HasDialog && (!Online || state.spawned))
         {
-            if (GUI.Button(new Rect(Screen.width-138,12,126,42),"RP-сервер")) panel = true;
+            if (GUI.Button(new Rect(Screen.width-138,12,126,42),Online ? "Сессия" : "RP-сервер")) panel = true;
             return;
         }
         GUILayout.BeginArea(new Rect(10,60,Mathf.Min(440,Screen.width-20),Screen.height-80),GUI.skin.box);
@@ -54,7 +72,7 @@ public sealed class StationSession : MonoBehaviour
         {
             var d = state.dialog;
             GUILayout.Label(state.spawned ? state.nick + " • Игроков рядом: " + peers.Count : "Вход на сервер");
-            if (d != null && !string.IsNullOrEmpty(d.title))
+            if (HasDialog)
             {
                 GUILayout.Label(d.title);
                 bool list = d.style == 2 || d.style == 4 || d.style == 5;
@@ -72,6 +90,7 @@ public sealed class StationSession : MonoBehaviour
                 if ((!list || row >= 0) && GUILayout.Button(d.first ?? "ОК")) Respond(true);
                 if (!string.IsNullOrEmpty(d.second) && GUILayout.Button(d.second)) Respond(false);
             }
+            if (state.spawned && !HasDialog && GUILayout.Button("К игроку")) panel = false;
             if (GUILayout.Button("Выйти")) StartCoroutine(Post("leave","{}"));
         }
         GUI.enabled = true;
@@ -118,7 +137,7 @@ public sealed class StationSession : MonoBehaviour
                 yield return req.SendWebRequest();
                 if (op=="leave" || req.responseCode==401) Clear();
                 if (req.result != UnityWebRequest.Result.Success)
-                { status = "Ошибка подключения: " + req.error; yield break; }
+                { status = "Ошибка подключения: " + req.error; panel = true; releaseRequired = true; yield break; }
                 status = "";
                 if (op=="leave") yield break;
                 Snapshot snapshot;
@@ -127,17 +146,32 @@ public sealed class StationSession : MonoBehaviour
                     var login = JsonUtility.FromJson<Reply>(req.downloadHandler.text);
                     if (login?.state == null || string.IsNullOrEmpty(login.token)) { status="Ошибка ответа сервера"; yield break; }
                     token = login.token;
+                    localOrigin = transform.position;
                     snapshot = login.state;
                 }
                 else snapshot = JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);
                 if (snapshot == null) yield break;
                 if (snapshot.dialog?.revision != state?.dialog?.revision || snapshot.dialog?.id != state?.dialog?.id)
                 { row=-1; replyText=""; scroll=Vector2.zero; }
+                if (snapshot.spawned)
+                {
+                    Vector3 position = new Vector3(snapshot.x,snapshot.z,snapshot.y);
+                    if (!anchored || state?.virtualWorld != snapshot.virtualWorld || state?.interior != snapshot.interior)
+                        serverOrigin = position;
+                    transform.position = localOrigin + position - serverOrigin;
+                }
+                if (snapshot.spawned && state?.spawned != true) panel = false;
+                anchored = snapshot.spawned;
                 state = snapshot;
                 DrawPeers();
             }
         }
-        finally { busy=false; nextPoll=Time.unscaledTime+1; }
+        finally
+        {
+            busy=false;
+            nextPoll=Time.unscaledTime+1;
+            if (op=="move") nextStep=Time.unscaledTime+.26f;
+        }
     }
 
     void DrawPeers()
@@ -162,7 +196,8 @@ public sealed class StationSession : MonoBehaviour
 
     void Clear()
     {
-        token=null; state=null; replyText=""; row=-1;
+        if (Online) transform.position=localOrigin;
+        anchored=false; panel=true; token=null; state=null; replyText=""; row=-1;
         foreach (var marker in peers.Values) Destroy(marker);
         peers.Clear();
     }

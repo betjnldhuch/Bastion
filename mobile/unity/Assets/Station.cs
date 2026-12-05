@@ -6,7 +6,7 @@ public sealed class Station : MonoBehaviour
     StationSession session;
     Camera view;
     Transform avatar;
-    float yaw, gravity;
+    float yaw, gravity, pitch = 26;
     int walkingFinger = -1;
     Vector2 origin, stick;
     readonly Color brick = new Color(.62f, .32f, .20f);
@@ -91,9 +91,11 @@ public sealed class Station : MonoBehaviour
         Vector2 move = new Vector2((Input.GetKey(KeyCode.D)?1:0)-(Input.GetKey(KeyCode.A)?1:0),
             (Input.GetKey(KeyCode.W)?1:0)-(Input.GetKey(KeyCode.S)?1:0));
         float radius = Mathf.Max(40,Screen.height*.12f);
+        if (session.CapturesInput) { walkingFinger = -1; stick = Vector2.zero; }
         if (Input.touchCount == 0) { walkingFinger = -1; stick = Vector2.zero; }
         foreach (var t in Input.touches)
         {
+            if (session.CapturesInput) break;
             if (t.phase == TouchPhase.Began && t.position.x < Screen.width*.5f && walkingFinger < 0)
             {
                 walkingFinger = t.fingerId;
@@ -106,19 +108,29 @@ public sealed class Station : MonoBehaviour
                 { walkingFinger = -1; stick = Vector2.zero; }
             }
             else if (t.position.x > Screen.width*.5f)
+            {
                 yaw += t.deltaPosition.x * 150f / Screen.height;
+                pitch = Mathf.Clamp(pitch - t.deltaPosition.y * 90f / Screen.height, 6, 68);
+            }
         }
-        if (Input.touchCount == 0 && Input.GetMouseButton(1))
+        if (!session.CapturesInput && Input.touchCount == 0 && Input.GetMouseButton(1))
+        {
             yaw += Input.GetAxis("Mouse X") * 3;
+            pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * 2, 6, 68);
+        }
         var input = Vector2.ClampMagnitude(move + stick,1);
         if (session.CapturesInput) input = Vector2.zero;
         var heading = Quaternion.Euler(0,yaw,0);
         var direction = heading * new Vector3(input.x,0,input.y);
         if (direction.sqrMagnitude > .001f)
             avatar.rotation = Quaternion.LookRotation(direction);
-        gravity = player.isGrounded ? -2 : gravity + Physics.gravity.y * Time.deltaTime;
-        player.Move((direction * 4.5f + Vector3.up * gravity)*Time.deltaTime);
-        if (player.transform.position.y < -4)
+        if (session.Online) session.Walk(direction);
+        else
+        {
+            gravity = player.isGrounded ? -2 : gravity + Physics.gravity.y * Time.deltaTime;
+            player.Move((direction * 4.5f + Vector3.up * gravity)*Time.deltaTime);
+        }
+        if (!session.Online && player.transform.position.y < -4)
         {
             player.enabled = false;
             player.transform.position = new Vector3(0,.1f,-16);
@@ -126,7 +138,7 @@ public sealed class Station : MonoBehaviour
             gravity = 0;
         }
         Vector3 focus = player.transform.position + Vector3.up * 1.5f;
-        Vector3 offset = heading * new Vector3(0,2,-4);
+        Vector3 offset = Quaternion.Euler(pitch,yaw,0) * (Vector3.back * 4.5f);
         float reach = offset.magnitude;
         if (Physics.SphereCast(focus,.12f,offset.normalized,out var hit,reach))
             reach = Mathf.Max(.2f,hit.distance-.1f);
