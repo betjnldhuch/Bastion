@@ -88,6 +88,9 @@ public sealed class Station : MonoBehaviour
 
     void Update()
     {
+        bool showAvatar = !session.DriverVisibleInCar;
+        if (avatar.gameObject.activeSelf != showAvatar)
+            avatar.gameObject.SetActive(showAvatar);
         Vector2 move = new Vector2((Input.GetKey(KeyCode.D)?1:0)-(Input.GetKey(KeyCode.A)?1:0),
             (Input.GetKey(KeyCode.W)?1:0)-(Input.GetKey(KeyCode.S)?1:0));
         float radius = Mathf.Max(40,Screen.height*.12f);
