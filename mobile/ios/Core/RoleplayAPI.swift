@@ -292,6 +292,7 @@ struct WorldSnapshot: Decodable {
     let checkpoint, raceCheckpoint: GameCheckpoint?
     let virtualWorld, interior: Int?
     let testDrive: TestDriveState?
+    let vehicleID, seat: Int?
     let heading: Double?
     let skin: Int?
 
@@ -358,12 +359,14 @@ struct ChatRequest: Encodable { let text: String; let sequence: Int }
 // Screen stick uses x right / z down; open.mp uses x east / y north.
 struct WalkIntent: Equatable {
     let dx, dy: Double
-    init?(x: Double, down: Double) {
+    init?(x: Double, down: Double, cameraHeading: Double = 0) {
         let magnitude = hypot(x,down)
-        guard magnitude.isFinite, magnitude > 0.12 else { return nil }
+        guard magnitude.isFinite, magnitude > 0.12, cameraHeading.isFinite else { return nil }
         let divisor = max(1,magnitude)
-        dx = x/divisor
-        dy = -down/divisor
+        let yaw = cameraHeading.truncatingRemainder(dividingBy: 360) * .pi / 180
+        let right = x/divisor, forward = -down/divisor
+        dx = right*cos(yaw) - forward*sin(yaw)
+        dy = right*sin(yaw) + forward*cos(yaw)
     }
 }
 

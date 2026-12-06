@@ -117,7 +117,7 @@ def verify_vehicle_visibility(client):
                           {k: client.state[k] for k in ("x", "y", "z")}))
 
 
-def verify_drive(client):
+def verify_drive(client, observer):
     # The route must remain unavailable on the normal RP map.
     time.sleep(0.65)
     client.state = client.call("state")
@@ -130,6 +130,9 @@ def verify_drive(client):
         if client.state["testDrive"]["canEnter"]:
             break
     assert client.state["virtualWorld"] == 987654 and client.state["testDrive"]["canEnter"], client.state
+    observer.state = observer.call("state")
+    observer.call("chat", {"text": "/ios_watch_fixture", "sequence": observer.state["sequence"] + 1})
+    visible_position(observer, client.state["nick"], client.state)
     before = client.state
     client.state = client.call("drive", {"action": "enter", "sequence": client.state["sequence"] + 1})
     # The incoming driver packet carries health and armour as separate bytes.
@@ -137,8 +140,10 @@ def verify_drive(client):
     assert abs(client.state["armour"] - before["armour"]) < 1.01, (before["armour"], client.state["armour"])
     car_id = client.state["testDrive"]["vehicleID"]
     assert isinstance(car_id, int) and client.state["testDrive"]["canControl"], client.state
+    assert client.state["vehicleID"] == car_id and client.state["seat"] == 0
     assert not client.state["testWalking"]
     start = next(car for car in client.state["vehicles"] if car["id"] == car_id)
+    observe_vehicle(observer, client.state, start, driving=True)
     time.sleep(0.3)
     client.call("drive", {"action": "step", "dx": 5, "dy": 0, "sequence": client.state["sequence"] + 1}, expected=400)
     time.sleep(0.3)
@@ -148,6 +153,7 @@ def verify_drive(client):
     assert abs(car["x"] - start["x"] - 0.35) < 0.05 and car["occupied"], car
     assert abs(client.state["x"] - car["x"]) < 0.01
     assert abs(car["health"] - start["health"]) < 0.01, car
+    observe_vehicle(observer, client.state, car, driving=True)
     assert abs(client.state["health"] - before["health"]) < 1.01
     assert abs(client.state["armour"] - before["armour"]) < 1.01
     replay = client.call("drive", action)
@@ -155,9 +161,26 @@ def verify_drive(client):
     time.sleep(0.3)
     client.state = client.call("drive", {"action": "exit", "sequence": client.state["sequence"] + 1})
     assert client.state["testDrive"]["vehicleID"] is None, client.state
+    assert client.state["vehicleID"] is None and client.state["seat"] is None
     car = next(car for car in client.state["vehicles"] if car["id"] == car_id)
     assert not car["occupied"], car
-    print("PASS: reserved-world vehicle entry, driver sync, replay rejection and exit")
+    observe_vehicle(observer, client.state, car, driving=False)
+    print("PASS: second session saw vehicle entry, driver seat, movement and exit")
+
+
+def observe_vehicle(observer, driver, vehicle, driving):
+    for _ in range(25):
+        snapshot = observer.call("state")
+        peer = next((p for p in snapshot["nearby"] if p["name"] == driver["nick"]), None)
+        car = next((v for v in snapshot["vehicles"] if v["id"] == vehicle["id"]), None)
+        if (peer and car and car["occupied"] == driving
+                and peer["vehicleID"] == (vehicle["id"] if driving else None)
+                and peer["seat"] == (0 if driving else None)
+                and all(abs(peer[k] - driver[k]) < .02 and abs(car[k] - vehicle[k]) < .02
+                        for k in ("x", "y", "z"))):
+            return
+        time.sleep(.2)
+    raise AssertionError(("Observer did not see the driver and vehicle sync", driving, peer, car))
 
 
 def visible_position(observer, nick, target):
@@ -217,7 +240,8 @@ def verify(client, udp, server_password, observer, grid):
     assert client.state["gps"] is not None, "The existing introductory quest must send a GPS marker"
     assert all(isinstance(client.state["gps"][k], (int, float)) for k in ("x", "y", "z"))
     observer.join("Port_Observer", server_password)
-    observer.to_spawn("Observer" + secrets.token_hex(4))
+    observer_password = "Observer" + secrets.token_hex(4)
+    observer.to_spawn(observer_password)
     start = client.call("state")
     visible_position(observer, nick, start)
     seq = start["sequence"] + 1
@@ -294,7 +318,11 @@ def verify(client, udp, server_password, observer, grid):
     assert not client.state["spawned"] and client.state["dialog"]["style"] == 3
     client.to_spawn(account_password)
     assert reported_count(udp) == 1
-    verify_drive(client)
+    time.sleep(2.3)
+    observer.join("Port_Observer", server_password)
+    observer.to_spawn(observer_password)
+    verify_drive(client, observer)
+    observer.close()
     client.close()
     print("PASS: server password, registration, actual Pawn spawn, UDP player count, /help, repeat action, logout, incorrect and correct account password")
 
@@ -326,6 +354,13 @@ def run(archive, module, gamemodes, openssl, sector=None):
         # The command exists only in this temporary compiled test copy.
         start = raw.index(b"{", raw.index(command))
         raw = raw[:start+1] + b'''
+    if (!strcmp(cmdtext, "/ios_watch_fixture") && Player[playerid][pLogged])
+    {
+        SetPlayerVirtualWorld(playerid, 987654);
+        SetPlayerInterior(playerid, 0);
+        SetPlayerPos(playerid, 12.0, 0.0, 1000.0);
+        return 1;
+    }
     if (!strcmp(cmdtext, "/ios_drive_fixture") && Player[playerid][pLogged])
     {
         SetPlayerVirtualWorld(playerid, 987654);

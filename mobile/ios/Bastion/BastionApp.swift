@@ -43,6 +43,11 @@ struct LauncherView: View {
                         }
                     }
                     if let server = store.current {
+                        NavigationLink {
+                            StationMapView(server: server.id)
+                        } label: {
+                            Label("Осмотреть вокзал в 3D", systemImage: "map")
+                        }
                         Button {
                             editingNick = false
                             onlineServer = server
@@ -92,7 +97,8 @@ struct LauncherView: View {
             .sheet(isPresented: $showingServers) { ServerPicker(store: store) }
             .fullScreenCover(isPresented: $playing) { PortView(nickname: nickname) }
             .fullScreenCover(item: $onlineServer) { server in
-                RoleplayView(server: server, nick: nickname, published: store.roleplayEndpoint(for: server))
+                RoleplayView(server: server, nick: nickname, published: store.roleplayEndpoint(for: server),
+                             cachePackage: store.cachePackage(for: server))
             }
         }
     }

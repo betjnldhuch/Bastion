@@ -8,6 +8,7 @@
 #include "transport.hpp"
 #include "text.hpp"
 #include "walk_sector.hpp"
+#include "test_peer.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
@@ -52,6 +53,16 @@ Json playerHeading(IPlayer& p) {
     return std::isfinite(angle) ? Json(angle) : Json(nullptr);
 }
 
+std::pair<Json,Json> visibleSeat(IPlayer& occupant, IPlayer& viewer) {
+    if (occupant.getState()!=PlayerState_Driver && occupant.getState()!=PlayerState_Passenger)
+        return {nullptr,nullptr};
+    auto* data=queryExtension<IPlayerVehicleData>(occupant);
+    auto* car=data ? data->getVehicle() : nullptr;
+    if (!car || car->getVirtualWorld()!=viewer.getVirtualWorld() || car->getInterior()!=viewer.getInterior()
+        || !car->isStreamedInForPlayer(viewer)) return {nullptr,nullptr};
+    return {car->getID(),data->getSeat()};
+}
+
 struct Session {
     std::string token, address;
     Clock::time_point touched = Clock::now(), lastSync{}, lastAction{}, lastMove{};
@@ -75,17 +86,18 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     std::map<std::string,Clock::time_point> lastJoin_, temporaryBans_;
     bool active_ = false;
     bool testWalking_ = false, testDriving_ = false;
+    std::string testPeer_;
     std::optional<WalkSector> walkSector_;
 
     bool canTestWalk(IPlayer& p, const Session& s) const {
         auto* dialogs = queryExtension<IPlayerDialogData>(p);
         return testWalking_ && walkSector_ && p.getControllable()
-            && p.getVirtualWorld()==walkSector_->world && p.getInterior()==walkSector_->interior && s.address == "127.0.0.1" && playing(p) && !s.kicked
+            && p.getVirtualWorld()==walkSector_->world && p.getInterior()==walkSector_->interior && s.address == testPeer_ && playing(p) && !s.kicked
             && !s.spawnOrdered && !s.position && (!dialogs || dialogs->getActiveID() == INVALID_DIALOG_ID);
     }
 
     bool driveTestZone(IPlayer& p, const Session& s) const {
-        return testDriving_ && s.address=="127.0.0.1" &&
+        return testDriving_ && s.address==testPeer_ &&
             p.getVirtualWorld()==driveTestWorld && p.getInterior()==0 && !s.kicked;
     }
 
@@ -192,15 +204,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 auto at = other->getPosition();
                 const auto distance = glm::distance(pos,at);
                 if (!std::isfinite(distance) || distance>80) continue;
-                Json vehicleID=nullptr, seat=nullptr;
-                if (other->getState()==PlayerState_Driver || other->getState()==PlayerState_Passenger) {
-                    if (auto* vd=queryExtension<IPlayerVehicleData>(*other)) {
-                        if (auto* car=vd->getVehicle(); car && car->getVirtualWorld()==p.getVirtualWorld()
-                            && car->getInterior()==p.getInterior() && car->isStreamedInForPlayer(p)) {
-                            vehicleID=car->getID(); seat=vd->getSeat();
-                        }
-                    }
-                }
+                const auto [vehicleID,seat]=visibleSeat(*other,p);
                 nearby.push_back({{"name",utf8(plain(other->getName()))},{"x",at.x},{"y",at.y},{"z",at.z},
                     {"heading",playerHeading(*other)},{"skin",other->getSkin()},
                     {"vehicleID",vehicleID},{"seat",seat}});
@@ -251,10 +255,12 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         }
         auto* driven=currentTestCar(p,s);
         auto* available=availableTestCar(p,s);
+        const auto [vehicleID,seat]=visibleSeat(p,p);
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
                 {"virtualWorld",p.getVirtualWorld()},{"interior",p.getInterior()},
                 {"heading",playerHeading(p)},{"skin",p.getSkin()},
+                {"vehicleID",vehicleID},{"seat",seat},
                 {"testWalking",canTestWalk(p,s)},{"vehicles",vehicles},
                 {"testDrive",{{"canEnter",available!=nullptr},{"vehicleID",driven?Json(driven->getID()):Json(nullptr)},
                               {"canControl",driven && driveTestControls(p,s)}}},
@@ -548,7 +554,8 @@ public:
             || !transport_.start(addr,port,cert,key)) {
             core_->logLn(LogLevel::Error,"[BastionIOS] Could not start TLS listener."); return;
         }
-        testWalking_ = std::string(addr) == "127.0.0.1" && std::string(setting("BASTION_IOS_TEST_WALK")) == "1";
+        testPeer_ = bastion::movementTestPeer(addr, setting("BASTION_IOS_TEST_PEER"));
+        testWalking_ = !testPeer_.empty() && std::string(setting("BASTION_IOS_TEST_WALK")) == "1";
         if (testWalking_) {
             walkSector_=WalkSector::load(setting("BASTION_IOS_WALK_SECTOR"));
             if (!walkSector_) core_->logLn(LogLevel::Warning,"[BastionIOS] No valid walk sector; on-foot movement disabled.");

@@ -133,6 +133,18 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertNil(encoded["z"])
     }
 
+    func testStickFollowsCameraAtCardinalHeadings() throws {
+        let headings: [(Double, Double, Double)] = [(0, 0, 1), (90, -1, 0), (180, 0, -1), (270, 1, 0)]
+        for (heading, east, north) in headings {
+            let forward = try XCTUnwrap(WalkIntent(x: 0, down: -0.5, cameraHeading: heading))
+            let right = try XCTUnwrap(WalkIntent(x: 0.5, down: 0, cameraHeading: heading))
+            XCTAssertEqual(forward.dx, east * 0.5, accuracy: 0.00001)
+            XCTAssertEqual(forward.dy, north * 0.5, accuracy: 0.00001)
+            XCTAssertEqual(right.dx, north * 0.5, accuracy: 0.00001)
+            XCTAssertEqual(right.dy, -east * 0.5, accuracy: 0.00001)
+        }
+    }
+
     func testWalkingIntentAndRemoteVehicleOccupants() throws {
         XCTAssertNil(WalkIntent(x:0.02,down:0.01))
         XCTAssertNil(WalkIntent(x:.infinity,down:0))

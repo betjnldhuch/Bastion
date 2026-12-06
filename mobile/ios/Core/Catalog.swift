@@ -71,3 +71,24 @@ enum Catalog {
             && name.range(of: #"\A[A-Z][a-z]+_[A-Z][a-z]+\z"#, options: .regularExpression) != nil
     }
 }
+
+struct CachePackage {
+    let url: URL
+    let sha256: String
+
+    static func lookup(_ catalog: String, server: String) -> Self? {
+        for line in Catalog.lines(catalog) {
+            let pair = line.split(separator: "=", maxSplits: 1)
+            guard pair.count == 2, pair[0].trimmingCharacters(in: .whitespaces).lowercased() == "ios_cache" else { continue }
+            let fields = pair[1].components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard fields.count == 3, fields[0] == server,
+                  let url = URL(string: fields[1]), url.scheme?.lowercased() == "https", url.host != nil,
+                  url.user == nil, url.password == nil else { continue }
+            let digest = fields[2].lowercased()
+            guard digest.utf8.count == 64, digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { continue }
+            return Self(url: url, sha256: digest)
+        }
+        return nil
+    }
+}
+
