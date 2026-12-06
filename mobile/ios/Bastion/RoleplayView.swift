@@ -64,7 +64,7 @@ final class RoleplaySession: ObservableObject {
 
     @discardableResult
     func move(dx: Double, dy: Double) async -> Bool {
-        guard let state, state.testWalking == true, state.spawned, state.dialog == nil else { return false }
+        guard let state, state.canWalk, state.spawned, state.dialog == nil else { return false }
         return await act("move", MoveRequest(dx: dx, dy: dy, sequence: state.sequence + 1))
     }
 
@@ -268,13 +268,11 @@ struct RoleplayView: View {
                             }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            if world.testWalking == true && world.dialog == nil && world.testDrive?.canEnter != true {
+                            if world.canWalk && world.dialog == nil && world.testDrive?.canEnter != true {
                                 VStack(spacing: 8) {
-                                    Text("Локальная тестовая ходьба").font(.caption.bold())
+                                    Text(world.stationWalking == true ? "Ходьба у вокзала" : "Локальная тестовая ходьба").font(.caption.bold())
                                     TestWalkStick { walkingIntent = $0 }
                                     Text("Удерживай направление для шагов").font(.caption2)
-                                    Text("Тестовая ходьба · границы участка задаёт сервер")
-                                        .font(.caption2).foregroundStyle(.secondary)
                                 }.frame(maxWidth: .infinity)
                             }
                             if let drive = world.testDrive, drive.canEnter || drive.vehicleID != nil {
@@ -352,7 +350,7 @@ struct RoleplayView: View {
                 var lastPoll = Date.distantPast
                 while !Task.isCancelled {
                     if phase == .active, let intent = walkingIntent,
-                       (session.state?.testWalking == true || session.state?.testDrive?.canControl == true),
+                       (session.state?.canWalk == true || session.state?.testDrive?.canControl == true),
                        session.state?.dialog == nil {
                         if !session.busy {
                             let ok: Bool

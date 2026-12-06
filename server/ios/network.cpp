@@ -2,7 +2,7 @@
 #include <Impl/network_impl.hpp>
 #include <Server/Components/Dialogs/dialogs.hpp>
 #include <Server/Components/Checkpoints/checkpoints.hpp>
-#include <Server/Components/Vehicles/vehicles.hpp>
+#include <Server/Components/Vehicles/vehicle_models.hpp>
 #include <bitstream.hpp>
 #include <openssl/rand.h>
 #include "transport.hpp"
@@ -75,13 +75,41 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     std::map<std::string,Clock::time_point> lastJoin_, temporaryBans_;
     bool active_ = false;
     bool testWalking_ = false, testDriving_ = false;
+    bool stationWalking_ = false;
     std::optional<WalkSector> walkSector_;
 
-    bool canTestWalk(IPlayer& p, const Session& s) const {
+    bool canWalk(IPlayer& p, const Session& s) const {
+        if (!walkSector_ || (!stationWalking_ && !(testWalking_ && s.address == "127.0.0.1")))
+            return false;
         auto* dialogs = queryExtension<IPlayerDialogData>(p);
-        return testWalking_ && walkSector_ && p.getControllable()
-            && p.getVirtualWorld()==walkSector_->world && p.getInterior()==walkSector_->interior && s.address == "127.0.0.1" && playing(p) && !s.kicked
-            && !s.spawnOrdered && !s.position && (!dialogs || dialogs->getActiveID() == INVALID_DIALOG_ID);
+        if (!playing(p) || !p.getControllable() || !(s.health.value_or(p.getHealth()) > 0) ||
+            s.kicked || s.spawnOrdered || s.position || s.angle ||
+            p.getVirtualWorld() != walkSector_->world || p.getInterior() != walkSector_->interior ||
+            (dialogs && dialogs->getActiveID() != INVALID_DIALOG_ID)) return false;
+        const auto pos = p.getPosition();
+        return walkSector_->stepHeight(pos.x, pos.y, pos.z, pos.x, pos.y).has_value();
+    }
+
+    bool crossesVehicle(IPlayer& p, Vector3 from, Vector3 to) const {
+        if (!vehicles_) return false;
+        for (auto* car : *vehicles_) {
+            if (car->getVirtualWorld() != p.getVirtualWorld() || car->getInterior() != p.getInterior() ||
+                !car->isStreamedInForPlayer(p) || car->isRespawning()) continue;
+            const auto center = car->getPosition();
+            Vector3 size;
+            if (!Impl::getVehicleModelInfo(car->getModel(), VehicleModelInfo_Size, size)) continue;
+            // A conservative sphere also covers tipped vehicles. The player can step away
+            // if a moving car has already entered the player's standing volume.
+            const float radius = glm::length(size) * .5f + .35f;
+            const auto offset = from - center, delta = to - from;
+            if (!std::isfinite(radius) || !(glm::length(offset) <= radius + glm::length(delta))) continue;
+            const float toward = -glm::dot(offset, delta);
+            const float length2 = glm::dot(delta, delta);
+            if (toward <= 0 || !(length2 > 0)) continue;
+            const auto closest = offset + delta * std::clamp(toward / length2, 0.f, 1.f);
+            if (glm::dot(closest, closest) < radius * radius) return true;
+        }
+        return false;
     }
 
     bool driveTestZone(IPlayer& p, const Session& s) const {
@@ -255,7 +283,8 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
                 {"virtualWorld",p.getVirtualWorld()},{"interior",p.getInterior()},
                 {"heading",playerHeading(p)},{"skin",p.getSkin()},
-                {"testWalking",canTestWalk(p,s)},{"vehicles",vehicles},
+                {"testWalking",testWalking_ && canWalk(p,s)},{"stationWalking",stationWalking_ && canWalk(p,s)},
+                {"vehicles",vehicles},
                 {"testDrive",{{"canEnter",available!=nullptr},{"vehicleID",driven?Json(driven->getID()):Json(nullptr)},
                               {"canControl",driven && driveTestControls(p,s)}}},
                 {"gps",spawned && s.gps ? Json{{"x",s.gps->x},{"y",s.gps->y},{"z",s.gps->z}} : Json(nullptr)},
@@ -356,7 +385,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
             bs.writeINT16(row); bs.writeDynStr8(view(*input));
             if (!receive(*p,DialogAnswer,bs)) return errorReply(409,"Сервер отклонил ответ.");
         } else if (call.operation=="move") {
-            if (!canTestWalk(*p,s)) return errorReply(403,"Ходьба доступна только в локальном тестовом режиме.");
+            if (!canWalk(*p,s)) return errorReply(403,"Сейчас ходьба в этом месте недоступна.");
             const auto dx=call.data.value("dx",0.0), dy=call.data.value("dy",0.0);
             const auto length=std::hypot(dx,dy);
             if (!std::isfinite(length) || length<0.01 || length>1.001)
@@ -368,10 +397,11 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
             const auto height=walkSector_->stepHeight(pos.x,pos.y,pos.z,target.x,target.y);
             if (!height) return errorReply(403,"Проход закрыт или нет опоры.");
             target.z=*height;
+            if (stationWalking_ && crossesVehicle(*p,pos,target))
+                return errorReply(403,"Путь перекрыт транспортом.");
             s.lastMove=s.touched;
             s.position=target;
-            // GTA yaw is 0 north and 90 west. Only the isolated movement test
-            // may choose its heading; normal sessions remain server controlled.
+            // GTA yaw is 0 north and 90 west; derive it from the validated step.
             s.angle=float(std::fmod(std::atan2(-dx,dy)*180.0/3.141592653589793+360.0,360.0));
             sync(*p,s,s.touched,true);
         } else if (call.operation=="drive") {
@@ -531,7 +561,7 @@ public:
     IOSNetwork() : Impl::Network(256,256) {}
     UID getUID() override { return 0x5ea631198be740d1ULL; }
     StringView componentName() const override { return "BastionIOS"; }
-    SemanticVersion componentVersion() const override { return {0,2,0,0}; }
+    SemanticVersion componentVersion() const override { return {0,3,0,0}; }
     INetwork* getNetwork() override { return this; }
     ENetworkType getNetworkType() const override { return ENetworkType_End; } // A separate non-legacy transport.
     void onLoad(ICore* core) override { core_=core; }
@@ -552,6 +582,18 @@ public:
         if (testWalking_) {
             walkSector_=WalkSector::load(setting("BASTION_IOS_WALK_SECTOR"));
             if (!walkSector_) core_->logLn(LogLevel::Warning,"[BastionIOS] No valid walk sector; on-foot movement disabled.");
+        }
+        else {
+            const char* configured = setting("BASTION_IOS_STATION_SECTOR");
+            const char* path = *configured ? configured : "scriptfiles/ios/station-walk.json";
+            if (*configured || std::ifstream(path).good()) {
+                walkSector_ = WalkSector::load(path);
+                stationWalking_ = walkSector_.has_value();
+                if (stationWalking_)
+                    core_->logLn(LogLevel::Message,"[BastionIOS] Station walking enabled (%d x %d cells).",walkSector_->side,walkSector_->side);
+                else
+                    core_->logLn(LogLevel::Warning,"[BastionIOS] Invalid station walk sector; on-foot movement disabled.");
+            }
         }
         testDriving_ = testWalking_ && std::string(setting("BASTION_IOS_TEST_DRIVE")) == "1";
         active_=true; core_->getEventDispatcher().addEventHandler(this);

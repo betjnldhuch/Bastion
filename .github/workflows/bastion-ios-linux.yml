@@ -4,6 +4,11 @@ on:
   pull_request:
     paths:
       - 'server/ios/**'
+      - 'tools/ios-map/*sector*.py'
+      - 'tools/ios-map/build_station_tool.py'
+      - 'tools/ios-map/spawn_surface.py'
+      - 'tools/ios-map/inspect_archive.py'
+      - 'server/gamemodes/bastion/config.inc'
       - '.github/workflows/bastion-ios-linux.yml'
   workflow_dispatch:
 
@@ -18,7 +23,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: server/ios
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /server/ios/
+            /tools/ios-map/
+            /server/gamemodes/bastion/config.inc
       - name: Install 32-bit build dependencies
         run: |
           sudo dpkg --add-architecture i386
@@ -60,10 +69,16 @@ jobs:
           post() { curl --max-time 10 --cacert cert.pem -fsS -H 'Content-Type: application/json' "$@"; }
           join=$(post "$api/join" -d '{"nick":"Linux_Tester","installation":"c7411ccb-db02-468b-a26f-17e4d75984ab"}')
           token=$(jq -er '.token | select(length == 64)' <<< "$join")
-          post "$api/state" -H "Authorization: Bearer $token" -d '{}' | jq -e '.nick == "Linux_Tester"'
+          post "$api/state" -H "Authorization: Bearer $token" -d '{}' | jq -e '.nick == "Linux_Tester" and .stationWalking == false and .testWalking == false'
           post "$api/leave" -H "Authorization: Bearer $token" -d '{}' >/dev/null
+      - name: Package the component and the private-map grid generator
+        run: |
+          mkdir -p dist
+          cp build/BastionIOS.so dist/
+          python3 tools/ios-map/build_station_tool.py server/gamemodes/bastion/config.inc dist/make-station.pyz
+          python3 dist/make-station.pyz --help
       - uses: actions/upload-artifact@v4
         with:
           name: Bastion-iOS-server-Linux-x86
-          path: build/BastionIOS.so
+          path: dist/
           if-no-files-found: error
