@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneKit
+import simd
 import UIKit
 import WebKit
 import ImageIO
@@ -941,6 +942,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         view.defaultCameraController.target = SCNVector3(0, 0, 0)
         view.accessibilityLabel = "Игроки, транспорт и цели на трёхмерной схеме"
         view.accessibilityIdentifier = "onlineWorld3D"
+        view.isAccessibilityElement = true
         return view
     }
 
@@ -1018,6 +1020,24 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
+        private func unobstructedCamera(from focus: SCNVector3, to desired: SCNVector3) -> SCNVector3 {
+            guard let geometry = placedModels else { return desired }
+            let start = geometry.convertPosition(focus, from: scene.rootNode)
+            let end = geometry.convertPosition(desired, from: scene.rootNode)
+            let options: [SCNHitTestOption: Any] = [
+                .backFaceCulling: false,
+                .searchMode: SCNHitTestSearchMode.closest.rawValue
+            ]
+            guard let hit = geometry.hitTestWithSegment(from: start, to: end, options: options).first else {
+                return desired
+            }
+            let delta = SIMD3<Float>(desired.x - focus.x, desired.y - focus.y, desired.z - focus.z)
+            let contact = hit.worldCoordinates
+            let length = simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
+            let offset = simd_normalize(delta) * max(0.05, length - 0.25)
+            return SCNVector3(focus.x + offset.x, focus.y + offset.y, focus.z + offset.z)
+        }
+
         func update(_ world: WorldSnapshot, gestureHeading: Double?, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
             let gps = world.gps.flatMap { LocalWorldPoint(waypoint: $0, relativeTo: world) }
             gpsMarker.isHidden = gps == nil
@@ -1042,11 +1062,18 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let streamedIDs = Set(world.nearestVehicles.map(\.id))
             let ownVehicle = world.vehicleID ?? world.testDrive?.vehicleID
             let riding = ownVehicle.map { streamedIDs.contains($0) } ?? false
-            if followCamera {
+            if followCamera || previousPosition == nil {
                 let yaw = PlayerOrientation.radians(gestureHeading) ?? own.eulerAngles.y
-                let distance: Float = riding ? 10 : 4.5
-                camera.position = SCNVector3(distance * sin(yaw), riding ? 4 : 1.8, distance * cos(yaw))
-                camera.look(at: SCNVector3(0, 0.5, 0))
+                let distance: Float = followCamera ? (riding ? 10 : 4.5) : 24
+                let height: Float = followCamera ? (riding ? 4 : 1.8) : 18
+                let focus = SCNVector3(0, 0.5, 0)
+                let desired = SCNVector3(distance * sin(yaw), height, distance * cos(yaw))
+                camera.position = unobstructedCamera(from: focus, to: desired)
+                camera.look(at: focus)
+                if !followCamera {
+                    let p = camera.position
+                    camera.camera?.orthographicScale = Double(max(2, 15 * hypot(p.x, p.z) / distance))
+                }
             }
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
             own.isHidden = riding
