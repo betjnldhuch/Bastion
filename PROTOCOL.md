@@ -38,7 +38,8 @@ iOS -> UDP SAMP 'i' query -> open.mp status only
 | dialog | id:int, revision:int, sequence:int, row:int, accepted:bool, text:string | WorldSnapshot | Реализован: активный ID и revision, RPC 62. |
 | chat | text:string, sequence:int | WorldSnapshot | Реализован: RPC 101 или 50 для строки с '/'. |
 | move | dx:number, dy:number, sequence:int | WorldSnapshot | Направление в мировых XY, длина 0..1. (0,0) останавливает движение. |
-| drive | action:string (enter/step/exit), dx:number, dy:number, sequence:int | WorldSnapshot | enter выбирает машину на сервере. step задаёт руль dx и педаль dy, независимо в [−1,1]. (0,0) отпускает управление. exit завершает посадку. |
+| key | key:string (Alt/H/F/Y/N), sequence:int | WorldSnapshot | Нажатие на один игровой тик, отпускание на следующем. Общие правила sequence, повторов и интервала 150 мс. Требуются canKey и отсутствие диалога. |
+| drive | action:string (enter/enter_passenger/step/exit), dx:number, dy:number, sequence:int | WorldSnapshot | enter выбирает машину на сервере. step задаёт руль dx и педаль dy, независимо в [−1,1]. (0,0) отпускает управление. enter_passenger выбирает свободное место от 1 до вместимости модели. exit доступен обоим. |
 | leave | {} | {} | Реализован: peer disconnect, удаление сессии. |
 
 Swift DTO: JoinRequest, EmptyRequest, DialogRequest, ChatRequest, MoveRequest, DriveRequest, GameLogin, EmptyResponse, WorldSnapshot, GameFailure. JSON numbers не являются C++ packed ABI; nullable и отсутствующие optional поля допускаются только там, где Swift-модель optional.
@@ -51,15 +52,15 @@ HTTP: 400 invalid JSON/fields/input, 401 expired/kicked session, 403 forbidden (
 
 | Объект | Поля (типы JSON) |
 |---|---|
-| WorldSnapshot | nick:string; spawned:bool; x,y,z:number; dialog:object/null; messages:string[]; nearby:object[]; sequence:int; canMove:bool; health,armour:number; vehicles:object[]; gps:object/null; checkpoint,raceCheckpoint:object/null; virtualWorld,interior:int; drive:object; heading:number/null; skin:int |
+| WorldSnapshot | nick:string; spawned:bool; x,y,z:number; dialog:object/null; messages:string[]; nearby:object[]; sequence:int; canKey:bool; canMove:bool; health,armour:number; vehicles:object[]; gps:object/null; checkpoint,raceCheckpoint:object/null; virtualWorld,interior:int; drive:object; heading:number/null; skin:int |
 | GameDialog | id,revision,style:int; title,body,first,second:string |
 | NearbyPlayer | name:string; x,y,z:number; heading:number/null; skin:int; vehicleID,seat:int/null |
 | NearbyVehicle | id,model:int; x,y,z,angle:number; occupied:bool; health:number/null |
 | GPSWaypoint | x,y,z:number |
 | GameCheckpoint | x,y,z,radius:number; inside:bool |
-| VehicleControlState | canEnter,canControl:bool; vehicleID:int/null |
+| VehicleControlState | canEnter,canControl:bool; canEnterPassenger:bool?; seat:int? (0 водитель, ≥1 пассажир); vehicleID:int/null |
 
-Swift поддерживает отсутствие ряда новых полей для старых ответов: z/heading/skin/vehicleID/seat у NearbyPlayer, occupied/health у NearbyVehicle, canMove (legacy testWalking)/health/armour/vehicles/gps/checkpoint/raceCheckpoint/virtualWorld/interior/drive (legacy testDrive)/heading/skin у WorldSnapshot. Серверный spawned включает Spawned/OnFoot/Driver/Passenger. Nearby: максимум 48, тот же мир/интерьер, уже streamed-in, расстояние ≤80 м; машины — ближайшие 48, только видимые, живые, не respawning. Клиент дополнительно проверяет конечность, ID моделей 400–611, дедупликацию и радиус ≤81 м. Позиция, витальные показатели и checkpoint берутся из SDK, не присылаются клиентом как авторитетные. Сообщения — последние 24 строки, не очередь гарантированной доставки; цвет RPC 93 не передаётся, RPC 101 добавляет имя отправителя.
+Swift поддерживает отсутствие ряда новых полей для старых ответов: z/heading/skin/vehicleID/seat у NearbyPlayer, occupied/health у NearbyVehicle, canKey/canMove (legacy testWalking)/health/armour/vehicles/gps/checkpoint/raceCheckpoint/virtualWorld/interior/drive (legacy testDrive)/heading/skin у WorldSnapshot. Серверный spawned включает Spawned/OnFoot/Driver/Passenger. Nearby: максимум 48, тот же мир/интерьер, уже streamed-in, расстояние ≤80 м; машины — ближайшие 48, только видимые, живые, не respawning. Клиент дополнительно проверяет конечность, ID моделей 400–611, дедупликацию и радиус ≤81 м. Позиция, витальные показатели и checkpoint берутся из SDK, не присылаются клиентом как авторитетные. Сообщения — последние 24 строки, не очередь гарантированной доставки; цвет RPC 93 не передаётся, RPC 101 добавляет имя отправителя.
 
 Клиент опрашивает state примерно раз в секунду без тестового движения; при активном джойстике — последовательные move с задержкой 90 мс (drive — 80 мс, старый testDrive — 300 мс) после запроса. В фоне останавливает движение и завершает сессию. Координаты open.mp XYZ (Z вверх), SceneKit relative XYZ = (dx,dz,-dy). GPS слот 99/type 41; checkpoints читаются из IPlayerCheckpointData, не из сетевых RPC, полученных телефоном.
 
@@ -97,11 +98,24 @@ static_assert(sizeof(SampInfoResponsePrefix) == 16);
 |---|---|---|
 | 207 (0xCF) | OnFoot / ID_PLAYER_SYNC, SDK PlayerFootSync | Реализована серверная idle sync с подтверждением заданной сервером позиции/HP/брони/поворота; движение с серверными velocity и heading. |
 | 200 (0xC8) | DriverSync / ID_VEHICLE_SYNC, SDK PlayerVehicleSync | Посадка, подтверждение состояния водителя, непрерывная синхронизация на игровом тике и выход. |
-| 211 | ID_PASSENGER_SYNC | Нет входной реализации BastionIOS; чужие пассажиры отображаются через SDK snapshot. |
+| 211 | ID_PASSENGER_SYNC | Входная пассажирская синхронизация на тике, координаты машины из SDK. |
 | 209 | ID_UNOCCUPIED_SYNC | Нет входной реализации. |
 | прочие (aim/bullet/trailer/spectator и др.) | legacy packets | Не генерируются BastionIOS; прямого RakNet dispatch на iPhone нет. |
 
 ### 4.1. Точные byte layouts
+
+Входной payload 211 занимает 24 байта без ID. Порядок little-endian.
+
+| Смещение | Поле |
+|---|---|
+| 0 | u16 vehicleId |
+| 2 | u8: seat в битах 0–5, driveBy и cuffed в битах 6–7 равны нулю |
+| 3 | u8: weaponId в битах 0–5, additionalKey в битах 6–7 |
+| 4, 5 | health и armour, по одному u8 0..100 |
+| 6, 8, 10 | u16 leftRight, upDown, keys |
+| 12, 16, 20 | float32 X, Y, Z машины |
+
+В 207, 200 и 211 Alt устанавливает keys=1024, H=2, F=16. Y и N кодируются в additionalKey значениями 1 и 2. open.mp восстанавливает KEY_YES и KEY_NO для Pawn. На следующем тике keys и additionalKey обнуляются. Старые серверы могут опускать canKey, seat и canEnterPassenger.
 
 Ниже — **документационные** C++ представления payload, восстановленные из sendOnFoot/sendDriver и сверенные с read() закреплённого NetCode. Это не существующие packed structs проекта: текущий код использует последовательные writeUINT*, writeFLOAT, writeVEC*. Для поддерживаемых x86/ARM64 little-endian, float IEEE-754 binary32; quaternion raw W,X,Y,Z. Никаких C++ bool, pointers, compiler-dependent bitfields или aligned GLM types в wire layout. Не разыменовывать packed поля как выровненные ссылки, не заменять явный bitstream write/read кастом. Размеры не включают transport headers.
 
@@ -115,7 +129,7 @@ struct Vec3Wire { float x, y, z; };
 struct QuatWire { float w, x, y, z; };
 
 struct OnFootPayload { // 207, 68 bytes
-    std::uint16_t leftRight, upDown, keys; // 0,2,4 (all zero)
+    std::uint16_t leftRight, upDown, keys; // 0,2,4
     Vec3Wire position;                    // 6
     QuatWire rotation;                    // 18
     std::uint8_t health, armour;          // 34,35
@@ -130,7 +144,7 @@ struct OnFootPayload { // 207, 68 bytes
 
 struct DriverPayload { // 200, 63 bytes
     std::uint16_t vehicleId;               // 0
-    std::uint16_t leftRight, upDown, keys; // 2,4,6 (all zero)
+    std::uint16_t leftRight, upDown, keys; // 2,4,6
     QuatWire rotation;                    // 8
     Vec3Wire position;                    // 24
     Vec3Wire velocity;                    // 36 (server velocity, GTA units)
@@ -164,7 +178,7 @@ OnFoot health/armour clamp 0..255; driver clamps finite values 0..100. Оба и
 | 62 DialogAnswer | IN | i16 id, u8 accepted, i16 row, dynStr8 text | реализован |
 | 50 ChatCommand | IN | dynStr32 text | реализован, ведущий '/' |
 | 101 Chat | IN | dynStr8 text | реализован |
-| 26 EnterVehicle | IN | u16 vehicleId, u8 passenger=0 | изолированный тест |
+| 26 EnterVehicle | IN | u16 vehicleId, u8 passenger (0 водитель, 1 пассажир) | повторная проверка машины и свободного места после Pawn |
 | 154 ExitVehicle | IN | u16 vehicleId | изолированный тест |
 | 129 RequestSpawn | OUT | u32 allow, 1 или 2 → spawnOrdered | реализован захват разрешения; IN request не генерируется |
 | 124 Spectate | OUT | u32 enable, 0 → spawnOrdered | захват выключения spectate, не полный spectator mode |
@@ -239,7 +253,7 @@ ShowDialog (61) в upstream после prefix: dynStr8 title, dynStr8 first, dyn
 | Чат, команды, HUD, инвентарь | Реализованы через RPC и snapshots. /invlist — Pawn, клиент не владеет предметами; HTML для стилей 0/2/4/5 с ограничениями, password/input/inventory native; -bui/custom HUD пока не поддержан. |
 | Движение своего игрока в обычном мире | На игровом тике до 3 м/с, поворот до 540°/с, dt ограничен 50 мс. Через 380 мс без ввода — стоп. Повтор sequence не продлевает движение. |
 | Доступность ходьбы | Включена по умолчанию, BASTION_IOS_WALK=0 отключает. Требуются Spawned/OnFoot, controllable, отсутствие диалога и ожидающих spawn/position. BASTION_IOS_WALK_SECTOR принимает пути JSON через точку с запятой. В пределах сетки своего мира и интерьера проверяются опора и препятствия. Вне покрытия сохраняется текущий серверный Z, стены и перепады там не моделируются. |
-| Другие игроки/машины | Снимки видимых SDK сущностей, 3D/radar и интерполяция. Чужие водители/пассажиры видимы, это не passenger sync. |
+| Другие игроки/машины | Снимки видимых SDK сущностей, 3D/radar и интерполяция. Состояние и место пассажира берутся из SDK. |
 | Вождение | BASTION_IOS_DRIVE=0 отключает. Сервер выбирает ближайшее видимое живое авто без водителя и прицепа в пределах 3 м в том же мире/интерьере. Проверяет замок и повторяет выбор после RPC 26. На тике dt ≤50 мс, вперёд до 20 м/с, назад до 5 м/с, разгон 6 м/с², торможение 14 м/с². Через 380 мс без ввода включается торможение. Выход через RPC 154 и 207. |
 | Опора авто | В сетке проверяется весь путь с запасом 2,5 м, перепад до 0,32 м и сохранение клиренса. Вне покрытия сохраняется серверная Z. |
 | Совместимость | Новый клиент принимает drive и прежний testDrive. Новый сервер публикует только drive. Старый клиент сохраняет остальные возможности без кнопок экспериментального вождения. |
