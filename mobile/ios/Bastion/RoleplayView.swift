@@ -57,7 +57,7 @@ final class RoleplaySession: ObservableObject {
     }
     @discardableResult
     func drive(_ action: String, dx: Double = 0, dy: Double = 0) async -> Bool {
-        guard let state, let drive = state.testDrive, state.spawned, state.dialog == nil,
+        guard let state, let drive = state.vehicleControl, state.spawned, state.dialog == nil,
               (action == "enter" ? drive.canEnter : drive.canControl) else { return false }
         return await act("drive", DriveRequest(action: action, dx: dx, dy: dy, sequence: state.sequence + 1))
     }
@@ -122,6 +122,9 @@ struct RoleplayView: View {
     @State private var selectingMap = false
     @State private var mapPickerError = ""
     @State private var mapZoom = 1.0
+    @State private var steering = 0.0
+    @State private var throttle = 0.0
+    @State private var driveStop = false
     @State private var stopPending = false
     @State private var walkingIntent: WalkIntent?
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
@@ -281,23 +284,32 @@ struct RoleplayView: View {
                                     Text("Удерживай направление для шагов").font(.caption2)
                                 }.frame(maxWidth: .infinity)
                             }
-                            if let drive = world.testDrive, drive.canEnter || drive.vehicleID != nil {
+                            if let drive = world.vehicleControl, drive.canEnter || drive.vehicleID != nil {
                                 VStack(spacing: 8) {
-                                    Text("Изолированный тест транспорта").font(.caption.bold())
+                                    Text("Транспорт").font(.caption.bold())
                                     if drive.vehicleID != nil {
-                                        TestWalkStick { walkingIntent = $0 }
-                                        Button("Выйти из тестовой машины") {
+                                        if world.drive != nil {
+                                            HStack {
+                                                DriveButton("◀", label: "Руль влево") { steering = $0 ? -1 : 0 }
+                                                DriveButton("▶", label: "Руль вправо") { steering = $0 ? 1 : 0 }
+                                                DriveButton("Тормоз / R", label: "Тормоз и задний ход") { throttle = $0 ? -1 : 0 }
+                                                DriveButton("Газ", label: "Газ") { throttle = $0 ? 1 : 0 }
+                                            }
+                                            .onChange(of: steering) { _ in driveStop = steering == 0 && throttle == 0 }
+                                            .onChange(of: throttle) { _ in driveStop = steering == 0 && throttle == 0 }
+                                        } else {
+                                            TestWalkStick { walkingIntent = $0 }
+                                        }
+                                        Button("Выйти из машины") {
                                             walkingIntent = nil
                                             Task { await session.drive("exit") }
                                         }.disabled(session.busy || !drive.canControl)
                                     } else {
-                                        Button("Сесть в тестовую машину") {
+                                        Button("Сесть в машину") {
                                             walkingIntent = nil
                                             Task { await session.drive("enter") }
                                         }.disabled(session.busy)
                                     }
-                                    Text("Полигон 8 м · только серверные шаги, без дорожной физики")
-                                        .font(.caption2).foregroundStyle(.secondary)
                                 }.frame(maxWidth: .infinity)
                             }
                             Text("Игровой чат").font(.headline)
@@ -355,22 +367,32 @@ struct RoleplayView: View {
             .task {
                 var lastPoll = Date.distantPast
                 while !Task.isCancelled {
-                    if stopPending && !session.busy {
+                    if phase == .active, session.state?.drive?.canControl == true,
+                       steering != 0 || throttle != 0 || driveStop {
+                        if !session.busy {
+                            driveStop = false
+                            if !(await session.drive("step", dx: steering, dy: throttle)) {
+                                steering = 0
+                                throttle = 0
+                            }
+                        }
+                        do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
+                    } else if stopPending && !session.busy {
                         stopPending = false
                         _ = await session.move(dx: 0, dy: 0)
                     } else if phase == .active, let intent = walkingIntent,
-                       (session.state?.walkingAvailable == true || session.state?.testDrive?.canControl == true),
+                       (session.state?.walkingAvailable == true || session.state?.vehicleControl?.canControl == true),
                        session.state?.dialog == nil {
                         if !session.busy {
                             let ok: Bool
-                            if session.state?.testDrive?.canControl == true {
+                            if session.state?.vehicleControl?.canControl == true {
                                 ok = await session.drive("step", dx: intent.dx, dy: intent.dy)
                             } else {
                                 ok = await session.move(dx: intent.dx, dy: intent.dy)
                             }
                             if !ok { walkingIntent = nil }
                         }
-                        do { try await Task.sleep(nanoseconds: session.state?.canMove == true && session.state?.testDrive?.canControl != true ? 90_000_000 : 300_000_000) } catch { return }
+                        do { try await Task.sleep(nanoseconds: session.state?.canMove == true && session.state?.vehicleControl?.canControl != true ? 90_000_000 : 300_000_000) } catch { return }
                     } else {
                         walkingIntent = nil
                         if Date().timeIntervalSince(lastPoll) >= 1 {
@@ -393,11 +415,35 @@ struct RoleplayView: View {
             .task(id: MapRequest(version: localMap.version, region: viewMode == 0 ? MapRegionKey(session.state) : nil)) {
                 await localMap.show(viewMode == 0 ? MapRegionKey(session.state) : nil)
             }
-            .onChange(of: phase) { if $0 != .active { walkingIntent = nil }; if $0 == .background { session.leave() } }
+            .onChange(of: session.state?.vehicleControl?.vehicleID) { _ in
+                steering = 0; throttle = 0; driveStop = false; walkingIntent = nil
+            }
+            .onChange(of: phase) { if $0 != .active { walkingIntent = nil; steering = 0; throttle = 0 }; if $0 == .background { session.leave() } }
             .onDisappear { walkingIntent = nil; session.leave() }
         }
     }
 
+}
+
+private struct DriveButton: View {
+    let title: String
+    let label: String
+    let changed: (Bool) -> Void
+    @GestureState private var pressed = false
+
+    init(_ title: String, label: String, changed: @escaping (Bool) -> Void) {
+        self.title = title
+        self.label = label
+        self.changed = changed
+    }
+
+    var body: some View {
+        Text(title).padding(10).background(pressed ? Color.orange : Color.gray.opacity(0.3))
+            .cornerRadius(8).accessibilityLabel(label)
+            .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true })
+            .onChange(of: pressed) { changed($0) }
+            .onDisappear { if pressed { changed(false) } }
+    }
 }
 
 private struct TestWalkStick: View {
@@ -823,6 +869,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private let raceRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.14))
         private var others: [String: SCNNode] = [:]
         private var cars: [Int: SCNNode] = [:]
+        private var previousDriver: Int?
         private var previousPosition: (Double, Double, Double)?
 
         private let followCamera: Bool
@@ -892,9 +939,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 placedModels = selected
                 if let selected { scene.rootNode.addChildNode(selected) }
             }
-            let teleported = previousPosition.map {
+            let teleported = previousDriver != world.vehicleControl?.vehicleID || (previousPosition.map {
                 hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10
-            } ?? true
+            } ?? true)
+            previousDriver = world.vehicleControl?.vehicleID
             previousPosition = (world.x, world.y, world.z)
             SCNTransaction.begin()
             SCNTransaction.animationDuration = teleported ? 0 : 0.10
@@ -909,12 +957,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             SCNTransaction.commit()
             if followCamera {
                 let yaw = own.eulerAngles.y
-                let driving = world.testDrive?.vehicleID != nil
+                let driving = world.vehicleControl?.vehicleID != nil
                 let distance: Float = driving ? 10 : 4.5
                 camera.position = SCNVector3(distance * sin(yaw), driving ? 4 : 1.8, distance * cos(yaw))
                 camera.look(at: SCNVector3(0, 0.5, 0))
             }
-            own.isHidden = world.testDrive?.vehicleID != nil
+            own.isHidden = world.vehicleControl?.vehicleID != nil
             let streamedIDs = Set(world.nearestVehicles.map(\.id))
             var seen = Set<String>()
             for player in world.nearby {
@@ -963,8 +1011,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     scene.rootNode.addChildNode(node)
                     cars[car.id] = node
                 }
+                let offset = SCNVector3(node.position.x-p.x, node.position.y-p.y, node.position.z-p.z)
+                let jumped = offset.x*offset.x + offset.y*offset.y + offset.z*offset.z > 100
                 SCNTransaction.begin()
-                SCNTransaction.animationDuration = teleported || existing == nil ? 0 : 0.20
+                SCNTransaction.animationDuration = teleported || jumped || existing == nil ? 0 : 0.20
                 node.position = SCNVector3(p.x, p.y, p.z)
                 let delta = car.heading - node.eulerAngles.y
                 node.eulerAngles.y += atan2(sin(delta), cos(delta))

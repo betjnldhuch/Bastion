@@ -136,7 +136,11 @@ final class BastionCoreTests: XCTestCase {
         """#
         let world = try JSONDecoder().decode(WorldSnapshot.self,from:Data(data.utf8))
         XCTAssertEqual(world.testDrive?.vehicleID,40)
-        XCTAssertEqual(world.testDrive?.canControl,true)
+        XCTAssertEqual(world.vehicleControl?.canControl,true)
+        let modern = data.replacingOccurrences(of: "testDrive", with: "drive")
+        let current = try JSONDecoder().decode(WorldSnapshot.self, from: Data(modern.utf8))
+        XCTAssertEqual(current.drive?.vehicleID,40)
+        XCTAssertNil(current.testDrive)
         let request = DriveRequest(action:"step",dx:0,dy:1,sequence:6)
         let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(request)) as? [String:Any])
         XCTAssertEqual(encoded["action"] as? String,"step")

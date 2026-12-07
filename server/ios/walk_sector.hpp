@@ -37,13 +37,25 @@ struct WalkSector {
         } catch (const Json::exception&) { return {}; }
     }
 
-    bool intersects(double px,double py,double tx,double ty) const {
-        return std::max(px,tx)+0.28>=x && std::min(px,tx)-0.28<x+side*step &&
-               std::max(py,ty)+0.28>=y && std::min(py,ty)-0.28<y+side*step;
+    bool intersects(double px,double py,double tx,double ty,double radius=0.28) const {
+        return std::max(px,tx)+radius>=x && std::min(px,tx)-radius<x+side*step &&
+               std::max(py,ty)+radius>=y && std::min(py,ty)-radius<y+side*step;
     }
 
-    std::optional<float> stepHeight(double px,double py,double pz,double tx,double ty) const {
-        constexpr double radius=0.28, bodyOffset=1.0, maxRise=0.32;
+    std::optional<float> vehicleHeight(double px,double py,double pz,double tx,double ty) const {
+        const double gx=(px-x)/step, gy=(py-y)/step;
+        if (!(gx>=0 && gx<side && gy>=0 && gy<side)) return {};
+        const auto& cell=cells[int(gy)*side+int(gx)];
+        if (!cell) return {};
+        const double u=gx-int(gx), v=gy-int(gy);
+        const auto& h=*cell;
+        const double clearance=pz-((1-v)*((1-u)*h[0]+u*h[1])+v*((1-u)*h[2]+u*h[3]));
+        if (!(clearance>=0 && clearance<=2.5)) return {};
+        return stepHeight(px,py,pz,tx,ty,2.5,clearance);
+    }
+
+    std::optional<float> stepHeight(double px,double py,double pz,double tx,double ty,double radius=0.28,double bodyOffset=1.0) const {
+        constexpr double maxRise=0.32;
         // Conservative swept footprint: even a thin obstruction between the
         // endpoints blocks the whole step. Edges and holes are closed.
         double left=(std::min(px,tx)-radius-x)/step, right=(std::max(px,tx)+radius-x)/step;

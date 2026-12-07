@@ -271,7 +271,7 @@ struct BastionMapProjection {
     }
 }
 
-struct TestDriveState: Decodable {
+struct VehicleControlState: Decodable {
     let canEnter: Bool
     let vehicleID: Int?
     let canControl: Bool
@@ -293,7 +293,9 @@ struct WorldSnapshot: Decodable {
     let gps: GPSWaypoint?
     let checkpoint, raceCheckpoint: GameCheckpoint?
     let virtualWorld, interior: Int?
-    let testDrive: TestDriveState?
+    let drive: VehicleControlState?
+    let testDrive: VehicleControlState?
+    var vehicleControl: VehicleControlState? { drive ?? testDrive }
     let heading: Double?
     let skin: Int?
 

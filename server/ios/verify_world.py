@@ -1,6 +1,7 @@
 """Start a disposable Windows open.mp server with Bastion's real Pawn gamemode."""
 from verify_station_route import STRIDE, station_route
 import argparse
+import struct
 import hashlib
 import http.client
 import json
@@ -118,7 +119,12 @@ def verify_vehicle_visibility(client):
 
 
 def verify_drive(client):
-    # The route must remain unavailable on the normal RP map.
+    # Incoming DriverSync uses raw little-endian floats and separate vitals.
+    layout = struct.Struct("<4H4f3f3ff5BHI")
+    wire = layout.pack(31,0,0,0, 1,0,0,0, 11,12,13, .5,0,0, 876, 98,47,3,0,0,0,77)
+    assert layout.size == 63 and wire[52:55] == bytes([98,47,3])
+    assert struct.unpack_from("<3f",wire,24) == (11,12,13)
+    assert struct.unpack_from("<f",wire,36)[0] == .5 and struct.unpack_from("<I",wire,59)[0] == 77
     time.sleep(0.65)
     client.state = client.call("state")
     client.call("drive", {"action": "enter", "sequence": client.state["sequence"] + 1}, expected=403)
@@ -127,34 +133,40 @@ def verify_drive(client):
     for _ in range(40):
         time.sleep(0.25)
         client.state = client.call("state")
-        if client.state["testDrive"]["canEnter"]:
+        if client.state["drive"]["canEnter"]:
             break
-    assert client.state["virtualWorld"] == 987654 and client.state["testDrive"]["canEnter"], client.state
+    assert client.state["virtualWorld"] == 37 and client.state["drive"]["canEnter"], client.state
     before = client.state
     client.state = client.call("drive", {"action": "enter", "sequence": client.state["sequence"] + 1})
     # The incoming driver packet carries health and armour as separate bytes.
     assert abs(client.state["health"] - before["health"]) < 1.01, (before["health"], client.state["health"])
     assert abs(client.state["armour"] - before["armour"]) < 1.01, (before["armour"], client.state["armour"])
-    car_id = client.state["testDrive"]["vehicleID"]
-    assert isinstance(car_id, int) and client.state["testDrive"]["canControl"], client.state
+    car_id = client.state["drive"]["vehicleID"]
+    assert isinstance(car_id, int) and client.state["drive"]["canControl"], client.state
     assert not client.state["canMove"]
     start = next(car for car in client.state["vehicles"] if car["id"] == car_id)
+    assert start["model"] == 400
     time.sleep(0.3)
     client.call("drive", {"action": "step", "dx": 5, "dy": 0, "sequence": client.state["sequence"] + 1}, expected=400)
     time.sleep(0.3)
-    action = {"action": "step", "dx": 1, "dy": 0, "sequence": client.state["sequence"] + 1}
+    action = {"action":"step","dx":1,"dy":1,"sequence":client.state["sequence"]+1}
     client.state = client.call("drive", action)
+    assert client.call("drive", action)["sequence"] == action["sequence"]
+    time.sleep(.85)
+    client.state = client.call("state")
     car = next(car for car in client.state["vehicles"] if car["id"] == car_id)
-    assert abs(car["x"] - start["x"] - 0.35) < 0.05 and car["occupied"], car
+    distance = ((car["x"]-start["x"])**2+(car["y"]-start["y"])**2)**.5
+    assert 0 < distance < 2 and car["occupied"] and car["z"] == start["z"], car
     assert abs(client.state["x"] - car["x"]) < 0.01
     assert abs(car["health"] - start["health"]) < 0.01, car
     assert abs(client.state["health"] - before["health"]) < 1.01
     assert abs(client.state["armour"] - before["armour"]) < 1.01
     replay = client.call("drive", action)
     assert abs(replay["x"] - client.state["x"]) < 0.01
+    client.state = client.call("drive", {"action":"step","dx":0,"dy":0,"sequence":action["sequence"]+1})
     time.sleep(0.3)
     client.state = client.call("drive", {"action": "exit", "sequence": client.state["sequence"] + 1})
-    assert client.state["testDrive"]["vehicleID"] is None, client.state
+    assert client.state["drive"]["vehicleID"] is None, client.state
     car = next(car for car in client.state["vehicles"] if car["id"] == car_id)
     assert not car["occupied"], car
     print("PASS: reserved-world vehicle entry, driver sync, replay rejection and exit")
@@ -309,12 +321,15 @@ def run(archive, module, gamemodes, openssl, sector=None):
         raw = raw[:start+1] + b'''
     if (!strcmp(cmdtext, "/ios_drive_fixture") && Player[playerid][pLogged])
     {
-        SetPlayerVirtualWorld(playerid, 987654);
+        SetPlayerVirtualWorld(playerid, 37);
         SetPlayerInterior(playerid, 0);
         SetPlayerPos(playerid, 0.0, 0.0, 1000.0);
         TogglePlayerControllable(playerid, true);
-        new car = CreateVehicle(411, 2.0, 0.0, 1000.0, 90.0, 1, 1, -1);
-        SetVehicleVirtualWorld(car, 987654);
+        new locked = CreateVehicle(415, 0.5, 0.0, 1000.0, 90.0, 1, 1, -1);
+        SetVehicleVirtualWorld(locked, 37);
+        SetVehicleParamsEx(locked, -1, -1, -1, 1, -1, -1, -1);
+        new car = CreateVehicle(400, 2.0, 0.0, 1000.0, 90.0, 1, 1, -1);
+        SetVehicleVirtualWorld(car, 37);
         return 1;
     }
 ''' + raw[start+1:]
@@ -375,7 +390,7 @@ public IOSFixtureVehicles(playerid)
         grid_path = stage/"walk.json"
         grid_path.write_text(json.dumps(grid),encoding="utf-8")
         env = dict(os.environ, BASTION_IOS_CERT=str(cert), BASTION_IOS_KEY=str(key),
-                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp), BASTION_IOS_WALK_SECTOR=str(grid_path), BASTION_IOS_TEST_WALK="1", BASTION_IOS_TEST_DRIVE="1")
+                   BASTION_IOS_BIND="127.0.0.1", BASTION_IOS_PORT=str(tcp), BASTION_IOS_WALK_SECTOR=str(grid_path))
         log = stage / "startup.log"
         with log.open("wb") as output:
             proc = subprocess.Popen([str(root / "omp-server.exe")],cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT)
