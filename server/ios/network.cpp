@@ -22,8 +22,7 @@ enum RPC { ChatCommand=50, Spawn=52, Dialog=61, DialogAnswer=62, ClientMessage=9
            Spectate=124, ChooseClass=128, RequestSpawn=129, SetPos=12, SetPosZ=13, Health=14, Facing=19, Armour=66,
            SetMapIcon=56, RemoveMapIcon=144 };
 constexpr int OnFoot = 207, DriverSync = 200, EnterVehicle = 26, ExitVehicle = 154;
-// Dedicated disposable fixture world, never a normal RP world.
-constexpr int driveTestWorld = 987654;
+
 constexpr auto idleTimeout = 35s;
 std::string plain(StringView v) { return {v.data(), v.size()}; }
 StringView view(const std::string& s) { return {s.data(), s.size()}; }
@@ -60,7 +59,10 @@ struct Session {
     Clock::time_point inputAt{};
     int inputWorld = 0, inputInterior = 0;
     bool walking = false;
-    std::optional<Vector3> driveOrigin;
+    std::optional<int> driverVehicle;
+    float steer=0, pedal=0, speed=0;
+    int driveWorld=0, driveInterior=0;
+    std::map<int,bool> doorLocks;
     int sequence = 0, revision = 0;
     bool kicked = false, spawnOrdered = false, driveExitOrdered = false;
     std::optional<Vector3> position, gps;
@@ -79,7 +81,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     std::map<int,Session> sessions_;
     std::map<std::string,Clock::time_point> lastJoin_, temporaryBans_;
     bool active_ = false;
-    bool walkingEnabled_ = false, testDriving_ = false;
+    bool walkingEnabled_ = false, drivingEnabled_ = false;
     std::vector<WalkSector> walkSectors_;
 
     bool canMove(IPlayer& p, const Session& s) const {
@@ -89,44 +91,43 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
             && !s.spawnOrdered && !s.position && (!dialogs || dialogs->getActiveID() == INVALID_DIALOG_ID);
     }
 
-    bool driveTestZone(IPlayer& p, const Session& s) const {
-        return testDriving_ && s.address=="127.0.0.1" &&
-            p.getVirtualWorld()==driveTestWorld && p.getInterior()==0 && !s.kicked;
-    }
-
-    bool driveTestControls(IPlayer& p, const Session& s) const {
+    bool driveControls(IPlayer& p, const Session& s) const {
         auto* dialogs=queryExtension<IPlayerDialogData>(p);
-        return driveTestZone(p,s) && p.getControllable() && !s.spawnOrdered && !s.position &&
+        return drivingEnabled_ && !s.kicked && p.getControllable() && !s.spawnOrdered && !s.position &&
             (!dialogs || dialogs->getActiveID()==INVALID_DIALOG_ID);
     }
 
-    IVehicle* currentTestCar(IPlayer& p, const Session& s) const {
-        if (!driveTestZone(p,s) || s.driveExitOrdered || !s.driveOrigin || p.getState()!=PlayerState_Driver) return nullptr;
-        auto* data=queryExtension<IPlayerVehicleData>(p);
-        auto* car=data ? data->getVehicle() : nullptr;
-        if (!car || data->getSeat()!=0 || car->getDriver()!=&p || car->getModel()!=411 ||
-            car->getVirtualWorld()!=driveTestWorld || car->getInterior()!=0 ||
-            !car->isStreamedInForPlayer(p) || car->isDead() || car->isRespawning() ||
-            car->getTrailer() || !car->getPassengers().empty()) return nullptr;
-        return car;
+    bool usableCar(IPlayer& p, IVehicle& car) const {
+        return car.getVirtualWorld()==p.getVirtualWorld() && car.getInterior()==p.getInterior()
+            && car.isStreamedInForPlayer(p) && !car.isDead() && !car.isRespawning()
+            && car.getHealth()>0 && !car.getTrailer();
     }
 
-    IVehicle* availableTestCar(IPlayer& p, const Session& s) const {
-        if (!vehicles_ || !driveTestControls(p,s) || p.getState()!=PlayerState_OnFoot) return nullptr;
+    IVehicle* currentCar(IPlayer& p, const Session& s) const {
+        if (!s.driverVehicle || s.driveExitOrdered || p.getState()!=PlayerState_Driver) return nullptr;
+        auto* data=queryExtension<IPlayerVehicleData>(p);
+        auto* car=data ? data->getVehicle() : nullptr;
+        return car && car->getID()==*s.driverVehicle && data->getSeat()==0 && car->getDriver()==&p
+            && usableCar(p,*car) ? car : nullptr;
+    }
+
+    IVehicle* availableCar(IPlayer& p, const Session& s) const {
+        if (!vehicles_ || !driveControls(p,s) || !playing(p)) return nullptr;
+        float nearest=3.f;
         IVehicle* result=nullptr;
         for (auto* car : *vehicles_) {
-            if (car->getModel()!=411 || car->getVirtualWorld()!=driveTestWorld || car->getInterior()!=0 ||
-                !car->isStreamedInForPlayer(p) || car->isOccupied() || car->isDead() ||
-                car->isRespawning() || car->getTrailer() ||
-                !(glm::distance(car->getPosition(),p.getPosition())<=3.0f)) continue;
-            // Do not guess which car to use if the fixture is ambiguous.
-            if (result) return nullptr;
+            if (!usableCar(p,*car) || car->getDriver() || car->getParams().doors==1) continue;
+            const auto lock=s.doorLocks.find(car->getID());
+            if (lock!=s.doorLocks.end() && lock->second) continue;
+            const float distance=glm::distance(car->getPosition(),p.getPosition());
+            if (!(distance<=nearest) || (result && distance==nearest && result->getID()<car->getID())) continue;
+            nearest=distance;
             result=car;
         }
         return result;
     }
 
-    bool sendDriver(IPlayer& p, Session& s, IVehicle& car, Vector3 pos, float yaw) {
+    bool sendDriver(IPlayer& p, Session& s, IVehicle& car, Vector3 pos, float yaw, Vector3 velocity=Vector3(0)) {
         const GTAQuat rotation(0,0,yaw);
         const auto health=car.getHealth();
         if (!std::isfinite(health) || health<=0 || !std::isfinite(yaw)) return false;
@@ -135,7 +136,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         // Incoming driver packet is the raw quaternion, not the compressed
         // quaternion used by open.mp for outgoing packets.
         bs.writeVEC4(Vector4(rotation.q.w,rotation.q.x,rotation.q.y,rotation.q.z));
-        bs.writeVEC3(pos); bs.writeVEC3(Vector3(0)); bs.writeFLOAT(health);
+        bs.writeVEC3(pos); bs.writeVEC3(velocity); bs.writeFLOAT(health);
         // open.mp-network's readCompressedPercentPair() reads TWO uint8_t values.
         // Its writeCompressedPercentPair() is the asymmetric outgoing format
         // (one nibble per value). Using it here shortened the incoming packet
@@ -143,12 +144,13 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         auto percent=[](float v) -> uint8_t {
             return std::isfinite(v) ? static_cast<uint8_t>(std::clamp(v,0.f,100.f)) : 0;
         };
+        if (bs.GetNumberOfBitsUsed()!=52*8) return false;
         bs.writeUINT8(percent(s.health.value_or(p.getHealth())));
         bs.writeUINT8(percent(s.armour.value_or(p.getArmour())));
         bs.writeUINT8(p.getArmedWeapon() & 63); bs.writeUINT8(0); bs.writeUINT8(0);
         bs.writeUINT16(0); bs.writeUINT32(0);
         s.health.reset(); s.armour.reset(); s.angle.reset();
-        return receive(p,DriverSync,bs,false);
+        return bs.GetNumberOfBitsUsed()==63*8 && receive(p,DriverSync,bs,false);
     }
 
     bool banned(const std::string& address) {
@@ -254,15 +256,15 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 raceCheckpoint = encodeCheckpoint(data->getRaceCheckpoint());
             }
         }
-        auto* driven=currentTestCar(p,s);
-        auto* available=availableTestCar(p,s);
+        auto* driven=currentCar(p,s);
+        auto* available=availableCar(p,s);
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
                 {"virtualWorld",p.getVirtualWorld()},{"interior",p.getInterior()},
                 {"heading",playerHeading(p)},{"skin",p.getSkin()},
                 {"canMove",canMove(p,s)},{"vehicles",vehicles},
-                {"testDrive",{{"canEnter",available!=nullptr},{"vehicleID",driven?Json(driven->getID()):Json(nullptr)},
-                              {"canControl",driven && driveTestControls(p,s)}}},
+                {"drive",{{"canEnter",available!=nullptr},{"vehicleID",driven?Json(driven->getID()):Json(nullptr)},
+                              {"canControl",driven && driveControls(p,s)}}},
                 {"gps",spawned && s.gps ? Json{{"x",s.gps->x},{"y",s.gps->y},{"z",s.gps->z}} : Json(nullptr)},
                 {"checkpoint",checkpoint},{"raceCheckpoint",raceCheckpoint},
                 {"health",s.health.value_or(p.getHealth())},{"armour",s.armour.value_or(p.getArmour())}};
@@ -337,8 +339,11 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         auto sequence=call.data.value("sequence",-1);
         if (sequence==s.sequence && sequence>0) return {200,snapshot(*p,s)};
         if (sequence!=s.sequence+1) return errorReply(409,"Обнови состояние сессии.");
-        if (call.operation!="move" && s.touched-s.lastAction<150ms) return errorReply(429,"Подожди перед следующим действием.");
-        s.lastAction=s.touched;
+        const bool driveInput=call.operation=="drive" && call.data.value("action",std::string())=="step";
+        if (!driveInput) {
+            if (call.operation!="move" && s.touched-s.lastAction<150ms) return errorReply(429,"Подожди перед следующим действием.");
+            s.lastAction=s.touched;
+        }
         if (call.operation=="dialog") {
             auto* dialogs=queryExtension<IPlayerDialogData>(*p);
             int dialogID=call.data.value("id",-1), row=call.data.value("row",-1);
@@ -369,59 +374,55 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
             s.inputInterior=p->getInterior();
             s.inputAt=s.touched;
         } else if (call.operation=="drive") {
-            if (!driveTestControls(*p,s)) return errorReply(403,"Вождение только на изолированном тестовом полигоне.");
+            if (!driveControls(*p,s)) return errorReply(403,"Управление транспортом недоступно.");
             const auto action=call.data.value("action",std::string());
             if (action=="enter") {
-                auto* car=availableTestCar(*p,s);
-                if (!car) return errorReply(403,"Нет свободной тестовой машины.");
+                auto* car=availableCar(*p,s);
+                if (!car) return errorReply(403,"Нет доступной машины.");
                 const auto carID=car->getID();
                 NetworkBitStream bs; bs.writeUINT16(carID); bs.writeUINT8(0);
-                if (!receive(*p,EnterVehicle,bs)) return errorReply(409,"Посадка отклонена.");
+                s.driveExitOrdered=false;
+                if (!receive(*p,EnterVehicle,bs) || s.driveExitOrdered) return errorReply(409,"Посадка отклонена.");
                 // Recheck after the actual Pawn enter callback.
-                car=availableTestCar(*p,s);
+                car=availableCar(*p,s);
                 if (!car || car->getID()!=carID) return errorReply(409,"Машина больше недоступна.");
                 s.driveExitOrdered=false;
-                s.driveOrigin=car->getPosition();
+                s.driverVehicle=carID;
+                s.driveWorld=p->getVirtualWorld(); s.driveInterior=p->getInterior();
+                s.steer=s.pedal=s.speed=0;
+                s.walkInput=Vector3(0); s.walking=false;
                 s.lastMove=s.touched;
                 if (!sendDriver(*p,s,*car,car->getPosition(),car->getZAngle())) {
                     // No retry with a different packet/vehicle or bypass of Pawn.
-                    if (p->getState()!=PlayerState_Driver) s.driveOrigin.reset();
+                    if (p->getState()!=PlayerState_Driver) s.driverVehicle.reset();
                     else s.driveExitOrdered=true;
-                    core_->logLn(LogLevel::Message,"[BastionIOS] Test driver packet rejected.");
+                    core_->logLn(LogLevel::Message,"[BastionIOS] Driver packet rejected.");
                     return errorReply(409,"Сервер отклонил пакет посадки.");
                 }
-                if (!currentTestCar(*p,s)) {
-                    if (p->getState()!=PlayerState_Driver) s.driveOrigin.reset();
+                if (!currentCar(*p,s)) {
+                    if (p->getState()!=PlayerState_Driver) s.driverVehicle.reset();
                     else s.driveExitOrdered=true;
-                    core_->logLn(LogLevel::Message,"[BastionIOS] Test driver entry denied after callbacks: state=%d, exit=%d",
+                    core_->logLn(LogLevel::Message,"[BastionIOS] Driver entry denied after callbacks: state=%d, exit=%d",
                         int(p->getState()),int(s.driveExitOrdered));
                     return errorReply(409,"Игровой мод не разрешил посадку.");
                 }
             } else if (action=="step") {
-                auto* car=currentTestCar(*p,s);
-                if (!car) return errorReply(403,"Ты не водитель тестовой машины.");
-                const auto dx=call.data.value("dx",0.0), dy=call.data.value("dy",0.0);
-                const auto length=std::hypot(dx,dy);
-                if (!std::isfinite(length) || length<0.01 || length>1.001)
-                    return errorReply(400,"Некорректное направление.");
-                if (s.touched-s.lastMove<250ms) return errorReply(429,"Слишком частые шаги.");
-                const auto pos=car->getPosition();
-                const Vector3 target(pos.x+float(dx*0.35),pos.y+float(dy*0.35),pos.z);
-                if (!(glm::distance(*s.driveOrigin,target)<=8.0f))
-                    return errorReply(403,"Граница тестового полигона.");
-                const auto yaw=float(std::fmod(std::atan2(-dx,dy)*180.0/3.141592653589793+360.0,360.0));
-                if (!sendDriver(*p,s,*car,target,yaw)) return errorReply(409,"Сервер отклонил шаг.");
+                auto* car=currentCar(*p,s);
+                if (!car) return errorReply(403,"Ты не водитель машины.");
+                const double dx=call.data.at("dx"), dy=call.data.at("dy");
+                if (!(std::abs(dx)<=1 && std::abs(dy)<=1)) return errorReply(400,"Некорректный ввод.");
+                s.steer=float(dx); s.pedal=float(dy);
                 s.lastMove=s.touched;
             } else if (action=="exit") {
-                auto* car=currentTestCar(*p,s);
-                if (!car) return errorReply(403,"Ты не водитель тестовой машины.");
+                auto* car=currentCar(*p,s);
+                if (!car) return errorReply(403,"Ты не водитель машины.");
                 const auto pos=car->getPosition();
                 NetworkBitStream bs; bs.writeUINT16(car->getID());
                 if (!receive(*p,ExitVehicle,bs)) return errorReply(409,"Выход отклонён.");
-                s.driveOrigin.reset();
-                // Use the fixture's flat ground, not client-reported exit coordinates.
-                if (!s.position) s.position=Vector3(pos.x+1.8f,pos.y,pos.z);
+                s.driveExitOrdered=true;
+                if (!s.position) s.position=pos;
                 if (!sendOnFoot(*p,s)) return errorReply(409,"Сервер отклонил выход.");
+                s.driverVehicle.reset();
             } else return errorReply(400,"Неизвестное действие транспорта.");
         } else if (call.operation=="chat") {
             if (!visiblePlayer(*p)) return errorReply(403,"Сначала войди в мир.");
@@ -443,8 +444,8 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         }
         if (s.kicked || (!force && now-s.lastSync<250ms)) return;
         s.lastSync=now;
-        if (p.getState()==PlayerState_Driver && s.driveOrigin) {
-            if (auto* car=currentTestCar(p,s); car && !s.position && !s.driveExitOrdered) {
+        if (p.getState()==PlayerState_Driver && s.driverVehicle) {
+            if (auto* car=currentCar(p,s); car && !s.position && !s.driveExitOrdered) {
                 sendDriver(p,s,*car,car->getPosition(),car->getZAngle());
                 return;
             }
@@ -452,12 +453,47 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
             // sending vehicle packets. Retain the origin until on-foot sync
             // succeeds so the next tick can acknowledge an interrupted exit.
             s.driveExitOrdered=true;
-            if (sendOnFoot(p,s)) s.driveOrigin.reset();
+            if (sendOnFoot(p,s)) s.driverVehicle.reset();
             return;
         }
         if (!playing(p)) return;
-        s.driveOrigin.reset();
+        s.driverVehicle.reset();
         sendOnFoot(p,s);
+    }
+
+    bool driveTick(IPlayer& p, Session& s, Clock::time_point now, Microseconds elapsed) {
+        if (!s.driverVehicle) return false;
+        auto* car=currentCar(p,s);
+        if (!car || !p.getControllable() || s.position || s.spawnOrdered ||
+            p.getVirtualWorld()!=s.driveWorld || p.getInterior()!=s.driveInterior) {
+            s.driveExitOrdered=true;
+            s.speed=s.steer=s.pedal=0;
+            sync(p,s,now,true);
+            if (p.getState()!=PlayerState_Driver) s.driverVehicle.reset();
+            return true;
+        }
+        if (!driveControls(p,s) || now-s.lastMove>=380ms) s.steer=s.pedal=0;
+        if (s.speed==0 && s.pedal==0) return false;
+        const float dt=std::clamp(std::chrono::duration<float>(elapsed).count(),0.f,0.05f);
+        if (dt==0) return true;
+        const float targetSpeed=s.pedal*(s.pedal>=0 ? 20.f : 5.f);
+        const float limit=(s.speed*s.pedal<0 || std::abs(targetSpeed)<std::abs(s.speed) ? 14.f : 6.f)*dt;
+        s.speed+=std::clamp(targetSpeed-s.speed,-limit,limit);
+        const float yaw=car->getZAngle()-s.steer*std::clamp(s.speed*8.f,-60.f,60.f)*dt;
+        const float angle=yaw*0.017453293f;
+        const auto from=car->getPosition();
+        auto target=from+Vector3(-std::sin(angle),std::cos(angle),0)*s.speed*dt;
+        for (const auto& sector:walkSectors_) {
+            if (sector.world!=s.driveWorld || sector.interior!=s.driveInterior ||
+                !sector.intersects(from.x,from.y,target.x,target.y,2.5)) continue;
+            auto height=sector.vehicleHeight(from.x,from.y,from.z,target.x,target.y);
+            if (!height) { target=from; s.speed=0; break; }
+            target.z=*height;
+        }
+        if (!sendDriver(p,s,*car,target,target==from ? car->getZAngle() : yaw,(target-from)*(0.02f/dt)))
+            s.driveExitOrdered=true;
+        s.lastSync=now;
+        return true;
     }
 
     bool walkTick(IPlayer& p, Session& s, Clock::time_point now, Microseconds elapsed) {
@@ -511,9 +547,27 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     void capture(Session& s, int id, Span<uint8_t> data) {
         if (id==SetPos || id==SetPosZ || id==RequestSpawn || id==Spectate || id==Dialog || id==15) s.walkInput=Vector3(0);
         if (id==Dialog) { ++s.revision; return; }
-        if (id==71) { if (s.driveOrigin) s.driveExitOrdered=true; return; } // RemovePlayerFromVehicle
+        if (s.driverVehicle && (id==SetPos || id==SetPosZ)) s.driveExitOrdered=true;
+        if (id==15 && s.driverVehicle && data.data() && data.size() && data[0]==0) s.driveExitOrdered=true;
+        if (id==71) { s.driveExitOrdered=true; return; } // RemovePlayerFromVehicle
         if (!data.data() || data.size()==0) return;
         NetworkBitStream bs(data.data(),unsigned((data.size()+7)/8),false);
+        if (id==159 || id==24 || id==165) {
+            uint16_t vehicle;
+            if (!bs.readUINT16(vehicle)) return;
+            if (id==159 && s.driverVehicle==vehicle) {
+                s.driveExitOrdered=true;
+                Vector3 position;
+                if (bs.readPosVEC3(position)) s.position=position;
+            }
+            if (id==165) s.doorLocks.erase(vehicle);
+            if (id==24) {
+                uint8_t ignored,doors;
+                if (bs.readUINT8(ignored) && bs.readUINT8(ignored) && bs.readUINT8(ignored) && bs.readUINT8(doors))
+                    s.doorLocks[vehicle]=doors==1;
+            }
+            return;
+        }
         if (id==RequestSpawn || id==Spectate) {
             uint32_t value=0;
             if (bs.readUINT32(value) && ((id==RequestSpawn && (value==1 || value==2)) || (id==Spectate && value==0))) s.spawnOrdered=true;
@@ -576,16 +630,15 @@ public:
             || !transport_.start(addr,port,cert,key)) {
             core_->logLn(LogLevel::Error,"[BastionIOS] Could not start TLS listener."); return;
         }
+        drivingEnabled_=std::string(setting("BASTION_IOS_DRIVE","1"))!="0";
         walkingEnabled_=std::string(setting("BASTION_IOS_WALK","1"))!="0";
         std::istringstream paths(setting("BASTION_IOS_WALK_SECTOR"));
         std::string path;
         while (std::getline(paths,path,';')) {
             auto sector=WalkSector::load(path.c_str());
-            if (!sector) { walkingEnabled_=false; core_->logLn(LogLevel::Warning,"[BastionIOS] Invalid walk sector."); break; }
+            if (!sector) { drivingEnabled_=walkingEnabled_=false; core_->logLn(LogLevel::Warning,"[BastionIOS] Invalid walk sector."); break; }
             walkSectors_.push_back(std::move(*sector));
         }
-        testDriving_=std::string(addr)=="127.0.0.1" && std::string(setting("BASTION_IOS_TEST_WALK"))=="1"
-            && std::string(setting("BASTION_IOS_TEST_DRIVE"))=="1";
         active_=true; core_->getEventDispatcher().addEventHandler(this);
         core_->logLn(LogLevel::Message,"[BastionIOS] Listening at %s:%d",addr,port);
     }
@@ -595,7 +648,7 @@ public:
             int id=it->first; auto& s=it++->second;
             if (s.kicked || now-s.touched>idleTimeout) { drop(id,s.kicked?PeerDisconnectReason_Kicked:PeerDisconnectReason_Timeout); continue; }
             if (auto* p=core_->getPlayers().get(id)) {
-                if (!walkTick(*p,s,now,elapsed)) sync(*p,s,now);
+                if (!driveTick(*p,s,now,elapsed) && !walkTick(*p,s,now,elapsed)) sync(*p,s,now);
             }
         }
         for (auto it=lastJoin_.begin();it!=lastJoin_.end();) {
