@@ -52,36 +52,79 @@ struct GameDialog: Decodable {
         guard rows.indices.contains(row) else { return [] }
         return rows[row].components(separatedBy: "\t")
     }
+
+    // hud.inc sends a hidden dialog. It updates the panel and must not block play.
+    var isStatusPanel: Bool { title == "[hud]" || title.hasPrefix("[hud]") }
+
+    // ui.inc: caption "[ui:NAME]", JSON object in the body. Same names as Android.
+    var customWindowName: String? {
+        guard title.hasPrefix("[ui:"), let end = title.firstIndex(of: "]") else { return nil }
+        let start = title.index(title.startIndex, offsetBy: 4)
+        guard end > start else { return nil }
+        let name = String(title[start..<end])
+        guard name.range(of: "^[A-Za-z][A-Za-z0-9_-]{0,31}$", options: .regularExpression) != nil else { return nil }
+        return name
+    }
 }
 
 // The same payload consumed by BastionUI.open on Android and PC.
 struct SharedDialogPayload: Encodable {
-    let window = "samp"
+    let window: String
     let button1, button2: String
-    let data: Content
+    let data: Payload
 
     struct Content: Encodable {
         let style: Int
         let caption, text: String
     }
 
+    enum Payload: Encodable {
+        case samp(Content)
+        case jsonText(String)
+
+        func encode(to encoder: Encoder) throws {
+            switch self {
+            case .samp(let content):
+                try content.encode(to: encoder)
+            case .jsonText(let text):
+                var container = encoder.singleValueContainer()
+                try container.encode(text)
+            }
+        }
+    }
+
     init(_ dialog: GameDialog) {
         button1 = dialog.first
         button2 = dialog.second
-        data = Content(style: dialog.style, caption: dialog.title, text: dialog.body)
+        if let name = dialog.customWindowName {
+            window = name
+            data = .jsonText(dialog.body.isEmpty ? "{}" : dialog.body)
+        } else {
+            window = "samp"
+            data = .samp(Content(style: dialog.style, caption: dialog.title, text: dialog.body))
+        }
     }
 
     static func canPresent(_ dialog: GameDialog) -> Bool {
-        // Keep account/password and custom JSON windows native until their
-        // complete server capability negotiation has been tested.
-        [0, 2, 4, 5].contains(dialog.style) &&
-            !dialog.title.hasPrefix("[ui:") && !dialog.title.hasPrefix("[hud]") &&
+        if dialog.isStatusPanel { return false }
+        if dialog.customWindowName != nil {
+            guard dialog.body.utf8.count <= 65536, let raw = dialog.body.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: raw),
+                  object is [String: Any] else { return false }
+            return true
+        }
+        // Account passwords and free text stay on the native form until the
+        // server actually sends them as [ui:] windows.
+        return [0, 2, 4, 5].contains(dialog.style) &&
             dialog.body.utf8.count <= 65536 && !dialog.isInventory
     }
 
     static func validResponse(button: Int, row: Int, text: String, dialog: GameDialog) -> Bool {
         guard button == 0 || button == 1, text.utf8.count <= 512,
               !text.unicodeScalars.contains(where: { $0.value == 0 }) else { return false }
+        if dialog.customWindowName != nil {
+            return row == -1 || (0...32766).contains(row)
+        }
         if button == 0 { return row == -1 || (dialog.isList && dialog.rows.indices.contains(row)) }
         return dialog.isList ? dialog.rows.indices.contains(row) : row == -1
     }
@@ -304,6 +347,12 @@ struct WorldSnapshot: Decodable {
 
     var usesOutdoorMap: Bool {
         virtualWorld == 0 && interior == 0 && BastionMapProjection.normalized(x: x, y: y) != nil
+    }
+
+    // The hidden [hud] dialog is a status update, not a window the player must answer.
+    var interaction: GameDialog? {
+        guard let dialog, !dialog.isStatusPanel else { return nil }
+        return dialog
     }
 
     var nearestVehicles: [NearbyVehicle] {

@@ -88,17 +88,24 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     bool walkingEnabled_ = false, drivingEnabled_ = false;
     std::vector<WalkSector> walkSectors_;
 
-    bool canMove(IPlayer& p, const Session& s) const {
+    bool dialogBlocksInput(IPlayer& p) const {
         auto* dialogs = queryExtension<IPlayerDialogData>(p);
+        if (!dialogs || dialogs->getActiveID() == INVALID_DIALOG_ID) return false;
+        int id; DialogStyle style; StringView title, body, first, second;
+        dialogs->get(id, style, title, body, first, second);
+        // hud.inc keeps this dialog open as a status panel. It is not a prompt.
+        return utf8(plain(title)).rfind("[hud]", 0) != 0;
+    }
+
+    bool canMove(IPlayer& p, const Session& s) const {
         return walkingEnabled_ && p.getControllable()
             && playing(p) && !s.kicked
-            && !s.spawnOrdered && !s.position && (!dialogs || dialogs->getActiveID() == INVALID_DIALOG_ID);
+            && !s.spawnOrdered && !s.position && !dialogBlocksInput(p);
     }
 
     bool driveControls(IPlayer& p, const Session& s) const {
-        auto* dialogs=queryExtension<IPlayerDialogData>(p);
         return drivingEnabled_ && !s.kicked && p.getControllable() && !s.spawnOrdered && !s.position &&
-            (!dialogs || dialogs->getActiveID()==INVALID_DIALOG_ID);
+            !dialogBlocksInput(p);
     }
 
     bool usableCar(IPlayer& p, IVehicle& car) const {
@@ -130,9 +137,8 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
     }
 
     bool canKey(IPlayer& p, const Session& s) const {
-        auto* dialogs=queryExtension<IPlayerDialogData>(p);
         return (playing(p) || currentCar(p,s)) && p.getControllable() && !s.kicked &&
-            !s.spawnOrdered && !s.position && (!dialogs || dialogs->getActiveID()==INVALID_DIALOG_ID);
+            !s.spawnOrdered && !s.position && !dialogBlocksInput(p);
     }
 
     IVehicle* availableCar(IPlayer& p, const Session& s, bool passenger=false) const {
@@ -339,7 +345,9 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         PeerRequestParams params{};
         // This is a first-party transport with ordinary game accounts and the standard 0.3.7 game data layout.
         params.version = ClientVersion::ClientVersion_SAMP_037;
-        params.versionName = "Bastion iOS/1"; params.name = view(name); params.serial = view(device);
+        // "-bui" is the tag ui.inc checks in GetPlayerVersion. Do not use "-bui2":
+        // that also enables /rec, which this client does not reconnect from.
+        params.versionName = "Bastion iOS/1-bui"; params.name = view(name); params.serial = view(device);
         params.bot = false; params.isUsingOfficialClient = false; params.isUsingOmp = false;
         auto* allow = config.getBool("network.allow_037_clients");
         auto* artwork = config.getBool("artwork.enable");
