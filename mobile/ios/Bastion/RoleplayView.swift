@@ -55,10 +55,23 @@ final class RoleplaySession: ObservableObject {
         guard let state else { return }
         await act("chat", ChatRequest(text: text, sequence: state.sequence + 1))
     }
+    private var lastKey = ContinuousClock.now
+    func press(_ key: InteractionKey) async {
+        guard !busy, let state, state.canKey == true,
+              lastKey.duration(to: .now) >= .milliseconds(150) else { return }
+        lastKey = .now
+        await act("key", KeyRequest(key: key, sequence: state.sequence + 1))
+    }
+
     @discardableResult
     func drive(_ action: String, dx: Double = 0, dy: Double = 0) async -> Bool {
-        guard let state, let drive = state.vehicleControl, state.spawned, state.dialog == nil,
-              (action == "enter" ? drive.canEnter : drive.canControl) else { return false }
+        guard let state, let drive = state.vehicleControl, state.spawned, state.dialog == nil else { return false }
+        switch action {
+        case "enter": guard drive.canEnter else { return false }
+        case "enter_passenger": guard drive.canEnterPassenger == true else { return false }
+        case "exit": guard drive.vehicleID != nil else { return false }
+        default: guard drive.canControl else { return false }
+        }
         return await act("drive", DriveRequest(action: action, dx: dx, dy: dy, sequence: state.sequence + 1))
     }
 
@@ -284,11 +297,13 @@ struct RoleplayView: View {
                                     Text("Удерживай направление для шагов").font(.caption2)
                                 }.frame(maxWidth: .infinity)
                             }
-                            if let drive = world.vehicleControl, drive.canEnter || drive.vehicleID != nil {
+                            if let drive = world.vehicleControl, drive.canEnter || drive.canEnterPassenger == true || drive.vehicleID != nil {
                                 VStack(spacing: 8) {
                                     Text("Транспорт").font(.caption.bold())
                                     if drive.vehicleID != nil {
-                                        if world.drive != nil {
+                                        if (drive.seat ?? 0) > 0 {
+                                            Text("Пассажир · место \(drive.seat ?? 1)")
+                                        } else if world.drive != nil {
                                             HStack {
                                                 DriveButton("◀", label: "Руль влево") { steering = $0 ? -1 : 0 }
                                                 DriveButton("▶", label: "Руль вправо") { steering = $0 ? 1 : 0 }
@@ -303,14 +318,25 @@ struct RoleplayView: View {
                                         Button("Выйти из машины") {
                                             walkingIntent = nil
                                             Task { await session.drive("exit") }
-                                        }.disabled(session.busy || !drive.canControl)
+                                        }.disabled(session.busy)
                                     } else {
                                         Button("Сесть в машину") {
                                             walkingIntent = nil
                                             Task { await session.drive("enter") }
-                                        }.disabled(session.busy)
+                                        }.disabled(session.busy || !drive.canEnter)
+                                        if drive.canEnterPassenger == true {
+                                            Button("Сесть пассажиром") { Task { await session.drive("enter_passenger") } }
+                                                .disabled(session.busy)
+                                        }
                                     }
                                 }.frame(maxWidth: .infinity)
+                            }
+                            if world.canKey == true {
+                                HStack {
+                                    ForEach(InteractionKey.allCases, id: \.self) { key in
+                                        Button(key.rawValue) { Task { await session.press(key) } }
+                                    }
+                                }.buttonStyle(.bordered).disabled(session.busy)
                             }
                             Text("Игровой чат").font(.headline)
                             ForEach(Array(world.messages.suffix(12).enumerated()), id: \.offset) { _, line in

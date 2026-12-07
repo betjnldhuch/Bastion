@@ -272,6 +272,8 @@ struct BastionMapProjection {
 }
 
 struct VehicleControlState: Decodable {
+    let canEnterPassenger: Bool?
+    let seat: Int?
     let canEnter: Bool
     let vehicleID: Int?
     let canControl: Bool
@@ -285,6 +287,7 @@ struct WorldSnapshot: Decodable {
     let messages: [String]
     let nearby: [NearbyPlayer]
     let sequence: Int
+    let canKey: Bool?
     let canMove: Bool?
     let testWalking: Bool?
     var walkingAvailable: Bool { canMove ?? testWalking ?? false }
@@ -358,6 +361,10 @@ struct DialogRequest: Encodable {
     let accepted: Bool
     let text: String
 }
+enum InteractionKey: String, Encodable, CaseIterable {
+    case alt = "Alt", horn = "H", secondary = "F", yes = "Y", no = "N"
+}
+struct KeyRequest: Encodable { let key: InteractionKey; let sequence: Int }
 struct ChatRequest: Encodable { let text: String; let sequence: Int }
 // Screen stick uses x right / z down; open.mp uses x east / y north.
 struct WalkIntent: Equatable {

@@ -118,7 +118,24 @@ def verify_vehicle_visibility(client):
                           {k: client.state[k] for k in ("x", "y", "z")}))
 
 
-def verify_drive(client):
+def verify_key(client, name, mask):
+    time.sleep(.2)
+    action = {"key":name, "sequence":client.state["sequence"]+1}
+    client.call("key", action)
+    assert client.call("key", action)["sequence"] == action["sequence"]
+    for _ in range(20):
+        time.sleep(.05)
+        client.state=client.call("state")
+        edges=[msg for msg in client.state["messages"] if "IOS_EDGE" in msg]
+        if len(edges)>=2 and edges[-2].endswith(f"IOS_EDGE 0 {mask}") and edges[-1].endswith(f"IOS_EDGE {mask} 0"):
+            return
+    raise AssertionError((name,edges))
+
+
+def verify_drive(client, passenger, server_password, passenger_password):
+    wire=struct.pack("<HBBBBHHHfff",31,3,0x80|24,90,17,0,0,1024,1,2,3)
+    assert len(wire)==24 and wire[2:6]==bytes([3,152,90,17])
+    assert struct.unpack_from("<Hfff",wire,10)==(1024,1,2,3)
     # Incoming DriverSync uses raw little-endian floats and separate vitals.
     layout = struct.Struct("<4H4f3f3ff5BHI")
     wire = layout.pack(31,0,0,0, 1,0,0,0, 11,12,13, .5,0,0, 876, 98,47,3,0,0,0,77)
@@ -144,6 +161,24 @@ def verify_drive(client):
     car_id = client.state["drive"]["vehicleID"]
     assert isinstance(car_id, int) and client.state["drive"]["canControl"], client.state
     assert not client.state["canMove"]
+    verify_key(client,"H",2)
+    passenger.join("Port_Observer",server_password)
+    passenger.to_spawn(passenger_password)
+    time.sleep(.65)
+    passenger.state=passenger.call("chat",{"text":"/ios_seat_fixture","sequence":passenger.state["sequence"]+1})
+    for _ in range(40):
+        time.sleep(.15)
+        passenger.state=passenger.call("state")
+        if passenger.state["drive"]["canEnterPassenger"]: break
+    assert not passenger.state["drive"]["canEnter"]
+    verify_key(passenger,"Alt",1024)
+    for name in ("Y","N","F"):
+        if name=="Y":
+            time.sleep(.2)
+            passenger.state=passenger.call("drive",{"action":"enter_passenger","sequence":passenger.state["sequence"]+1})
+            assert passenger.state["drive"]["seat"]==1 and passenger.state["drive"]["vehicleID"]==car_id
+            assert not passenger.state["drive"]["canControl"]
+        verify_key(passenger,name,{"Y":65536,"N":131072,"F":16}[name])
     start = next(car for car in client.state["vehicles"] if car["id"] == car_id)
     assert start["model"] == 400
     time.sleep(0.3)
@@ -157,6 +192,19 @@ def verify_drive(client):
     car = next(car for car in client.state["vehicles"] if car["id"] == car_id)
     distance = ((car["x"]-start["x"])**2+(car["y"]-start["y"])**2)**.5
     assert 0 < distance < 2 and car["occupied"] and car["z"] == start["z"], car
+    passenger.state=passenger.call("state")
+    assert passenger.state["drive"]["seat"]==1
+    assert all(abs(passenger.state[k]-car[k])<.02 for k in ("x","y","z"))
+    time.sleep(.2)
+    passenger.state=passenger.call("drive",{"action":"exit","sequence":passenger.state["sequence"]+1})
+    assert passenger.state["drive"]["vehicleID"] is None
+    time.sleep(.2)
+    passenger.state=passenger.call("drive",{"action":"enter_passenger","sequence":passenger.state["sequence"]+1})
+    time.sleep(.2)
+    passenger.call("chat",{"text":"/ios_eject_fixture","sequence":passenger.state["sequence"]+1})
+    time.sleep(.35)
+    assert passenger.call("state")["drive"]["seat"] is None
+    passenger.close()
     assert abs(client.state["x"] - car["x"]) < 0.01
     assert abs(car["health"] - start["health"]) < 0.01, car
     assert abs(client.state["health"] - before["health"]) < 1.01
@@ -229,7 +277,8 @@ def verify(client, udp, server_password, observer, grid):
     assert client.state["gps"] is not None, "The existing introductory quest must send a GPS marker"
     assert all(isinstance(client.state["gps"][k], (int, float)) for k in ("x", "y", "z"))
     observer.join("Port_Observer", server_password)
-    observer.to_spawn("Observer" + secrets.token_hex(4))
+    passenger_password="Observer" + secrets.token_hex(4)
+    observer.to_spawn(passenger_password)
     start = client.call("state")
     visible_position(observer, nick, start)
     seq = start["sequence"] + 1
@@ -287,7 +336,7 @@ def verify(client, udp, server_password, observer, grid):
     assert not client.state["spawned"] and client.state["dialog"]["style"] == 3
     client.to_spawn(account_password)
     assert reported_count(udp) == 1
-    verify_drive(client)
+    verify_drive(client,observer,server_password,passenger_password)
     client.close()
     print("PASS: server password, registration, actual Pawn spawn, UDP player count, /help, repeat action, logout, incorrect and correct account password")
 
@@ -319,6 +368,14 @@ def run(archive, module, gamemodes, openssl, sector=None):
         # The command exists only in this temporary compiled test copy.
         start = raw.index(b"{", raw.index(command))
         raw = raw[:start+1] + b'''
+    if (!strcmp(cmdtext, "/ios_eject_fixture")) { RemovePlayerFromVehicle(playerid); return 1; }
+    if (!strcmp(cmdtext, "/ios_seat_fixture")) {
+        SetPlayerVirtualWorld(playerid, 37);
+        SetPlayerInterior(playerid, 0);
+        SetPlayerPos(playerid, 0.0, 0.0, 1000.0);
+        TogglePlayerControllable(playerid, true);
+        return 1;
+    }
     if (!strcmp(cmdtext, "/ios_drive_fixture") && Player[playerid][pLogged])
     {
         SetPlayerVirtualWorld(playerid, 37);
@@ -358,13 +415,27 @@ public IOSFixtureVehicles(playerid)
         subprocess.run([str(compiler), "rp.pwn", "-i" + str(root / "qawno" / "include"), "-i.",
                         "-o" + str(root / "gamemodes" / "rp.amx"), "-d3", "-;+", "-(+"],
                        cwd=test_modes, check=True)
+        # Observe actual Pawn key edges without modifying production callbacks.
+        scripts=root/"filterscripts"
+        scripts.mkdir(exist_ok=True)
+        probe=test_modes/"ios_keys.pwn"
+        probe.write_text("""#include <open.mp>
+public OnPlayerKeyStateChange(playerid, KEY:newkeys, KEY:oldkeys) {
+    new msg[64];
+    format(msg,sizeof msg,"IOS_EDGE %d %d",_:oldkeys,_:newkeys);
+    SendClientMessage(playerid,-1,msg);
+    return 1;
+}
+""",encoding="ascii")
+        subprocess.run([str(compiler),str(probe),"-i"+str(root/"qawno"/"include"),
+                        "-o"+str(scripts/"ios_keys.amx")],cwd=test_modes,check=True)
         udp, tcp = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_STREAM)
         server_password = secrets.token_hex(8)
         cfg_path = root / "config.json"
         cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
         cfg.update(announce=False, enable_query=True, password=server_password)
         cfg["network"].update(bind="127.0.0.1", port=udp)
-        cfg["pawn"].update(main_scripts=["rp 1"], side_scripts=[], legacy_plugins=[])
+        cfg["pawn"].update(main_scripts=["rp 1"], side_scripts=["filterscripts/ios_keys"], legacy_plugins=[])
         cfg["rcon"].update(enable=False, password=secrets.token_hex(16))
         cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
         cert, key = stage / "test.crt", stage / "test.key"

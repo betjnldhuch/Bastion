@@ -140,6 +140,18 @@ final class BastionCoreTests: XCTestCase {
         let modern = data.replacingOccurrences(of: "testDrive", with: "drive")
         let current = try JSONDecoder().decode(WorldSnapshot.self, from: Data(modern.utf8))
         XCTAssertEqual(current.drive?.vehicleID,40)
+        XCTAssertNil(current.canKey)
+        XCTAssertNil(current.drive?.canEnterPassenger)
+        let passenger = modern.replacingOccurrences(of: "\"canEnter\":false", with: "\"canEnterPassenger\":true,\"seat\":2,\"canEnter\":false")
+        let riding = try JSONDecoder().decode(WorldSnapshot.self, from: Data(passenger.utf8))
+        XCTAssertEqual(riding.drive?.seat,2)
+        XCTAssertEqual(riding.drive?.canEnterPassenger,true)
+        for key in InteractionKey.allCases {
+            let bytes = try JSONEncoder().encode(KeyRequest(key:key,sequence:9))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with:bytes) as? [String:Any])
+            XCTAssertEqual(json["key"] as? String,key.rawValue)
+            XCTAssertEqual(json["sequence"] as? Int,9)
+        }
         XCTAssertNil(current.testDrive)
         let request = DriveRequest(action:"step",dx:0,dy:1,sequence:6)
         let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(request)) as? [String:Any])
