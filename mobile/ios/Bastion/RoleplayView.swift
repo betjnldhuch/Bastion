@@ -173,13 +173,13 @@ struct RoleplayView: View {
                 VStack(alignment: .leading, spacing: 15) {
                     if let world = session.state {
                         Text("\(world.nick) · \(server.name)").font(.headline)
-                        if let dialog = world.dialog {
+                        if let dialog = world.interaction {
                             VStack(alignment: .leading, spacing: 8) {
-                                if SharedDialogPayload.canPresent(dialog) {
+                                if dialog.customWindowName == nil && SharedDialogPayload.canPresent(dialog) {
                                     Toggle("Интерфейс Android / ПК", isOn: $sharedDialogs)
                                         .font(.caption)
                                 }
-                                if sharedDialogs && SharedDialogPayload.canPresent(dialog) {
+                                if dialog.customWindowName != nil || (sharedDialogs && SharedDialogPayload.canPresent(dialog)) {
                                     SharedDialogWebView(dialog: dialog, busy: session.busy) { accepted, row, text in
                                         Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
                                     }.frame(height: 440)
@@ -194,8 +194,8 @@ struct RoleplayView: View {
                             HStack { ProgressView(); Text("Сервер готовит персонажа…") }
                         }
                         if world.spawned {
-                            RoleplayHUD(world: world)
-                            if world.dialog == nil {
+                            RoleplayHUD(world: world, status: world.dialog)
+                            if world.interaction == nil {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
                                     ForEach(RoleplayShortcut.allCases, id: \.rawValue) { shortcut in
                                         Button {
@@ -285,7 +285,7 @@ struct RoleplayView: View {
                             }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            if world.walkingAvailable && world.dialog == nil {
+                            if world.walkingAvailable && world.interaction == nil {
                                 VStack(spacing: 8) {
                                     Text("Ходьба").font(.caption.bold())
                                     TestWalkStick { intent in
@@ -374,7 +374,7 @@ struct RoleplayView: View {
                             Label(session.busy ? "Подключение…" : "Подключиться", systemImage: "network")
                         }.buttonStyle(.borderedProminent).disabled(session.busy || RoleplayEndpoint(address) == nil)
                     }
-                    if session.state?.dialog == nil {
+                    if session.state?.interaction == nil {
                         Button {
                             mapPickerError = ""
                             selectingMap = true
@@ -408,7 +408,7 @@ struct RoleplayView: View {
                         _ = await session.move(dx: 0, dy: 0)
                     } else if phase == .active, let intent = walkingIntent,
                        (session.state?.walkingAvailable == true || session.state?.vehicleControl?.canControl == true),
-                       session.state?.dialog == nil {
+                       session.state?.interaction == nil {
                         if !session.busy {
                             let ok: Bool
                             if session.state?.vehicleControl?.canControl == true {
@@ -724,8 +724,27 @@ private struct SharedInventoryArtwork: View {
     }
 }
 
+private struct StatusPanel {
+    let level, food, cash, bank: Int
+    var money: String {
+        let cashText = (cash < 0 ? "-$" : "$") + String(abs(cash))
+        let bankText = (bank < 0 ? "-$" : "$") + String(abs(bank))
+        return cashText + " · банк " + bankText
+    }
+
+    static func decode(_ dialog: GameDialog?) -> StatusPanel? {
+        guard let dialog, dialog.isStatusPanel, let raw = dialog.body.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              object["off"] == nil,
+              let level = object["lvl"] as? Int, let food = object["food"] as? Int,
+              let cash = object["cash"] as? Int, let bank = object["bank"] as? Int else { return nil }
+        return StatusPanel(level: level, food: food, cash: cash, bank: bank)
+    }
+}
+
 private struct RoleplayHUD: View {
     let world: WorldSnapshot
+    var status: GameDialog?
     var body: some View {
         VStack(spacing: 0) {
             meter("Здоровье", icon: "hp", fallback: "❤️", amount: world.health,
@@ -733,6 +752,15 @@ private struct RoleplayHUD: View {
             if let armour = world.armour, armour.isFinite, armour > 0 {
                 meter("Броня", icon: "armor", fallback: "🛡️", amount: armour,
                       tint: Color(red: 110/255, green: 168/255, blue: 1))
+            }
+            if let panel = StatusPanel.decode(status) {
+                HStack {
+                    Text("Ур. \(panel.level)").font(.caption.monospacedDigit())
+                    Spacer()
+                    Text("Голод \(panel.food)%").font(.caption.monospacedDigit())
+                    Spacer()
+                    Text(panel.money).font(.caption.monospacedDigit())
+                }.padding(.top, 6)
             }
         }.padding(12)
             .background(Color(red: 0.11, green: 0.12, blue: 0.15), in: RoundedRectangle(cornerRadius: 12))

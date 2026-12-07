@@ -17,6 +17,8 @@ struct LauncherView: View {
     @ObservedObject var store: LauncherStore
     @AppStorage("nickname") private var nickname = ""
     @State private var showingServers = false
+    @State private var showingMore = false
+    @State private var openPortAfterMore = false
     @State private var playing = false
     @State private var onlineServer: GameServer?
     @FocusState private var editingNick: Bool
@@ -47,25 +49,13 @@ struct LauncherView: View {
                             editingNick = false
                             onlineServer = server
                         } label: {
-                            Label("Войти на RP-сервер", systemImage: "network")
+                            Label("Играть", systemImage: "play.fill")
                                 .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                         }
                         .buttonStyle(.borderedProminent).foregroundStyle(.black)
                         .accessibilityIdentifier("enterOnline")
                         .disabled(!Catalog.validNickname(nickname))
                     }
-                    Button {
-                        editingNick = false
-                        playing = true
-                    } label: {
-                        Label("Войти в учебный порт", systemImage: "gamecontroller.fill")
-                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("enterPort")
-                    .disabled(!Catalog.validNickname(nickname))
-                    Text("Одиночная тренировка на этом iPhone. Прогресс отдельный от RP-сервера.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.top, -13)
                     if !store.news.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Новости").font(.title2.bold())
@@ -86,10 +76,46 @@ struct LauncherView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(Color(red: 0.071, green: 0.078, blue: 0.094))
             .navigationTitle("Bastion RP").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Ещё") { showingMore = true }
+                        .accessibilityIdentifier("launcherMore")
+                        .disabled(!Catalog.validNickname(nickname))
+                }
+            }
             .task { await store.refresh() }
             .task(id: store.current?.id) { await store.probe() }
             .refreshable { await store.refresh(); await store.probe() }
             .sheet(isPresented: $showingServers) { ServerPicker(store: store) }
+            .sheet(isPresented: $showingMore, onDismiss: {
+                if openPortAfterMore {
+                    openPortAfterMore = false
+                    playing = true
+                }
+            }) {
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Одиночная тренировка на этом iPhone. Прогресс отдельный от RP-сервера.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button {
+                            editingNick = false
+                            openPortAfterMore = true
+                            showingMore = false
+                        } label: {
+                            Label("Учебный порт", systemImage: "gamecontroller.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("enterPort")
+                        Spacer()
+                    }
+                    .padding(20)
+                    .navigationTitle("Ещё")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { showingMore = false } } }
+                }
+                .presentationDetents([.medium])
+            }
             .fullScreenCover(isPresented: $playing) { PortView(nickname: nickname) }
             .fullScreenCover(item: $onlineServer) { server in
                 RoleplayView(server: server, nick: nickname, published: store.roleplayEndpoint(for: server))
