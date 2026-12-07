@@ -24,7 +24,7 @@ struct WalkSector {
             WalkSector s{j.at("x"),j.at("y"),j.at("step"),j.at("side"),j.at("world"),j.at("interior"),{}};
             if (j.at("version")!=1 || !std::isfinite(s.x) || !std::isfinite(s.y)
                 || !(s.step>=0.1 && s.step<=0.5) || s.side<2 || s.side>128
-                || s.world!=0 || s.interior!=0 || !j.at("cells").is_array()
+                || s.world<0 || s.interior<0 || !j.at("cells").is_array()
                 || j.at("cells").size()!=size_t(s.side*s.side)) return {};
             for (const auto& value : j.at("cells")) {
                 if (value.is_null()) { s.cells.push_back(std::nullopt); continue; }
@@ -35,6 +35,11 @@ struct WalkSector {
             }
             return s;
         } catch (const Json::exception&) { return {}; }
+    }
+
+    bool intersects(double px,double py,double tx,double ty) const {
+        return std::max(px,tx)+0.28>=x && std::min(px,tx)-0.28<x+side*step &&
+               std::max(py,ty)+0.28>=y && std::min(py,ty)-0.28<y+side*step;
     }
 
     std::optional<float> stepHeight(double px,double py,double pz,double tx,double ty) const {

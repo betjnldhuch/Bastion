@@ -42,6 +42,17 @@ final class BastionCoreTests: XCTestCase {
     func testServerDialogRowsAndAuthoritativeWorld() throws {
         let payload = #"{"nick":"Ivan_Petrov","spawned":false,"x":0,"y":0,"z":0,"sequence":1,"nearby":[],"messages":["Привет"],"dialog":{"id":7,"revision":3,"style":5,"title":"Куда?","body":"Место\tЦена\nВокзал\t0\nДом\t10\n","first":"Войти","second":"Назад"}}"#
         let state = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        XCTAssertFalse(state.walkingAvailable)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
+        object["testWalking"] = true
+        func decodeWalking() throws -> Bool {
+            try JSONDecoder().decode(WorldSnapshot.self, from: JSONSerialization.data(withJSONObject: object)).walkingAvailable
+        }
+        XCTAssertTrue(try decodeWalking())
+        object["canMove"] = false
+        XCTAssertFalse(try decodeWalking())
+        object["canMove"] = true
+        XCTAssertTrue(try decodeWalking())
         XCTAssertFalse(state.spawned)
         XCTAssertEqual(state.dialog?.listHeader, "Место\tЦена")
         XCTAssertEqual(state.dialog?.rows, ["Вокзал\t0", "Дом\t10"])

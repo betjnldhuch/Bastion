@@ -64,7 +64,7 @@ final class RoleplaySession: ObservableObject {
 
     @discardableResult
     func move(dx: Double, dy: Double) async -> Bool {
-        guard let state, state.testWalking == true, state.spawned, state.dialog == nil else { return false }
+        guard let state, state.walkingAvailable, state.spawned, state.dialog == nil else { return false }
         return await act("move", MoveRequest(dx: dx, dy: dy, sequence: state.sequence + 1))
     }
 
@@ -122,6 +122,7 @@ struct RoleplayView: View {
     @State private var selectingMap = false
     @State private var mapPickerError = ""
     @State private var mapZoom = 1.0
+    @State private var stopPending = false
     @State private var walkingIntent: WalkIntent?
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
     @StateObject private var session = RoleplaySession()
@@ -268,13 +269,16 @@ struct RoleplayView: View {
                             }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            if world.testWalking == true && world.dialog == nil && world.testDrive?.canEnter != true {
+                            if world.walkingAvailable && world.dialog == nil {
                                 VStack(spacing: 8) {
-                                    Text("Локальная тестовая ходьба").font(.caption.bold())
-                                    TestWalkStick { walkingIntent = $0 }
+                                    Text("Ходьба").font(.caption.bold())
+                                    TestWalkStick { intent in
+                                        if intent == nil && walkingIntent != nil && world.canMove == true {
+                                            stopPending = true
+                                        }
+                                        walkingIntent = intent
+                                    }
                                     Text("Удерживай направление для шагов").font(.caption2)
-                                    Text("Тестовая ходьба · границы участка задаёт сервер")
-                                        .font(.caption2).foregroundStyle(.secondary)
                                 }.frame(maxWidth: .infinity)
                             }
                             if let drive = world.testDrive, drive.canEnter || drive.vehicleID != nil {
@@ -351,8 +355,11 @@ struct RoleplayView: View {
             .task {
                 var lastPoll = Date.distantPast
                 while !Task.isCancelled {
-                    if phase == .active, let intent = walkingIntent,
-                       (session.state?.testWalking == true || session.state?.testDrive?.canControl == true),
+                    if stopPending && !session.busy {
+                        stopPending = false
+                        _ = await session.move(dx: 0, dy: 0)
+                    } else if phase == .active, let intent = walkingIntent,
+                       (session.state?.walkingAvailable == true || session.state?.testDrive?.canControl == true),
                        session.state?.dialog == nil {
                         if !session.busy {
                             let ok: Bool
@@ -363,7 +370,7 @@ struct RoleplayView: View {
                             }
                             if !ok { walkingIntent = nil }
                         }
-                        do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+                        do { try await Task.sleep(nanoseconds: session.state?.canMove == true && session.state?.testDrive?.canControl != true ? 90_000_000 : 300_000_000) } catch { return }
                     } else {
                         walkingIntent = nil
                         if Date().timeIntervalSince(lastPoll) >= 1 {
@@ -371,7 +378,7 @@ struct RoleplayView: View {
                             await session.poll()
                         }
                         // Wake more quickly when the test stick is being used.
-                        do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+                        do { try await Task.sleep(nanoseconds: 40_000_000) } catch { return }
                     }
                 }
             }
@@ -414,7 +421,7 @@ private struct TestWalkStick: View {
                 changed(WalkIntent(x:Double(value.width),down:Double(value.height)))
             }
             .onDisappear { changed(nil) }
-            .accessibilityLabel("Тестовый джойстик")
+            .accessibilityLabel("Джойстик движения")
     }
 }
 
@@ -885,6 +892,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 placedModels = selected
                 if let selected { scene.rootNode.addChildNode(selected) }
             }
+            let teleported = previousPosition.map {
+                hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10
+            } ?? true
+            previousPosition = (world.x, world.y, world.z)
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = teleported ? 0 : 0.10
             placedModels?.position = SCNVector3(Float(-world.x), Float(-world.z), Float(world.y))
             map.isHidden = placedModels != nil || !world.usesOutdoorMap || map.geometry == nil
             grid.isHidden = placedModels != nil || !map.isHidden
@@ -893,6 +906,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),
                                        -0.9, Float(world.y.truncatingRemainder(dividingBy: 5)))
             if let heading = PlayerOrientation.radians(world.heading) { own.eulerAngles.y = heading }
+            SCNTransaction.commit()
             if followCamera {
                 let yaw = own.eulerAngles.y
                 let driving = world.testDrive?.vehicleID != nil
@@ -903,10 +917,6 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             own.isHidden = world.testDrive?.vehicleID != nil
             let streamedIDs = Set(world.nearestVehicles.map(\.id))
             var seen = Set<String>()
-            let teleported = previousPosition.map {
-                hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10
-            } ?? true
-            previousPosition = (world.x, world.y, world.z)
             for player in world.nearby {
                 guard let point = LocalWorldPoint(player: player, relativeTo: world),
                       seen.insert(player.name).inserted else { continue }

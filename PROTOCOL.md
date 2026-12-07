@@ -37,13 +37,13 @@ iOS -> UDP SAMP 'i' query -> open.mp status only
 | state | {} | WorldSnapshot | Реализован: polling состояния, без изменения sequence. |
 | dialog | id:int, revision:int, sequence:int, row:int, accepted:bool, text:string | WorldSnapshot | Реализован: активный ID и revision, RPC 62. |
 | chat | text:string, sequence:int | WorldSnapshot | Реализован: RPC 101 или 50 для строки с '/'. |
-| move | dx:number, dy:number, sequence:int | WorldSnapshot | Только изолированный тест ходьбы. |
+| move | dx:number, dy:number, sequence:int | WorldSnapshot | Направление в мировых XY, длина 0..1. (0,0) останавливает движение. |
 | drive | action:string (enter/step/exit), dx:number, dy:number, sequence:int | WorldSnapshot | Только изолированный тест транспорта. |
 | leave | {} | {} | Реализован: peer disconnect, удаление сессии. |
 
 Swift DTO: JoinRequest, EmptyRequest, DialogRequest, ChatRequest, MoveRequest, DriveRequest, GameLogin, EmptyResponse, WorldSnapshot, GameFailure. JSON numbers не являются C++ packed ABI; nullable и отсутствующие optional поля допускаются только там, где Swift-модель optional.
 
-**Ограничения:** JSON body ≤4096 bytes; очередь ≤32, worker pool 3–6 (queue 32), deadline Call 4 с, server read/write 5 с, keep-alive max 15; ≤32 iOS-сессий, общий max_players также действует. Ник 6–24 bytes по [A-Z][a-z]+_[A-Z][a-z]+; installation UUID; повтор join с IP <2 с — 429, таблица ограничена 512 IP, очистка через 10 с. Idle timeout 35 с. State/leave не требуют sequence. Для actions: sequence == current+1, повтор current >0 возвращает snapshot без повторной обработки; иное — 409; минимальный интервал 150 мс. Это не гарантия атомарного отката Pawn при частично выполненном ошибочном действии. Клиент инкрементирует sequence, игнорирует устаревший poll по generation/sequence. Диалоги дополнительно проверяют revision, row от -1 до 32766; cancel списка без выбора может быть преобразован в row=0. Текст — UTF-8 в JSON, CP1251 в Pawn, до 128 представимых байт, без управляющих символов/непредставимого Unicode; пустой chat запрещён.
+**Ограничения:** JSON body ≤4096 bytes; очередь ≤32, worker pool 3–6 (queue 32), deadline Call 4 с, server read/write 5 с, keep-alive max 15; ≤32 iOS-сессий, общий max_players также действует. Ник 6–24 bytes по [A-Z][a-z]+_[A-Z][a-z]+; installation UUID; повтор join с IP <2 с — 429, таблица ограничена 512 IP, очистка через 10 с. Idle timeout 35 с. State/leave не требуют sequence. Для actions: sequence == current+1, повтор current >0 возвращает snapshot без повторной обработки; иное — 409; минимальный интервал 150 мс для действий кроме move. Это не гарантия атомарного отката Pawn при частично выполненном ошибочном действии. Клиент инкрементирует sequence, игнорирует устаревший poll по generation/sequence. Диалоги дополнительно проверяют revision, row от -1 до 32766; cancel списка без выбора может быть преобразован в row=0. Текст — UTF-8 в JSON, CP1251 в Pawn, до 128 представимых байт, без управляющих символов/непредставимого Unicode; пустой chat запрещён.
 
 HTTP: 400 invalid JSON/fields/input, 401 expired/kicked session, 403 forbidden (ban, пароль, тестовый режим, состояние), 409 conflict/rejected action/sequence, 429 rate limit, 503 queue/capacity/timeout/shutdown. Неизвестный путь не зарегистрирован; ветка perform также содержит 404.
 
@@ -51,7 +51,7 @@ HTTP: 400 invalid JSON/fields/input, 401 expired/kicked session, 403 forbidden (
 
 | Объект | Поля (типы JSON) |
 |---|---|
-| WorldSnapshot | nick:string; spawned:bool; x,y,z:number; dialog:object/null; messages:string[]; nearby:object[]; sequence:int; testWalking:bool; health,armour:number; vehicles:object[]; gps:object/null; checkpoint,raceCheckpoint:object/null; virtualWorld,interior:int; testDrive:object; heading:number/null; skin:int |
+| WorldSnapshot | nick:string; spawned:bool; x,y,z:number; dialog:object/null; messages:string[]; nearby:object[]; sequence:int; canMove:bool; health,armour:number; vehicles:object[]; gps:object/null; checkpoint,raceCheckpoint:object/null; virtualWorld,interior:int; testDrive:object; heading:number/null; skin:int |
 | GameDialog | id,revision,style:int; title,body,first,second:string |
 | NearbyPlayer | name:string; x,y,z:number; heading:number/null; skin:int; vehicleID,seat:int/null |
 | NearbyVehicle | id,model:int; x,y,z,angle:number; occupied:bool; health:number/null |
@@ -59,9 +59,9 @@ HTTP: 400 invalid JSON/fields/input, 401 expired/kicked session, 403 forbidden (
 | GameCheckpoint | x,y,z,radius:number; inside:bool |
 | TestDriveState | canEnter,canControl:bool; vehicleID:int/null |
 
-Swift поддерживает отсутствие ряда новых полей для старых ответов: z/heading/skin/vehicleID/seat у NearbyPlayer, occupied/health у NearbyVehicle, testWalking/health/armour/vehicles/gps/checkpoint/raceCheckpoint/virtualWorld/interior/testDrive/heading/skin у WorldSnapshot. Серверный spawned включает Spawned/OnFoot/Driver/Passenger. Nearby: максимум 48, тот же мир/интерьер, уже streamed-in, расстояние ≤80 м; машины — ближайшие 48, только видимые, живые, не respawning. Клиент дополнительно проверяет конечность, ID моделей 400–611, дедупликацию и радиус ≤81 м. Позиция, витальные показатели и checkpoint берутся из SDK, не присылаются клиентом как авторитетные. Сообщения — последние 24 строки, не очередь гарантированной доставки; цвет RPC 93 не передаётся, RPC 101 добавляет имя отправителя.
+Swift поддерживает отсутствие ряда новых полей для старых ответов: z/heading/skin/vehicleID/seat у NearbyPlayer, occupied/health у NearbyVehicle, canMove (legacy testWalking)/health/armour/vehicles/gps/checkpoint/raceCheckpoint/virtualWorld/interior/testDrive/heading/skin у WorldSnapshot. Серверный spawned включает Spawned/OnFoot/Driver/Passenger. Nearby: максимум 48, тот же мир/интерьер, уже streamed-in, расстояние ≤80 м; машины — ближайшие 48, только видимые, живые, не respawning. Клиент дополнительно проверяет конечность, ID моделей 400–611, дедупликацию и радиус ≤81 м. Позиция, витальные показатели и checkpoint берутся из SDK, не присылаются клиентом как авторитетные. Сообщения — последние 24 строки, не очередь гарантированной доставки; цвет RPC 93 не передаётся, RPC 101 добавляет имя отправителя.
 
-Клиент опрашивает state примерно раз в секунду без тестового движения; при активном джойстике — последовательные move/drive с задержкой 300 мс после запроса. В фоне останавливает движение и завершает сессию. Координаты open.mp XYZ (Z вверх), SceneKit relative XYZ = (dx,dz,-dy). GPS слот 99/type 41; checkpoints читаются из IPlayerCheckpointData, не из сетевых RPC, полученных телефоном.
+Клиент опрашивает state примерно раз в секунду без тестового движения; при активном джойстике — последовательные move с задержкой 90 мс (drive и старые серверы — 300 мс) после запроса. В фоне останавливает движение и завершает сессию. Координаты open.mp XYZ (Z вверх), SceneKit relative XYZ = (dx,dz,-dy). GPS слот 99/type 41; checkpoints читаются из IPlayerCheckpointData, не из сетевых RPC, полученных телефоном.
 
 ## 3. UDP query (не RakNet)
 
@@ -95,7 +95,7 @@ static_assert(sizeof(SampInfoResponsePrefix) == 16);
 
 | ID | Название в Bastion / распространённое название | Статус |
 |---|---|---|
-| 207 (0xCF) | OnFoot / ID_PLAYER_SYNC, SDK PlayerFootSync | Реализована серверная idle sync с подтверждением заданной сервером позиции/HP/брони/поворота; экспериментальный move. |
+| 207 (0xCF) | OnFoot / ID_PLAYER_SYNC, SDK PlayerFootSync | Реализована серверная idle sync с подтверждением заданной сервером позиции/HP/брони/поворота; движение с серверными velocity и heading. |
 | 200 (0xC8) | DriverSync / ID_VEHICLE_SYNC, SDK PlayerVehicleSync | Реализована только тестовая посадка, шаг, idle driver sync, выход. |
 | 211 | ID_PASSENGER_SYNC | Нет входной реализации BastionIOS; чужие пассажиры отображаются через SDK snapshot. |
 | 209 | ID_UNOCCUPIED_SYNC | Нет входной реализации. |
@@ -235,8 +235,8 @@ ShowDialog (61) в upstream после prefix: dynStr8 title, dynStr8 first, dyn
 |---|---|
 | Join / регистрация / авторизация / выбор места спавна / выход | Реализованы через существующие SDK/Pawn callbacks и диалоги; пароль игрового аккаунта не отдельный REST login. |
 | Чат, команды, HUD, инвентарь | Реализованы через RPC и snapshots. /invlist — Pawn, клиент не владеет предметами; HTML для стилей 0/2/4/5 с ограничениями, password/input/inventory native; -bui/custom HUD пока не поддержан. |
-| Движение своего игрока в обычном мире | Серверное положение + idle sync; свободная сетевая ходьба не реализована. |
-| Экспериментальная ходьба | BASTION_IOS_TEST_WALK=1, bind строго 127.0.0.1, IP сессии loopback, загруженный сектор, совпадающий world/interior, controllable, playing, без активного диалога/ожидающего spawn/position. dx/dy finite, norm 0.01..1.001, шаг 0.45×direction каждые ≥250 мс, высота/опора/проход сервером. |
+| Движение своего игрока в обычном мире | На игровом тике до 3 м/с, поворот до 540°/с, dt ограничен 50 мс. Через 380 мс без ввода — стоп. Повтор sequence не продлевает движение. |
+| Доступность ходьбы | Включена по умолчанию, BASTION_IOS_WALK=0 отключает. Требуются Spawned/OnFoot, controllable, отсутствие диалога и ожидающих spawn/position. BASTION_IOS_WALK_SECTOR принимает пути JSON через точку с запятой. В пределах сетки своего мира и интерьера проверяются опора и препятствия. Вне покрытия сохраняется текущий серверный Z, стены и перепады там не моделируются. |
 | Другие игроки/машины | Снимки видимых SDK сущностей, 3D/radar и интерполяция. Чужие водители/пассажиры видимы, это не passenger sync. |
 | Экспериментальное вождение | TEST_DRIVE=1 вместе с TEST_WALK (оба флага на loopback), world 987654/interior 0, один подходящий свободный model 411 в пределах 3 м. Server enter → callback → повторная проверка → DriverSync. Шаг 0.35×direction, ≥250 мс, ≤8 м от driveOrigin, проверки водитель/seat/streaming/world, exit через RPC 154 и OnFoot. Не включает дорожную физику. |
 | Полноценная синхронизация транспорта, пассажиров, стрельбы, анимаций, физики GTA и массовой карты | Не реализована как сетевой игровой клиент. Локальный учебный порт и Unity прототип не заменяют эти функции. |
