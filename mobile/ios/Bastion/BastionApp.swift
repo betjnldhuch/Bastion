@@ -47,25 +47,13 @@ struct LauncherView: View {
                             editingNick = false
                             onlineServer = server
                         } label: {
-                            Label("Войти на RP-сервер", systemImage: "network")
+                            Text("ИГРАТЬ")
                                 .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                         }
                         .buttonStyle(.borderedProminent).foregroundStyle(.black)
                         .accessibilityIdentifier("enterOnline")
                         .disabled(!Catalog.validNickname(nickname))
                     }
-                    Button {
-                        editingNick = false
-                        playing = true
-                    } label: {
-                        Label("Войти в учебный порт", systemImage: "gamecontroller.fill")
-                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("enterPort")
-                    .disabled(!Catalog.validNickname(nickname))
-                    Text("Одиночная тренировка на этом iPhone. Прогресс отдельный от RP-сервера.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.top, -13)
                     if !store.news.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Новости").font(.title2.bold())
@@ -86,6 +74,19 @@ struct LauncherView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(Color(red: 0.071, green: 0.078, blue: 0.094))
             .navigationTitle("Bastion RP").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        TrainingSettings(nickname: nickname) {
+                            editingNick = false
+                            playing = true
+                        }
+                    } label: {
+                        Text("Настройки")
+                    }
+                    .accessibilityIdentifier("openSettings")
+                }
+            }
             .task { await store.refresh() }
             .task(id: store.current?.id) { await store.probe() }
             .refreshable { await store.refresh(); await store.probe() }
@@ -193,5 +194,28 @@ private struct ServerPicker: View {
                 if let endpoint = store.custom?.endpoint { host = endpoint.host; port = String(endpoint.port) }
             }
         }
+    }
+}
+
+private struct TrainingSettings: View {
+    let nickname: String
+    let openPort: () -> Void
+
+    var body: some View {
+        Form {
+            Section {
+                Button(action: openPort) {
+                    Label("Войти в учебный порт", systemImage: "gamecontroller.fill")
+                }
+                .accessibilityIdentifier("enterPort")
+                .disabled(!Catalog.validNickname(nickname))
+            } header: {
+                Text("Тренировка")
+            } footer: {
+                Text("Одиночная тренировка на этом iPhone. Прогресс отдельный от RP-сервера.")
+            }
+        }
+        .navigationTitle("Настройки")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
