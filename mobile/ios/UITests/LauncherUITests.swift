@@ -17,7 +17,11 @@ final class LauncherUITests: XCTestCase {
 
     func testOpensBuiltInPortAndReturnsToLauncher() {
         let app = openLauncherWithNickname()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 6))
+        settings.tap()
         let enter = app.buttons["enterPort"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 6))
         if !enter.isHittable { app.swipeUp() }
         XCTAssertTrue(enter.isEnabled)
         enter.tap()
@@ -27,7 +31,10 @@ final class LauncherUITests: XCTestCase {
         reset.tap()
         XCTAssertTrue(app.staticTexts["portTitle"].exists)
         app.buttons["exitPort"].tap()
-        XCTAssertTrue(enter.waitForExistence(timeout: 6))
+        let back = app.navigationBars.buttons["Bastion RP"]
+        XCTAssertTrue(back.waitForExistence(timeout: 6))
+        back.tap()
+        XCTAssertTrue(app.buttons["enterOnline"].waitForExistence(timeout: 6))
     }
 
     func testOpensFirstPartyGameConnection() {
