@@ -34,6 +34,43 @@
   "masks": {
     "bst_ballas_tag": {
       "icons5": ""
+    },
+    "autoarrow_lae2": {
+      "cinemart_alpha": "a_autoarrow"
+    },
+    "dt_carpark_line_texture": {
+      "711_sfw": "dt_carpark_line_alpha",
+      "coastground": "dt_carpark_line_alpha",
+      "copshop_sfe": "dt_carpark_line_alpha",
+      "cw_motel1": "dt_carpark_line_alpha",
+      "ggatepark": "dt_carpark_line_alpha",
+      "hosbibal2sfw": "dt_carpark_line_alpha",
+      "multistory_sfe": "dt_carpark_line_alpha"
+    },
+    "parking1_lae2": {
+      "ce_pizza": "Parking1_LAe2_m",
+      "furniture_lae2": "Parking1_LAe2_m",
+      "idlewood3_lae": "Parking1_LAe2_m"
+    },
+    "parking2_lae2": {
+      "fighot": "Parking2_LAe2_m"
+    },
+    "sl_dtcparklines1": {
+      "crparkgm_lan2": "sl_dtcparklines1a"
+    },
+    "wlinebits_law": {
+      "cw_truckstopcs_t": "wlinebits_m_law",
+      "desn2_truckstop": "wlinebits_m_law",
+      "desn_truckstop": "wlinebits_m_law",
+      "studio01_lawn": "wlinebits_m_law"
+    },
+    "ws_decklines": {
+      "carrier_sfse": "ws_decklines_m",
+      "carrierxr": "ws_decklines_m"
+    },
+    "ws_roadarrow1": {
+      "airportcpark_sfse": "ws_roadarrow1_M",
+      "airportroads_sfse": "ws_roadarrow1_M"
     }
   },
   "sources": {
