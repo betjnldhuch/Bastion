@@ -21,7 +21,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: mobile/ios/DirectWalk
+          sparse-checkout: |
+            mobile/ios/DirectWalk
+            server/gamemodes
       - uses: actions/checkout@v4
         with:
           repository: openmultiplayer/RakNet
@@ -55,3 +57,5 @@ jobs:
             throw "Unexpected open.mp archive"
           }
           python mobile/ios/DirectWalk/verify.py openmp.zip build/Release/walk-probe.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python mobile/ios/DirectWalk/verify_rp.py openmp.zip build/Release/BastionDirect.dll server/gamemodes
