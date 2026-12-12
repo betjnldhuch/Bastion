@@ -4,6 +4,9 @@ public sealed class Station : MonoBehaviour
 {
     CharacterController player;
     StationSession session;
+#if BASTION_DIRECT_LAB && (UNITY_EDITOR || DEBUG)
+    DirectWalkLab direct;
+#endif
     Camera view;
     Transform avatar;
     float yaw, gravity, pitch = 26;
@@ -47,6 +50,10 @@ public sealed class Station : MonoBehaviour
         player.center = Vector3.up * .9f;
         player.transform.position = new Vector3(0,.1f,-16);
         session = player.gameObject.AddComponent<StationSession>();
+#if BASTION_DIRECT_LAB && (UNITY_EDITOR || DEBUG)
+        session.enabled = false;
+        direct = player.gameObject.AddComponent<DirectWalkLab>();
+#endif
         avatar = new GameObject("Персонаж").transform;
         avatar.SetParent(player.transform, false);
         Body("Куртка", new Vector3(0,1.12f,0), new Vector3(.65f,.78f,.38f), steel);
@@ -127,6 +134,9 @@ public sealed class Station : MonoBehaviour
         var direction = heading * new Vector3(input.x,0,input.y);
         if (direction.sqrMagnitude > .001f)
             avatar.rotation = Quaternion.LookRotation(direction);
+#if BASTION_DIRECT_LAB && (UNITY_EDITOR || DEBUG)
+        direct.Step(direction);
+#else
         if (session.Online) session.Walk(direction);
         else
         {
@@ -140,6 +150,7 @@ public sealed class Station : MonoBehaviour
             player.enabled = true;
             gravity = 0;
         }
+#endif
         Vector3 focus = player.transform.position + Vector3.up * 1.5f;
         Vector3 offset = Quaternion.Euler(pitch,yaw,0) * (Vector3.back * 4.5f);
         float reach = offset.magnitude;
