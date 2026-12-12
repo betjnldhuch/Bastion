@@ -225,6 +225,98 @@
     "yuka256": {
       "gta_potplants": "",
       "gta_potplants2": ""
+    },
+    "aascaff": {
+      "docklight": "ascaff_alpha1",
+      "docks2refl_sfse": "ascaff_alpha1",
+      "quarry": "ascaff_alpha1",
+      "vgncnstrct1": "ascaff_alpha1"
+    },
+    "antenna1": {
+      "eastlstr2_lae2": "antenna1a",
+      "hub_alpha": "antenna1a",
+      "lae2coast_alpha": "antenna1a",
+      "laealpha": "antenna1a",
+      "wiresetc2_las": "antenna1a",
+      "wiresetc_las": "antenna1a",
+      "wiresetc_las2": "antenna1a"
+    },
+    "chainlinkac1_128": {
+      "carrierint_sfs": "chainlinkac1_128a",
+      "freightcrane": "chainlinkac1_128a",
+      "kei_wnchx": "chainlinkac1_128a",
+      "subpen2_sfse": "chainlinkac1_128a",
+      "vegasbuild": "chainlinkac1_128a"
+    },
+    "des_pylon1": {
+      "coe_offtrackshop": "des_pylon1_m",
+      "cunte_gas01": "des_pylon1_m",
+      "des_boneyard": "des_pylon1_m",
+      "des_refinery": "des_pylon1_m",
+      "des_xoilfield": "des_pylon1_m",
+      "milbase": "des_pylon1_m",
+      "pylons": "des_pylon1_m",
+      "refinery": "des_pylon1_m",
+      "sprunkworks": "des_pylon1_m",
+      "xrf_refineryla": "des_pylon1_m"
+    },
+    "fireescape1_sfe": {
+      "blokmodb": "fireescape1a_sfe",
+      "fescap_sfs": "fireescape1a_sfe",
+      "fescap_sfw": "fireescape1a_sfe",
+      "fescape2_sfe": "fireescape1a_sfe",
+      "fescape3_sfe": "fireescape1a_sfe",
+      "fescape_sfe": "fireescape1a_sfe",
+      "ggatepark": "fireescape1a_sfe",
+      "lae2coast_alpha": "fireescape1a_sfe",
+      "lan2_alphas": "fireescape1a_sfe",
+      "sunset1alp_lan2": "fireescape1a_sfe"
+    },
+    "grille1_la": {
+      "ganghouse1_lax": "grille1_LA_m"
+    },
+    "helipad_strutt": {
+      "baseball_sfsx": "helipad_strutA",
+      "moregenroofstuff": "helipad_strutA",
+      "sfe_copchop": "helipad_strutA",
+      "vgnhelipad1": "helipad_strutA",
+      "vgnpwrmainbld": "helipad_strutA"
+    },
+    "mp_barbedwire": {
+      "break_fen_mesh2": "mp_barbedwirealpha"
+    },
+    "ornatefence": {
+      "break_fence3": "ornatefencea"
+    },
+    "sfxref_ironthingt1": {
+      "sfxref": "sfxref_ironthinga1"
+    },
+    "sjmdockral1": {
+      "ground_las2": "sjmdockral1_M",
+      "groundb_las2": "sjmdockral1_M",
+      "imrancomp_las2": "sjmdockral1_M",
+      "indust_lax": "sjmdockral1_M",
+      "lasxrefdock": "sjmdockral1_M",
+      "pierb_law2": "sjmdockral1_M",
+      "wiresetc2_las": "sjmdockral1_M"
+    },
+    "ws_glass_balustrade_better": {
+      "carshowglass_sfsx": "ws_glass_balustrade_better_M"
+    },
+    "ws_neatwoodfence": {
+      "griffobs_las": "ws_neatwoodfence_m",
+      "oc_flats_gnd_sfs": "ws_neatwoodfence_m",
+      "sw_block06": "ws_neatwoodfence_m",
+      "vegashse2": "ws_neatwoodfence_m",
+      "vgsswarehse02c": "ws_neatwoodfence_m"
+    },
+    "ws_railing1": {
+      "apartmentalpha": "ws_railing1_m",
+      "blockalpha": "ws_railing1_m",
+      "boxhses_sfsx": "ws_railing1_m",
+      "laealpha": "ws_railing1_m",
+      "lanblokc": "ws_railing1_m",
+      "rodeost01_lax": "ws_railing1_m"
     }
   },
   "sources": {
