@@ -1,0 +1,54 @@
+name: Direct walk lab
+on:
+  pull_request:
+    paths:
+      - 'mobile/ios/DirectWalk/**'
+      - '.github/workflows/ios-direct-walk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/ios/DirectWalk
+      - uses: actions/checkout@v4
+        with:
+          repository: openmultiplayer/RakNet
+          ref: b4d5d68169f235ea9ac69181ad5b57f7140dcfbb
+          path: raknet
+          persist-credentials: false
+      - name: Compile client and transport for iPhone ARM64
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S mobile/ios/DirectWalk -B build -G Xcode -DRAKNET_DIR="$PWD/raknet" \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          cmake --build build --config Release --target BastionDirect
+          for archive in BastionDirect raknet; do
+            file=$(find build -name "lib$archive.a" -print -quit)
+            xcrun lipo -verify_arch arm64 "$file"
+          done
+      - name: Build Windows probe and verify Pawn callbacks
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S mobile/ios/DirectWalk -B build -A x64 "-DRAKNET_DIR=$PWD/raknet"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Invoke-WebRequest 'https://github.com/openmultiplayer/open.mp/releases/download/v1.6.7.3218/open.mp-win-x86.zip' -OutFile openmp.zip
+          if ((Get-FileHash openmp.zip).Hash -ne 'DB44B6CEDC78E79FA4C7470EC81186AD9E880AD34529AE78FDDFEA70EC603223') {
+            throw "Unexpected open.mp archive"
+          }
+          python mobile/ios/DirectWalk/verify.py openmp.zip build/Release/walk-probe.exe
