@@ -224,6 +224,8 @@ def visible_position(observer, nick, target):
     for _ in range(25):
         state = observer.call("state")
         for peer in state["nearby"]:
+            assert type(peer["id"]) is int and peer["id"] >= 0, peer
+            assert "money" not in peer, peer
             if peer["name"] == nick and all(abs(peer[k]-target[k]) < .02 for k in ("x", "y", "z")):
                 return
         time.sleep(.2)
@@ -304,6 +306,7 @@ def verify(client, udp, server_password, observer, grid):
     observer.close()
     time.sleep(0.3)
     client.state = client.call("state")
+    assert type(client.state["money"]) is int
     assert 0 <= client.state["health"] <= 100
     assert 0 <= client.state["armour"] <= 100
     previous_messages = client.state["messages"]
