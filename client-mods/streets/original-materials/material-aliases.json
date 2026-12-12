@@ -230,5 +230,7 @@
   "curbyell_lod": "curbyell_64h",
   "curb_64h_lod": "curb_64h",
   "rockwall1_lod": "rockwall1_lae2",
-  "wslod_ctower1b": "airportwind03"
+  "wslod_ctower1b": "airportwind03",
+  "block_lod": "block2low",
+  "block2bblod": "block2bb"
 }
