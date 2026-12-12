@@ -71,6 +71,35 @@
     "ws_roadarrow1": {
       "airportcpark_sfse": "ws_roadarrow1_M",
       "airportroads_sfse": "ws_roadarrow1_M"
+    },
+    "a51_sign1": {
+      "a51_alpha": "a51_sign1_m"
+    },
+    "casinosign1_256": {
+      "vgnfremnt1": "casinosign1a_256",
+      "vgwestretail1": "casinosign1a_256"
+    },
+    "comptfurnitsign2": {
+      "eastlstr_lae2": "comptfurnitsign2_m"
+    },
+    "comptfurnitsign3": {
+      "eastlstr_lae2": "comptfurnitsign3_m"
+    },
+    "comptsign7_lae": {
+      "ganton01_lae2": "comptsign7_LAe_m"
+    },
+    "des_banksign": {
+      "des_stwnsigns1": "des_banksign_m",
+      "des_wtownmain": "des_banksign_m"
+    },
+    "prolsign01_la": {
+      "rodeo02_law2": "prolsign01_LA_m"
+    },
+    "sfsestationsigns": {
+      "stationsfse_1": "sfsestationalfa"
+    },
+    "venturasairsign1": {
+      "vgssairport": "venturasairsign1"
     }
   },
   "sources": {
