@@ -11,7 +11,7 @@ public sealed class StationSession : MonoBehaviour
     [Serializable] class Chat { public string text; public int sequence; }
     [Serializable] class Failure { public string error; }
     [Serializable] class Reply { public string token; public Snapshot state; }
-    [Serializable] class Snapshot { public string nick; public bool spawned,testWalking; public float x,y,z; public int sequence,virtualWorld,interior; public Dialog dialog; public Peer[] nearby; public string[] messages; public Vehicle[] vehicles; public Driving testDrive; }
+    [Serializable] class Snapshot { public string nick; public bool spawned,testWalking,canMove; public float x,y,z; public int sequence,virtualWorld,interior; public Dialog dialog; public Peer[] nearby; public string[] messages; public Vehicle[] vehicles; public Driving testDrive; }
     [Serializable] class Vehicle { public int id,model; public float x,y,z,angle; }
     [Serializable] class Driving { public bool canEnter,canControl; public int vehicleID; }
     [Serializable] class DriveRequest { public string action; public float dx,dy; public int sequence; }
@@ -37,6 +37,15 @@ public sealed class StationSession : MonoBehaviour
     Vector3 localOrigin, serverOrigin;
     bool anchored, releaseRequired;
     float nextStep;
+    float nextWalkChange = float.PositiveInfinity;
+    Vector2 lastWalkInput;
+    bool sentWalkInput, paused, focused;
+    void Awake() { focused = Application.isFocused; }
+    void OnApplicationFocus(bool value)
+    {
+        focused = value;
+        if (!value) releaseRequired = true;
+    }
     public bool Online => token != null;
     bool HasDialog => state?.dialog != null && (!string.IsNullOrEmpty(state.dialog.title) ||
         !string.IsNullOrEmpty(state.dialog.body) || !string.IsNullOrEmpty(state.dialog.first));
@@ -44,15 +53,34 @@ public sealed class StationSession : MonoBehaviour
 
     public void Walk(Vector3 direction)
     {
-        if (direction.sqrMagnitude < .001f) { releaseRequired = false; return; }
-        if (releaseRequired || busy || !Online || CapturesInput ||
-            !Application.isFocused || Time.unscaledTime < nextStep) return;
+        var axes = new Vector2(direction.x,direction.z);
+        if (!float.IsFinite(axes.sqrMagnitude)) return;
+        axes = Vector2.ClampMagnitude(axes,1);
+        bool neutral = axes.sqrMagnitude < .001f;
+        if (neutral) releaseRequired = false;
+        if (releaseRequired || busy || !Online || !focused || paused || pendingChatSequence > 0 ||
+            !state.spawned || HasDialog) return;
+        bool walking = state.canMove && state.testDrive?.canControl != true;
+        if (neutral)
+        {
+            if (!walking || !sentWalkInput) return;
+            axes = Vector2.zero;
+        }
+        else
+        {
+            bool changed = walking && (!sentWalkInput || (axes-lastWalkInput).sqrMagnitude >= .08f*.08f);
+            if (CapturesInput || (Time.unscaledTime < nextStep &&
+                (!changed || Time.unscaledTime < nextWalkChange))) return;
+        }
+        direction = new Vector3(axes.x,0,axes.y);
         if (state.testDrive?.canControl == true)
         {
             Drive("step", direction);
             return;
         }
-        if (!state.testWalking) return;
+        if (!state.testWalking && !walking) return;
+        sentWalkInput = walking && !neutral;
+        lastWalkInput = axes;
         var step = new Step { dx = direction.x, dy = direction.z, sequence = state.sequence + 1 };
         StartCoroutine(Post("move", JsonUtility.ToJson(step)));
     }
@@ -63,7 +91,7 @@ public sealed class StationSession : MonoBehaviour
         StartCoroutine(Post("drive", JsonUtility.ToJson(request)));
     }
 
-    void OnApplicationPause(bool paused) { if (paused) releaseRequired = true; }
+    void OnApplicationPause(bool value) { paused = value; if (value) releaseRequired = true; }
 
     void Update()
     {
@@ -201,6 +229,8 @@ public sealed class StationSession : MonoBehaviour
         if (busy || (pendingChatSequence > 0 && op != "chat" && op != "state" && op != "leave"))
             yield break;
         busy = true;
+        float requestStarted = Time.unscaledTime;
+        bool continuousWalk = false;
         try
         {
             using (var req = new UnityWebRequest(root+op,"POST"))
@@ -261,6 +291,8 @@ public sealed class StationSession : MonoBehaviour
                 if (snapshot.spawned && state?.spawned != true) panel = false;
                 anchored = snapshot.spawned;
                 state = snapshot;
+                continuousWalk = op == "move" && snapshot.canMove;
+                if (!snapshot.canMove || !snapshot.spawned) sentWalkInput = false;
                 DrawVehicles();
                 DrawPeers();
             }
@@ -269,7 +301,12 @@ public sealed class StationSession : MonoBehaviour
         {
             busy=false;
             nextPoll=Time.unscaledTime+1;
-            if (op=="move" || op=="drive") nextStep=Time.unscaledTime+.26f;
+            if (op=="move" || op=="drive")
+            {
+                // Refresh before the 380 ms server timeout. Count network time toward both intervals.
+                nextWalkChange = continuousWalk ? requestStarted + .06f : float.PositiveInfinity;
+                nextStep = continuousWalk ? requestStarted + .20f : Time.unscaledTime + .26f;
+            }
         }
     }
 
@@ -317,6 +354,8 @@ public sealed class StationSession : MonoBehaviour
     void Clear()
     {
         if (Online) transform.position=localOrigin;
+        sentWalkInput=false;
+        nextWalkChange=float.PositiveInfinity;
         anchored=false; panel=true; token=null; state=null; replyText=""; row=-1;
         chatOpen=false; chatDraft=""; chatScroll=Vector2.zero;
         pendingChatSequence=0; pendingChatText=null;
