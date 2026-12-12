@@ -246,7 +246,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                         }
                     }
                 }
-                nearby.push_back({{"name",utf8(plain(other->getName()))},{"x",at.x},{"y",at.y},{"z",at.z},
+                nearby.push_back({{"id",other->getID()},{"name",utf8(plain(other->getName()))},{"x",at.x},{"y",at.y},{"z",at.z},
                     {"heading",playerHeading(*other)},{"skin",other->getSkin()},
                     {"vehicleID",vehicleID},{"seat",seat}});
                 if (nearby.size() == 48) break;
@@ -305,6 +305,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                               {"canControl",driven && !s.seat && driveControls(p,s)}}},
                 {"gps",spawned && s.gps ? Json{{"x",s.gps->x},{"y",s.gps->y},{"z",s.gps->z}} : Json(nullptr)},
                 {"checkpoint",checkpoint},{"raceCheckpoint",raceCheckpoint},
+                {"money",p.getMoney()},
                 {"health",s.health.value_or(p.getHealth())},{"armour",s.armour.value_or(p.getArmour())}};
     }
 
