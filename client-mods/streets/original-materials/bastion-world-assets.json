@@ -1712,6 +1712,162 @@
     },
     "kb_radiomast_burnt": {
       "wong_twx": "kb_radiomast_burnt_m"
+    },
+    "awning2t_sfe": {
+      "chinatownsfe": "awning2A_SFe"
+    },
+    "ci_entrwind1": {
+      "ci_studio5": "ci_entrwind1_A"
+    },
+    "foliage256": {
+      "cityhall_tr_lan": "foliage256a",
+      "civic02_lan": "foliage256a",
+      "laealpha": "foliage256a",
+      "lawnbush": "foliage256a",
+      "veg_fuzzyplant": "foliage256a",
+      "vgsebushes": "foliage256a"
+    },
+    "ws_fuckedwin2": {
+      "crack_int_sfse": "ws_fuckedwin2_m",
+      "crackfact_sfse": "ws_fuckedwin2_m",
+      "hubint2": "ws_fuckedwin2_m"
+    },
+    "cs_rockdetail": {
+      "cs_mountaindetail": "cs_rockdetail_m"
+    },
+    "ruffroadlas": {
+      "ctscene_las": "ruffroadlas_M",
+      "wiresetc2_las": "ruffroadlas_M",
+      "wiresetc_las": "ruffroadlas_M",
+      "xenon_sfse": "ruffroadlas_M"
+    },
+    "des_rockyfill": {
+      "des_quarry": "cs_rockdetail_m"
+    },
+    "dead_fuzzy": {
+      "eastlstr2_lae2": "fuzzyplant256a",
+      "hub_alpha": "fuzzyplant256a",
+      "lae2coast_alpha": "fuzzyplant256a",
+      "laealpha": "fuzzyplant256a",
+      "lawnbush": "fuzzyplant256a",
+      "sunrise05_lawn": "fuzzyplant256a"
+    },
+    "bins2_lae2": {
+      "labins01_la": "bins2_LAe2_m"
+    },
+    "wattsstax1_lae": {
+      "lae2tempshit": "wattsstax1A_LAe"
+    },
+    "wattsstax4_lae": {
+      "lae2tempshit": "wattsstax1A_LAe"
+    },
+    "sanwel4": {
+      "law2misc_lax": "sanwel4_M"
+    },
+    "lod_largefurs07": {
+      "lod_veg": ""
+    },
+    "lod_redwoodgrp": {
+      "lod_veg": ""
+    },
+    "ryd_holes": {
+      "ryderholes": "ryd_holes2_m"
+    },
+    "vgecoastylod": {
+      "vegaselod3": "vgEcoastylod_a"
+    },
+    "vgn_corpbuild1_lod": {
+      "vegasnlod1": "vgn_corpbuild1a_lod"
+    },
+    "vgnboigashot25b_lod": {
+      "vegasnlod1": "vgnboigashot25c_lod",
+      "vegasnlod4": "vgnboigashot25c_lod"
+    },
+    "vgnshopnmall02_lod": {
+      "vegasnlod4": "vgnshopnmall02a_lod"
+    },
+    "gravelkb_128b": {
+      "vgndwntwn2": "gravelkb_128b_m",
+      "vgnusedcar": "gravelkb_128b_m",
+      "vgwestland": "gravelkb_128b_m"
+    },
+    "ws_skidmarks": {
+      "airportgnd_sfse": "ws_skidmarks_m"
+    },
+    "ws_airwelcome1": {
+      "airwelcomesign_sfse": "ws_airwelcome1_M"
+    },
+    "airsetest1_las": {
+      "arprtxxref_las": "airsetest1_M_LAS"
+    },
+    "wshbrsh1las": {
+      "barrio1_lae": "wshbrsh1las_M",
+      "cinemart_alpha": "wshbrsh1las_M",
+      "vgnptrlpmp": "wshbrsh1las_M"
+    },
+    "rippost01_la": {
+      "beafron1_law2": "rippost01_LA_m",
+      "melrosetr1_lawn": "rippost01_LA_m"
+    },
+    "cutlery": {
+      "bistro": ""
+    },
+    "royaleledge01": {
+      "casroyale": "royaleledge01_a"
+    },
+    "cj_strolly": {
+      "cj_dyn_prop": "CJ_STROLLY_a",
+      "junkpiles": "CJ_STROLLY_a"
+    },
+    "cos_liqbots": {
+      "cos_liquorstore": "cos_liqbots_m",
+      "ufo_bar": "cos_liqbots_m"
+    },
+    "ct_tastle": {
+      "ct_kanx": "ct_tastleA"
+    },
+    "aroofbit91": {
+      "cw_roofbitcs_t": "aroofbit91a",
+      "genroofbits": "aroofbit91a"
+    },
+    "ws_demolishwins1": {
+      "dem1_sfxrf": "ws_demolishwins1_m"
+    },
+    "ufo_pics2": {
+      "des_byofficeint": "ufo_pics2_m",
+      "mp_ranchcut": "ufo_pics2_m",
+      "ufo_barbakroom": "ufo_pics2_m"
+    },
+    "ws_cranehook": {
+      "des_quarrycrane": "ws_cranehook_m"
+    },
+    "excaliburledge01": {
+      "excalibur": "excaliburledge01_a"
+    },
+    "sl_lavicdtdecor1": {
+      "fighot": "sl_lavicdtdecor1_a",
+      "lanfireesc_tr": "sl_lavicdtdecor1_a"
+    },
+    "ws_lightswitchgrubby": {
+      "hubint2": "ws_lightswitchgrubby_M"
+    },
+    "macbrij3_lae": {
+      "laeroads": "macbrij3_LAe_m"
+    },
+    "spatula": {
+      "lee_kitch": ""
+    },
+    "vgsn_nl_strip": {
+      "sfwngtlites": "VgsN_NL_stripa",
+      "vgsenitwin": "VgsN_NL_stripa",
+      "vgsnnitwin": "VgsN_NL_stripa"
+    },
+    "sfxref_lite2a": {
+      "sfxref": "sfxref_lite2b"
+    },
+    "ufo_pics1": {
+      "ufo_bar": "ufo_pics1_m",
+      "ufo_barbakroom": "ufo_pics1_m"
     }
   },
   "sources": {
