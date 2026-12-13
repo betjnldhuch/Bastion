@@ -2,6 +2,9 @@ import XCTest
 @testable import BastionCore
 #if canImport(Darwin)
 import Darwin
+#if os(macOS)
+import Security
+#endif
 #else
 import Glibc
 #endif
@@ -39,11 +42,60 @@ final class BastionCoreTests: XCTestCase {
         }
     }
 
+    #if DEBUG && os(macOS)
+    func testPeaceCertificateMatchesOnlyThePinnedServer() throws {
+        // Public leaf served by Bastion Peace. This test never contacts the server.
+        let fixture = """
+        MIID0TCCAjmgAwIBAgIUIrfg4uy1+QDbbBwowrVWb+D2mQkwDQYJKoZIhvcNAQEL
+        BQAwIzEhMB8GA1UEAwwYQmFzdGlvbiBSUCBpT1MgVGVzdCBSb290MB4XDTI2MTIw
+        NDA3MTcxMFoXDTI3MDMwNDA3MTcxMFowGDEWMBQGA1UEAwwNNDYuMTc0LjUyLjI0
+        NTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAN82E3w+XUIP7Y02qc8T
+        dJUxjViZWwbMa0MZP+ytWcXQGfNhXCZp6wlt+AfkqDqH0cBdDKIS0Bj41VmnZDwx
+        44kXJ99SjBDjMS+/IkCLlPQLizPs6Z3Dg7kkAT1XK1ey+11/mH8vczVh+G1j55xy
+        rMvY9ePELlOHz4ZZh561UQdyD9lehZV+g7MhpiInjbMA0tv/WjP3LlV0p7F4+3F/
+        85nm5be/2U/2w0ARYMd/DNoMt9xfyofMzgrv5GGm3uBczSqiuOYV4PjVqIb+S+OI
+        7QSdPSHW3zcLw7u/r3Ltf7UYEMcMA6dCbJjcxJ+X4GATh8WJAnI5YTfM/JeWpA+m
+        Rm0CAwEAAaOBhzCBhDAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIFoDATBgNV
+        HSUEDDAKBggrBgEFBQcDATAPBgNVHREECDAGhwQurjT1MB0GA1UdDgQWBBQ6MR2s
+        Obl5RC3qIUXYmU2DvqkyLTAfBgNVHSMEGDAWgBTlojjwMWWhnnEnH+9adk7zZt0q
+        rDANBgkqhkiG9w0BAQsFAAOCAYEAL3ZBLcoYX/6i04MBLDloa0WL1SnJpbbEqkeL
+        6+NX8DrPeGaAp53rT8FDeijKYyBUs40c0mQD0gIveviUPrmZF+ivQzZrL9Zj/aHx
+        aLwzMVpofpNiVTFKlmmiUz4kR6dJAYnRXeekcYjGes5TjkqrO9Gif4oL/eNf8A/8
+        sHiJ4iGF2F2+57SDCr6mDBt96fbKXsojmWVkEV3Boyf3BNPD8UY8c2CM3rtFwePT
+        J9eoxuyu8GJg6jOy5nBnSTGO4IVfrw0gFPQ7uA9mdGJF7m/r694DKXL/624mtZ+9
+        RviGZzOrL/7lq0cEsikFCXCSGCVKni7SFrhUkwR+AAQzmU28O8SvqizY89mbW60g
+        2MEJ4THonQznB0v6prBv0UvsGkkpUD5iBcIZmKswdfwIkdrGwq+U4l5hQ0ijVJmr
+        9fm0ZwhGjp3mnnzs+wLdW+85V9i+XlJZOZC+7qgnHwTmKBj0CMqytyaXLuR9PIKA
+        uz1iSRwk/Y81S+/B/A0x95WWBVe2
+        """
+        let der = try XCTUnwrap(Data(base64Encoded: fixture, options: .ignoreUnknownCharacters))
+        func evaluate(_ data: Data, host: String = PeaceSimulatorTrust.host, time: TimeInterval = 1_797_000_000) throws -> Bool {
+            let leaf = try XCTUnwrap(SecCertificateCreateWithData(nil, data as CFData))
+            var pending: SecTrust?
+            let policy = SecPolicyCreateSSL(true, host as CFString)
+            XCTAssertEqual(SecTrustCreateWithCertificates(leaf, policy, &pending), errSecSuccess)
+            let trust = try XCTUnwrap(pending)
+            XCTAssertEqual(SecTrustSetNetworkFetchAllowed(trust, false), errSecSuccess)
+            XCTAssertEqual(SecTrustSetVerifyDate(trust, Date(timeIntervalSince1970: time) as CFDate), errSecSuccess)
+            return PeaceSimulatorTrust.evaluate(trust)
+        }
+        XCTAssertTrue(try evaluate(der))
+        XCTAssertFalse(try evaluate(der, host: "rp.example"))
+        XCTAssertFalse(try evaluate(der, time: 1_804_144_631))
+        var other = der
+        other[other.count - 1] ^= 1
+        XCTAssertFalse(try evaluate(other))
+    }
+    #endif
+
     func testServerDialogRowsAndAuthoritativeWorld() throws {
         let payload = #"{"nick":"Ivan_Petrov","spawned":false,"x":0,"y":0,"z":0,"sequence":1,"nearby":[],"messages":["Привет"],"dialog":{"id":7,"revision":3,"style":5,"title":"Куда?","body":"Место\tЦена\nВокзал\t0\nДом\t10\n","first":"Войти","second":"Назад"}}"#
         let state = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
         XCTAssertFalse(state.walkingAvailable)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
+        XCTAssertNil(state.networkChanges)
+        object["networkChanges"] = 2
+        XCTAssertEqual(try JSONDecoder().decode(WorldSnapshot.self, from: JSONSerialization.data(withJSONObject: object)).networkChanges, 2)
         object["testWalking"] = true
         func decodeWalking() throws -> Bool {
             try JSONDecoder().decode(WorldSnapshot.self, from: JSONSerialization.data(withJSONObject: object)).walkingAvailable
