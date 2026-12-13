@@ -383,3 +383,23 @@ inventory.json содержит 9 701 имя текстуры наружной �
 Лос-Сантос. 102 материала особняков, галереи, прибрежных домов и магазинов. Для каждого проверены модели и пропорции всех словарей.
 
 Лас-Вентурас. 111 материалов магазинов, гостиниц, часовен и общественных зданий. Для каждого проверены модели и пропорции всех словарей.
+
+Дальние варианты фасадов и вывесок трёх городов получены из соответствующих PNG Bastion с фильтром Lanczos и пропорциями дальней модели.
+
+- `24hoursign1_lod` ← `24hoursign1_256`
+- `aamanbev95xlod` ← `aamanbev95x`
+- `autobahn3_lod` ← `autobahn3_256`
+- `bailbondvg_lod` ← `bailbondvg_256`
+- `frogspawn1_lod` ← `frogspawn1_256`
+- `hangersign01_lod` ← `hangersign01_256`
+- `lodmiragewall1` ← `miragewall1`
+- `lodagewall3` ← `miragewall3`
+- `miragewall4_lod` ← `miragewall4_256`
+- `steakhouse_lod` ← `steakhouse_256`
+- `touristbureau_lod` ← `touristbureau_256`
+- `lodfirestat2` ← `vgn_pinkfirestat_256`
+- `lodfirestat3` ← `vgnfirestat4_256`
+- `vgnlowbildwal1_lod` ← `vgnlowbildwal1_256`
+- `weldwed1_lod` ← `weldwed1_256`
+- `lod_queenapt23` ← `ws_newvicapt_blu2`
+- `lod_queenapt17` ← `ws_newvicapt_pnk_2`
