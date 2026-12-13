@@ -6,6 +6,7 @@ import Darwin
 import Security
 #endif
 #else
+import FoundationNetworking
 import Glibc
 #endif
 
@@ -42,7 +43,57 @@ final class BastionCoreTests: XCTestCase {
         }
     }
 
+    func testPeaceRequestsAreBoundToOneOriginAndKeepBodyBytes() throws {
+        let data = Data(#"{"text":"Вокзал"}"#.utf8)
+        var request = URLRequest(url: try XCTUnwrap(URL(string: PeaceHTTP.origin + "/bastion/v1/chat")))
+        request.httpMethod = "POST"
+        request.httpBody = data
+        request.setValue("1.abc", forHTTPHeaderField: "X-Bastion-Proof")
+        let bytes = try PeaceHTTP.encode(request)
+        XCTAssertEqual(bytes.suffix(data.count), data)
+        let header = String(decoding: bytes.dropLast(data.count), as: UTF8.self)
+        XCTAssertTrue(header.contains("Content-Length: \(data.count)\r\n"))
+        XCTAssertTrue(header.contains("X-Bastion-Proof: 1.abc\r\n"))
+        for origin in ["https://46.174.52.245:25015", "https://example.org:25016", "http://46.174.52.245:25016"] {
+            request.url = URL(string: origin + "/bastion/v1/chat")
+            XCTAssertThrowsError(try PeaceHTTP.encode(request))
+        }
+    }
+
+    func testPeaceReadsSplitRepliesAndRejectsAmbiguousFrames() throws {
+        var parser = PeaceHTTP()
+        let body = Data(#"{"error":"Сессия завершена."}"#.utf8)
+        let header = "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: \(body.count)\r\n\r\n"
+        for byte in Data(header.utf8) + body.dropLast() {
+            XCTAssertNil(try parser.receive(Data([byte])))
+        }
+        let reply = try XCTUnwrap(parser.receive(Data(body.suffix(1))))
+        XCTAssertTrue(reply.close)
+        XCTAssertEqual(reply.status, 401)
+        XCTAssertEqual(reply.body, body)
+        for invalid in ["302 Redirect\r\nContent-Length: 2", "200 OK\r\nContent-Length: 99999999",
+                        "200 OK\r\nContent-Length: 2\r\nContent-Length: 3",
+                        "200 OK\r\nTransfer-Encoding: chunked", "200 OK\r\nContent-Length: 2\r\nContent-Encoding: gzip"] {
+            var broken = PeaceHTTP()
+            XCTAssertThrowsError(try broken.receive(Data("HTTP/1.1 \(invalid)\r\n\r\n{}".utf8)))
+        }
+    }
+
     #if DEBUG && os(macOS)
+    func testLivePeaceHandshake() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["BASTION_TEST_PEACE"] == "1")
+        let api = RoleplayAPI(try XCTUnwrap(RoleplayEndpoint(PeaceHTTP.origin)))
+        // The server closes a rejected connection. Exercise the next handshake too.
+        for _ in 0..<2 {
+            do {
+                _ = try await api.post("state", body: EmptyRequest(), as: EmptyResponse.self)
+                XCTFail("Anonymous state must be rejected")
+            } catch let failure as GameFailure {
+                XCTAssertEqual(failure.code, 401)
+            }
+        }
+    }
+
     func testPeaceCertificateMatchesOnlyThePinnedServer() throws {
         // Public leaf served by Bastion Peace. This test never contacts the server.
         let fixture = """
@@ -69,7 +120,7 @@ final class BastionCoreTests: XCTestCase {
         uz1iSRwk/Y81S+/B/A0x95WWBVe2
         """
         let der = try XCTUnwrap(Data(base64Encoded: fixture, options: .ignoreUnknownCharacters))
-        func evaluate(_ data: Data, host: String = PeaceSimulatorTrust.host, time: TimeInterval = 1_797_000_000) throws -> Bool {
+        func evaluate(_ data: Data, host: String = PeaceHTTP.host, time: TimeInterval = 1_797_000_000) throws -> Bool {
             let leaf = try XCTUnwrap(SecCertificateCreateWithData(nil, data as CFData))
             var pending: SecTrust?
             let policy = SecPolicyCreateSSL(true, host as CFString)
@@ -77,7 +128,7 @@ final class BastionCoreTests: XCTestCase {
             let trust = try XCTUnwrap(pending)
             XCTAssertEqual(SecTrustSetNetworkFetchAllowed(trust, false), errSecSuccess)
             XCTAssertEqual(SecTrustSetVerifyDate(trust, Date(timeIntervalSince1970: time) as CFDate), errSecSuccess)
-            return PeaceSimulatorTrust.evaluate(trust)
+            return PeaceTrust.evaluate(trust)
         }
         XCTAssertTrue(try evaluate(der))
         XCTAssertFalse(try evaluate(der, host: "rp.example"))
@@ -213,6 +264,12 @@ final class BastionCoreTests: XCTestCase {
     }
 
     func testWalkingIntentAndRemoteVehicleOccupants() throws {
+        XCTAssertNil(WalkIntent(x: 0, down: -1, cameraHeading: .nan))
+        let west = try XCTUnwrap(WalkIntent(x: 0, down: -1, cameraHeading: 90))
+        XCTAssertEqual(west.dx, -1, accuracy: 1e-6)
+        XCTAssertEqual(west.dy, 0, accuracy: 1e-6)
+        let south = try XCTUnwrap(WalkIntent(x: 1, down: 0, cameraHeading: -90))
+        XCTAssertEqual(south.dy, -1, accuracy: 1e-6)
         XCTAssertNil(WalkIntent(x:0.02,down:0.01))
         XCTAssertNil(WalkIntent(x:.infinity,down:0))
         let intent = try XCTUnwrap(WalkIntent(x:1,down:-1))
@@ -229,6 +286,23 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(world.nearby.first?.vehicleID,4)
         XCTAssertEqual(world.nearby.first?.seat,0)
         XCTAssertNil(world.nearby.last?.vehicleID)
+        XCTAssertNil(world.money)
+        XCTAssertEqual(world.nearby.last?.displayName, "Legacy_Player")
+    }
+
+    func testSharedWorldSelectsOnlyVisibleModelsAndLocalCash() throws {
+        let payload = #"""
+        {"nick":"Ios_Player","spawned":true,"x":1,"y":0,"z":0,"sequence":5,"messages":[],"skin":11,
+         "money":-300,"nearby":[{"id":7,"name":"Mobile_Player","skin":3,"x":2,"y":2},
+         {"name":"Clone","skin":3,"x":2,"y":1},{"name":"Far","skin":5,"x":130,"y":0}],
+         "vehicles":[{"id":1,"model":420,"x":1,"y":3,"z":1,"angle":0},
+         {"id":2,"model":420,"x":5,"y":3,"z":1,"angle":0}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        XCTAssertEqual(world.money, -300)
+        XCTAssertEqual(world.nearby.first?.displayName, "Mobile_Player [7]")
+        XCTAssertEqual(world.visibleModels, [.pedestrian(3), .pedestrian(11), .vehicle(420)])
+        XCTAssertEqual(world.pollInterval, 0.25)
     }
 
     func testSharedMapProjectionAndWorldIsolation() throws {

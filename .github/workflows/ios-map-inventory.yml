@@ -40,6 +40,11 @@ jobs:
           $exe = Join-Path $env:RUNNER_TEMP 'BastionVisual.exe'
           & g++ -std=c++17 -O2 tools/ios-map/probe_visual.cpp @sources -o $exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $pixels = Join-Path $env:RUNNER_TEMP 'BastionTextureTest.exe'
+          & g++ -std=c++17 -O2 tools/ios-map/test_database_image.cpp -o $pixels
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $pixels
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/ios-map/visual_fixture.py $exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Compile the standard archive downloader

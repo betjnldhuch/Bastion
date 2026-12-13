@@ -31,7 +31,7 @@ iOS -> UDP SAMP 'i' query -> open.mp status only
 
 ## 2. HTTPS: фактический wire contract iPhone ↔ BastionIOS
 
-Все операции POST, Content-Type application/json, тело — JSON object. Ответ 200 JSON; ошибки — HTTP status + {"error":"текст"}. Кроме join, нужен Authorization: Bearer <64 hex chars> (32 random bytes OpenSSL RAND_bytes); для прежних клиентов сессия привязана к адресу подключения. Клиент использует только HTTPS origin, системное TLS-доверие, запрещает redirects, cookies/cache/credential storage. Timeout клиента 8 с request / 12 с resource. Стандартный listener 127.0.0.1:8443 с обязательными PEM cert/key; внешний хост/порт задаёт оператор, не hardcode.
+Все операции POST, Content-Type application/json, тело — JSON object. Ответ 200 JSON; ошибки — HTTP status + {"error":"текст"}. Кроме join, нужен Authorization: Bearer <64 hex chars> (32 random bytes OpenSSL RAND_bytes); для прежних клиентов сессия привязана к адресу подключения. Клиент использует только HTTPS origin, запрещает redirects, cookies/cache/credential storage. Для обычных адресов URLSession использует системное TLS-доверие и таймауты запроса 8 с и ресурса 12 с. Для https://46.174.52.245:25016 на Apple действует отдельное соединение Network.framework с TLS 1.3, проверкой адреса, срока и SHA-256 сертификата Peace, таймаутом 8 с на обмен. Запросы идут последовательно, тела ответов ограничены 1 МиБ и требуют Content-Length. После потери ответа клиент сверяет sequence через state перед следующим действием. Стандартный listener 127.0.0.1:8443 с обязательными PEM cert/key; внешний хост/порт задаёт оператор, не hardcode.
 
 | Endpoint (под /bastion/v1/) | JSON request | Ответ 200 | Статус |
 |---|---|---|---|
@@ -60,17 +60,17 @@ HTTP: 400 invalid JSON/fields/input, 401 expired/kicked session, 403 forbidden (
 
 | Объект | Поля (типы JSON) |
 |---|---|
-| WorldSnapshot | nick:string; spawned:bool; x,y,z:number; dialog:object/null; messages:string[]; nearby:object[]; sequence:int; canKey:bool; canMove:bool; health,armour:number; vehicles:object[]; gps:object/null; checkpoint,raceCheckpoint:object/null; virtualWorld,interior:int; drive:object; heading:number/null; skin:int |
+| WorldSnapshot | nick:string; spawned:bool; x,y,z:number; dialog:object/null; messages:string[]; nearby:object[]; sequence:int; canKey:bool; canMove:bool; money:int; health,armour:number; vehicles:object[]; gps:object/null; checkpoint,raceCheckpoint:object/null; virtualWorld,interior:int; drive:object; heading:number/null; skin:int |
 | GameDialog | id,revision,style:int; title,body,first,second:string |
-| NearbyPlayer | name:string; x,y,z:number; heading:number/null; skin:int; vehicleID,seat:int/null |
+| NearbyPlayer | id:int; name:string; x,y,z:number; heading:number/null; skin:int; vehicleID,seat:int/null |
 | NearbyVehicle | id,model:int; x,y,z,angle:number; occupied:bool; health:number/null |
 | GPSWaypoint | x,y,z:number |
 | GameCheckpoint | x,y,z,radius:number; inside:bool |
 | VehicleControlState | canEnter,canControl:bool; canEnterPassenger:bool?; seat:int? (0 водитель, ≥1 пассажир); vehicleID:int/null |
 
-Swift поддерживает отсутствие ряда новых полей для старых ответов: z/heading/skin/vehicleID/seat у NearbyPlayer, occupied/health у NearbyVehicle, canKey/canMove (legacy testWalking)/health/armour/vehicles/gps/checkpoint/raceCheckpoint/virtualWorld/interior/drive (legacy testDrive)/heading/skin у WorldSnapshot. Серверный spawned включает Spawned/OnFoot/Driver/Passenger. Nearby: максимум 48, тот же мир/интерьер, уже streamed-in, расстояние ≤80 м; машины — ближайшие 48, только видимые, живые, не respawning. Клиент дополнительно проверяет конечность, ID моделей 400–611, дедупликацию и радиус ≤81 м. Позиция, витальные показатели и checkpoint берутся из SDK, не присылаются клиентом как авторитетные. Сообщения — последние 24 строки, не очередь гарантированной доставки; цвет RPC 93 не передаётся, RPC 101 добавляет имя отправителя.
+Swift поддерживает отсутствие ряда новых полей для старых ответов: id/z/heading/skin/vehicleID/seat у NearbyPlayer, occupied/health у NearbyVehicle, money/canKey/canMove (legacy testWalking)/health/armour/vehicles/gps/checkpoint/raceCheckpoint/virtualWorld/interior/drive (legacy testDrive)/heading/skin у WorldSnapshot. Серверный spawned включает Spawned/OnFoot/Driver/Passenger. Nearby: максимум 48, тот же мир/интерьер, уже streamed-in, расстояние ≤80 м; машины — ближайшие 48, только видимые, живые, не respawning. Клиент дополнительно проверяет конечность, ID моделей 400–611, дедупликацию и радиус ≤81 м. Позиция, витальные показатели и checkpoint берутся из SDK, не присылаются клиентом как авторитетные. Сообщения — последние 24 строки, не очередь гарантированной доставки; цвет RPC 93 не передаётся, RPC 101 добавляет имя отправителя.
 
-Клиент опрашивает state примерно раз в секунду без тестового движения; при активном джойстике — последовательные move с задержкой 90 мс (drive — 80 мс, старый testDrive — 300 мс) после запроса. В фоне останавливает движение и завершает сессию. Координаты open.mp XYZ (Z вверх), SceneKit relative XYZ = (dx,dz,-dy). GPS слот 99/type 41; checkpoints читаются из IPlayerCheckpointData, не из сетевых RPC, полученных телефоном.
+В покое клиент запрашивает state через секунду после ответа, рядом с игроками и в транспорте без активного диалога через 250 мс; при активном джойстике — последовательные move с задержкой 90 мс (drive — 80 мс, старый testDrive — 300 мс) после запроса. В фоне останавливает движение и завершает сессию. Координаты open.mp XYZ (Z вверх), SceneKit relative XYZ = (dx,dz,-dy). GPS слот 99/type 41; checkpoints читаются из IPlayerCheckpointData, не из сетевых RPC, полученных телефоном.
 
 ## 3. UDP query (не RakNet)
 

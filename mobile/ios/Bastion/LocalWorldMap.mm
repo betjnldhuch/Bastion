@@ -2,7 +2,7 @@
 #import <UIKit/UIKit.h>
 #import <ImageIO/ImageIO.h>
 #import <zlib.h>
-#include "../WorldAssets/WorldAssets.hpp"
+#include "../WorldAssets/DatabaseImage.hpp"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -142,6 +142,21 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     }
     if (!image && _streetTextures[key])
         image=thumbnail(CGImageSourceCreateWithURL((__bridge CFURLRef)_streetTextures[key],nullptr));
+    if (!image) {
+        if (auto asset=_catalog->texture("texdb",name); asset && asset->file.extension()==".dat") {
+            try {
+                auto pixels=databaseImage(asset->read(32*1024*1024));
+                NSData *rgba=copied(pixels.pixels.data(),pixels.pixels.size()*sizeof(Color));
+                CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)rgba);
+                CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+                CGImageRef cg=CGImageCreate(pixels.width,pixels.height,8,32,pixels.width*4,space,
+                    kCGImageAlphaLast | kCGBitmapByteOrder32Big,provider,nullptr,true,kCGRenderingIntentDefault);
+                if(cg) { image=[UIImage imageWithCGImage:cg]; CGImageRelease(cg); }
+                CGColorSpaceRelease(space);
+                CGDataProviderRelease(provider);
+            } catch(const std::runtime_error&) { /* Use the material color for an unreadable record. */ }
+        }
+    }
     if (image) [_images setObject:image forKey:cacheKey cost:CGImageGetWidth(image.CGImage)*CGImageGetHeight(image.CGImage)*4];
     return image;
 }
@@ -212,6 +227,28 @@ simd_float4x4 frameMatrix(const Axes& axes) {
         [frames[atomic.frame] addChildNode:[SCNNode nodeWithGeometry:meshes[key]]];
     }
     return root;
+}
+
+- (SCNNode *)nodeForDefinition:(const ModelDefinition *)definition vehicle:(BOOL)vehicle {
+    if (!definition) return nil;
+    try {
+        const auto* asset = _catalog->model(definition->model);
+        if (!asset) return nil;
+        auto model = Model::decode(asset->read(24*1024*1024));
+        std::set<std::string> missing;
+        if (vehicle) model.prepareVehicle();
+        auto node = [self prototype:model dictionary:definition->dictionary missing:missing];
+        node.eulerAngles = SCNVector3Make(-M_PI_2,0,0);
+        return node;
+    } catch (const std::exception&) { return nil; }
+}
+
+- (SCNNode *)vehicleWithModelID:(int)modelID {
+    return [self nodeForDefinition:_catalog->vehicle(modelID) vehicle:YES];
+}
+
+- (SCNNode *)pedestrianWithModelID:(int)modelID {
+    return [self nodeForDefinition:_catalog->pedestrian(modelID) vehicle:NO];
 }
 
 - (BastionMapRegion *)regionAtX:(float)x y:(float)y z:(float)z {

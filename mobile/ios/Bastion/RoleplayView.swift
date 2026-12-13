@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneKit
+import simd
 import UIKit
 import WebKit
 import ImageIO
@@ -13,11 +14,21 @@ final class RoleplaySession: ObservableObject {
     private var api: RoleplayAPI?
     private var token: String?
     private var generation = UUID()
+    private var needsRefresh = false
+
+    #if DEBUG && targetEnvironment(simulator)
+    init() {
+        if let snapshot = ProcessInfo.processInfo.environment["BASTION_UI_WORLD"] {
+            state = try? JSONDecoder().decode(WorldSnapshot.self, from: Data(snapshot.utf8))
+        }
+    }
+    #endif
 
     func join(_ endpoint: RoleplayEndpoint, nick: String, password: String) async {
         guard !busy, token == nil else { return }
         let id = UUID()
         generation = id
+        needsRefresh = false
         busy = true
         message = ""
         let api = RoleplayAPI(endpoint)
@@ -42,7 +53,13 @@ final class RoleplaySession: ObservableObject {
         let id = generation
         do {
             let result = try await api.post("state", token: token, body: EmptyRequest(), as: WorldSnapshot.self)
-            if id == generation && !busy && result.sequence >= (state?.sequence ?? 0) { state = result }
+            if id == generation && !busy && result.sequence >= (state?.sequence ?? 0) {
+                state = result
+                if needsRefresh {
+                    needsRefresh = false
+                    message = ""
+                }
+            }
         } catch {
             guard id == generation, !Task.isCancelled else { return }
             await handleFailure(error, operation: "state", id: id)
@@ -87,6 +104,12 @@ final class RoleplaySession: ObservableObject {
     @discardableResult
     private func act<Body: Encodable>(_ name: String, _ body: Body) async -> Bool {
         guard !busy, let api, let token else { return false }
+        // A lost response can leave the server one sequence ahead. A different
+        // action must never reuse that sequence and appear to have succeeded.
+        if needsRefresh {
+            await poll()
+            return false
+        }
         let id = UUID()
         generation = id // Invalidate an older poll that might still be in flight.
         busy = true
@@ -106,6 +129,9 @@ final class RoleplaySession: ObservableObject {
 
     private func handleFailure(_ error: Error, operation: String, id: UUID) async {
         defer { if generation == id { busy = false } }
+        if !(error is GameFailure) || (error as? GameFailure)?.code == 409 {
+            needsRefresh = true
+        }
         guard let failure = error as? GameFailure, let api, let token,
               failure.addressChanged || (operation == "move" && failure.code == 403) else {
             show(error)
@@ -146,7 +172,9 @@ final class RoleplaySession: ObservableObject {
             switch failure.code {
             case .cancelled: return
             case .timedOut: message = "Игровой сервер не ответил вовремя. Попробуй ещё раз."
-            case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateHasBadDate,
+            case .serverCertificateHasBadDate:
+                message = "Проверь дату на телефоне и обнови клиент. Срок действия сертификата сервера не совпадает с текущей датой."
+            case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
                  .serverCertificateNotYetValid, .secureConnectionFailed:
                 message = "Не удалось подтвердить защищённое соединение с игровым сервером."
             case .notConnectedToInternet, .networkConnectionLost:
@@ -190,6 +218,8 @@ struct RoleplayView: View {
     @State private var throttle = 0.0
     @State private var driveStop = false
     @State private var stopPending = false
+    @State private var showingMenu = false
+    @State private var gestureHeading: Double?
     @State private var walkingIntent: WalkIntent?
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
     @StateObject private var session = RoleplaySession()
@@ -203,6 +233,34 @@ struct RoleplayView: View {
         let key = "roleplay.endpoint." + server.id
         self.key = key
         _address = State(initialValue: published?.url.absoluteString ?? UserDefaults.standard.string(forKey: key) ?? "")
+    }
+
+    private var inGame: Bool {
+        session.state?.spawned == true && session.state?.dialog == nil && !showingMenu
+    }
+
+    private var modelRequest: ModelRequest {
+        ModelRequest(version: localMap.version, models: session.state?.visibleModels ?? [])
+    }
+
+    private func resetControls() {
+        if walkingIntent != nil && session.state?.canMove == true { stopPending = true }
+        if steering != 0 || throttle != 0 { driveStop = true }
+        gestureHeading = nil
+        walkingIntent = nil
+        steering = 0
+        throttle = 0
+    }
+
+    private func updateStick(x: Double, down: Double) {
+        // Keep the basis fixed during one drag, even as the player turns.
+        let heading = gestureHeading ?? (followCamera ? session.state?.heading ?? 0 : 0)
+        let intent = WalkIntent(x: x, down: down, cameraHeading: heading)
+        if intent == nil && walkingIntent != nil && session.state?.canMove == true {
+            stopPending = true
+        }
+        gestureHeading = intent == nil ? nil : heading
+        walkingIntent = intent
     }
 
     private func checkpointIndicator(_ title: String, _ checkpoint: GameCheckpoint, world: WorldSnapshot) -> some View {
@@ -220,273 +278,30 @@ struct RoleplayView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 15) {
-                    if let world = session.state {
-                        Text("\(world.nick) · \(server.name)").font(.headline)
-                        if let dialog = world.dialog {
-                            VStack(alignment: .leading, spacing: 8) {
-                                if SharedDialogPayload.canPresent(dialog) {
-                                    Toggle("Интерфейс Android / ПК", isOn: $sharedDialogs)
-                                        .font(.caption)
-                                }
-                                if sharedDialogs && SharedDialogPayload.canPresent(dialog) {
-                                    SharedDialogWebView(dialog: dialog, busy: session.busy) { accepted, row, text in
-                                        Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
-                                    }.frame(height: 440)
-                                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                                } else {
-                                    ServerDialogForm(dialog: dialog, busy: session.busy) { accepted, row, text in
-                                        Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
-                                    }
-                                }
-                            }.id(dialog.revision)
-                        } else if !world.spawned {
-                            HStack { ProgressView(); Text("Сервер готовит персонажа…") }
-                        }
-                        if world.spawned {
-                            RoleplayHUD(world: world)
-                            if world.dialog == nil {
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
-                                    ForEach(RoleplayShortcut.allCases, id: \.rawValue) { shortcut in
-                                        Button {
-                                            Task { await session.chat(shortcut.rawValue) }
-                                        } label: {
-                                            VStack(spacing: 5) {
-                                                Image(systemName: shortcut.icon).font(.title3)
-                                                Text(shortcut.title).font(.caption2.weight(.semibold))
-                                            }.frame(maxWidth: .infinity, minHeight: 44)
-                                        }
-                                        .buttonStyle(.bordered)
-                                        .accessibilityIdentifier("rpShortcut_" + String(shortcut.rawValue.dropFirst()))
-                                    }
-                                }.disabled(session.busy)
-                            }
-                            Picker("Вид", selection: $viewMode) {
-                                Text("3D").tag(0)
-                                Text("Радар").tag(1)
-                                Text("Карта").tag(2)
-                            }.pickerStyle(.segmented)
-                            if viewMode == 0 {
-                                Toggle("Камера за персонажем", isOn: $followCamera)
-                                OnlineWorldViewport(world: world, followCamera: followCamera,
-                                                    region: MapRegionKey(world) == localMap.regionKey ? localMap.region : nil)
-                                    .id(followCamera)
-                                    .frame(height: 280)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                                if let region = localMap.region, MapRegionKey(world) == localMap.regionKey {
-                                    Text("Объекты рядом: \(region.drawn) из \(region.nearby). Без текстуры: \(region.missingTextures) материалов.")
-                                        .font(.caption2).foregroundStyle(.secondary)
-                                }
-                            } else if viewMode == 1 {
-                                Radar(world: world, span: 400).frame(height: 230)
-                                Text("Север сверху · 400 м по короткой стороне")
-                                    .font(.caption2).foregroundStyle(.secondary)
-                            } else {
-                                Radar(world: world, span: BastionMapProjection.extent / mapZoom,
-                                      overview: true).aspectRatio(1, contentMode: .fit)
-                                HStack {
-                                    Text("Масштаб").font(.caption)
-                                    Slider(value: $mapZoom, in: 1...8, step: 0.5)
-                                    Text("\(mapZoom, specifier: "%.1f")×").font(.caption.monospacedDigit())
-                                }
-                            }
-                            if viewMode != 0 && !world.usesOutdoorMap {
-                                Text("Внутренний или отдельный мир · используется координатная сетка")
-                                    .font(.caption2).foregroundStyle(.secondary)
-                            }
-                            if !world.nearestVehicles.isEmpty {
-                                DisclosureGroup("Транспорт рядом") {
-                                    ForEach(Array(world.nearestVehicles.prefix(5)), id: \.id) { car in
-                                        HStack {
-                                            Image(systemName: "car.fill").foregroundStyle(.orange)
-                                            VStack(alignment: .leading) {
-                                                Text("ID \(car.id) · модель \(car.model)").font(.caption.bold())
-                                                if let occupied = car.occupied {
-                                                    Text(occupied ? "Занят" : "Свободен").font(.caption2)
-                                                }
-                                            }
-                                            Spacer()
-                                            if let distance = car.distance(from: world) {
-                                                Text("\(distance, specifier: "%.1f") м").font(.caption.monospacedDigit())
-                                            }
-                                        }.padding(.vertical, 3)
-                                    }
-                                    Text("Просмотр транспорта — посадка и управление пока недоступны.")
-                                        .font(.caption2).foregroundStyle(.secondary)
-                                }.font(.subheadline)
-                            }
-                            if let gps = world.gps, let distance = gps.distance(from: world) {
-                                HStack {
-                                    Image(systemName: "location.fill").foregroundStyle(.green)
-                                        .rotationEffect(.degrees(gps.bearing(from: world) ?? 0))
-                                    Text("GPS · \(distance, specifier: "%.0f") м")
-                                        .font(.subheadline.monospacedDigit())
-                                    Spacer()
-                                    if let bearing = gps.bearing(from: world) {
-                                        Text("\(bearing, specifier: "%.0f")°").font(.caption.monospacedDigit())
-                                    }
-                                }.accessibilityIdentifier("onlineGPS")
-                            }
-                            if let checkpoint = world.checkpoint {
-                                checkpointIndicator("Контрольная точка", checkpoint, world: world)
-                            }
-                            if let checkpoint = world.raceCheckpoint {
-                                checkpointIndicator("Гоночная точка", checkpoint, world: world)
-                            }
-                            Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            #if DEBUG && targetEnvironment(simulator)
-                            if let changes = world.networkChanges {
-                                Text("Смен IP за сеанс — \(changes) · Действий — \(world.sequence)")
-                                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            #endif
-                            if world.walkingAvailable && world.dialog == nil {
-                                VStack(spacing: 8) {
-                                    Text("Ходьба").font(.caption.bold())
-                                    TestWalkStick { intent in
-                                        if intent == nil && walkingIntent != nil && world.canMove == true {
-                                            stopPending = true
-                                        }
-                                        walkingIntent = intent
-                                    }
-                                    Text("Удерживай направление для шагов").font(.caption2)
-                                }.frame(maxWidth: .infinity)
-                            }
-                            if let drive = world.vehicleControl, drive.canEnter || drive.canEnterPassenger == true || drive.vehicleID != nil {
-                                VStack(spacing: 8) {
-                                    Text("Транспорт").font(.caption.bold())
-                                    if drive.vehicleID != nil {
-                                        if (drive.seat ?? 0) > 0 {
-                                            Text("Пассажир · место \(drive.seat ?? 1)")
-                                        } else if world.drive != nil {
-                                            HStack {
-                                                DriveButton("◀", label: "Руль влево") { steering = $0 ? -1 : 0 }
-                                                DriveButton("▶", label: "Руль вправо") { steering = $0 ? 1 : 0 }
-                                                DriveButton("Тормоз / R", label: "Тормоз и задний ход") { throttle = $0 ? -1 : 0 }
-                                                DriveButton("Газ", label: "Газ") { throttle = $0 ? 1 : 0 }
-                                            }
-                                            .onChange(of: steering) { _ in driveStop = steering == 0 && throttle == 0 }
-                                            .onChange(of: throttle) { _ in driveStop = steering == 0 && throttle == 0 }
-                                        } else {
-                                            TestWalkStick { walkingIntent = $0 }
-                                        }
-                                        Button("Выйти из машины") {
-                                            walkingIntent = nil
-                                            Task { await session.drive("exit") }
-                                        }.disabled(session.busy)
-                                    } else {
-                                        Button("Сесть в машину") {
-                                            walkingIntent = nil
-                                            Task { await session.drive("enter") }
-                                        }.disabled(session.busy || !drive.canEnter)
-                                        if drive.canEnterPassenger == true {
-                                            Button("Сесть пассажиром") { Task { await session.drive("enter_passenger") } }
-                                                .disabled(session.busy)
-                                        }
-                                    }
-                                }.frame(maxWidth: .infinity)
-                            }
-                            if world.canKey == true {
-                                HStack {
-                                    ForEach(InteractionKey.allCases, id: \.self) { key in
-                                        Button(key.rawValue) { Task { await session.press(key) } }
-                                    }
-                                }.buttonStyle(.bordered).disabled(session.busy)
-                            }
-                            Text("Игровой чат").font(.headline)
-                            ForEach(Array(world.messages.suffix(12).enumerated()), id: \.offset) { _, line in
-                                Text(visibleText(line)).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            HStack {
-                                TextField("Сообщение или /команда", text: $chat).textFieldStyle(.roundedBorder)
-                                Button("Отправить") {
-                                    let text = chat
-                                    chat = ""
-                                    Task { await session.chat(text) }
-                                }.disabled(session.busy || chat.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            }
-                        }
-                    } else {
-                        Text("Вход в \(server.name)").font(.title2.bold())
-                        Text(nick).font(.headline)
-                        TextField("HTTPS-адрес игрового модуля", text: $address)
-                            .accessibilityIdentifier("onlineAddress")
-                            .textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .keyboardType(.URL).textFieldStyle(.roundedBorder)
-                        if address.isEmpty {
-                            Text("Адрес задаёт владелец сервера. Он появится здесь, когда будет опубликован в списке Bastion.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        SecureField("Пароль закрытого сервера (если задан)", text: $serverPassword)
-                            .textFieldStyle(.roundedBorder)
-                        Button {
-                            guard let endpoint = RoleplayEndpoint(address) else { return }
-                            UserDefaults.standard.set(endpoint.url.absoluteString, forKey: key)
-                            let pwd = serverPassword
-                            serverPassword = ""
-                            Task { await session.join(endpoint, nick: nick, password: pwd) }
-                        } label: {
-                            Label(session.busy ? "Подключение…" : "Подключиться", systemImage: "network")
-                        }.buttonStyle(.borderedProminent).disabled(session.busy || RoleplayEndpoint(address) == nil)
-                    }
-                    if session.state?.dialog == nil {
-                        Button {
-                            mapPickerError = ""
-                            selectingMap = true
-                        } label: { Label("Подключить папку карты", systemImage: "folder") }
-                        .disabled(localMap.opening)
-                        .accessibilityIdentifier("selectGameMap")
-                        Text(mapPickerError.isEmpty ? (localMap.message.isEmpty
-                             ? "В «Файлах» распакуй архив игры и выбери его папку." : localMap.message) : mapPickerError)
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if !session.message.isEmpty { Text(session.message).font(.callout).foregroundStyle(.orange) }
-                }.frame(maxWidth: 640, alignment: .leading).padding().frame(maxWidth: .infinity)
-            }.scrollDismissesKeyboard(.interactively)
+            ZStack {
+                if inGame, let world = session.state {
+                    playfield(world)
+                } else {
+                    menu
+                }
+            }
             .navigationTitle("Bastion RP").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Выйти") { dismiss() } } }
-            .task {
-                var lastPoll = Date.distantPast
-                while !Task.isCancelled {
-                    if phase == .active, session.state?.drive?.canControl == true,
-                       steering != 0 || throttle != 0 || driveStop {
-                        if !session.busy {
-                            driveStop = false
-                            if !(await session.drive("step", dx: steering, dy: throttle)) {
-                                steering = 0
-                                throttle = 0
-                            }
-                        }
-                        do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
-                    } else if stopPending && !session.busy {
-                        stopPending = false
-                        _ = await session.move(dx: 0, dy: 0)
-                    } else if phase == .active, let intent = walkingIntent,
-                       (session.state?.walkingAvailable == true || session.state?.vehicleControl?.canControl == true),
-                       session.state?.dialog == nil {
-                        if !session.busy {
-                            let ok: Bool
-                            if session.state?.vehicleControl?.canControl == true {
-                                ok = await session.drive("step", dx: intent.dx, dy: intent.dy)
-                            } else {
-                                ok = await session.move(dx: intent.dx, dy: intent.dy)
-                            }
-                            if !ok { walkingIntent = nil }
-                        }
-                        do { try await Task.sleep(nanoseconds: session.state?.canMove == true && session.state?.vehicleControl?.canControl != true ? 90_000_000 : 300_000_000) } catch { return }
-                    } else {
-                        walkingIntent = nil
-                        if Date().timeIntervalSince(lastPoll) >= 1 {
-                            lastPoll = Date()
-                            await session.poll()
-                        }
-                        // Wake more quickly when the test stick is being used.
-                        do { try await Task.sleep(nanoseconds: 40_000_000) } catch { return }
+            .toolbar(inGame ? .hidden : .visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Выйти") { dismiss() } }
+                if session.state?.spawned == true && session.state?.dialog == nil && showingMenu {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("К игре") { showingMenu = false }.accessibilityIdentifier("resumeOnline")
                     }
                 }
             }
+            .onChange(of: inGame) { playing in
+                if !playing { resetControls() }
+            }
+            .onChange(of: session.state?.spawned) { spawned in
+                if spawned != true { showingMenu = false }
+            }
+            .task { await runSession() }
             .fileImporter(isPresented: $selectingMap, allowedContentTypes: [.folder]) { result in
                 switch result {
                 case .success(let url): Task { await localMap.open(url) }
@@ -495,15 +310,331 @@ struct RoleplayView: View {
                 }
             }
             .task { await localMap.restore() }
-            .task(id: MapRequest(version: localMap.version, region: viewMode == 0 ? MapRegionKey(session.state) : nil)) {
-                await localMap.show(viewMode == 0 ? MapRegionKey(session.state) : nil)
+            .task(id: modelRequest) { [modelRequest] in await localMap.showModels(modelRequest.models) }
+            .task(id: MapRequest(version: localMap.version, region: MapRegionKey(session.state))) {
+                await localMap.show(MapRegionKey(session.state))
             }
             .onChange(of: session.state?.vehicleControl?.vehicleID) { _ in
-                steering = 0; throttle = 0; driveStop = false; walkingIntent = nil
+                resetControls()
+                stopPending = false
+                driveStop = false
             }
-            .onChange(of: phase) { if $0 != .active { walkingIntent = nil; steering = 0; throttle = 0 }; if $0 == .background { session.leave() } }
-            .onDisappear { walkingIntent = nil; session.leave() }
+            .onChange(of: phase) { phase in
+                if phase != .active { resetControls() }
+                if phase == .background { session.leave() }
+            }
+            .onDisappear {
+                resetControls()
+                session.leave()
+            }
         }
+    }
+
+    private func runSession() async {
+        var lastPoll = Date.distantPast
+        while !Task.isCancelled {
+            if phase == .active, session.state?.drive?.canControl == true, session.state?.dialog == nil,
+               steering != 0 || throttle != 0 || driveStop {
+                if !session.busy {
+                    driveStop = false
+                    if !(await session.drive("step", dx: steering, dy: throttle)) {
+                        steering = 0
+                        throttle = 0
+                    }
+                }
+                do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
+            } else if stopPending && !session.busy {
+                stopPending = false
+                _ = await session.move(dx: 0, dy: 0)
+            } else if phase == .active, inGame, let intent = walkingIntent,
+               (session.state?.walkingAvailable == true || session.state?.vehicleControl?.canControl == true),
+               session.state?.dialog == nil {
+                if !session.busy {
+                    let ok: Bool
+                    if session.state?.vehicleControl?.canControl == true {
+                        ok = await session.drive("step", dx: intent.dx, dy: intent.dy)
+                    } else {
+                        ok = await session.move(dx: intent.dx, dy: intent.dy)
+                    }
+                    if !ok { resetControls() }
+                }
+                let walking = session.state?.canMove == true && session.state?.vehicleControl?.canControl != true
+                do { try await Task.sleep(nanoseconds: walking ? 90_000_000 : 300_000_000) } catch { return }
+            } else {
+                if walkingIntent != nil { resetControls() }
+                let interval = session.state?.pollInterval ?? 1
+                if phase == .active && Date().timeIntervalSince(lastPoll) >= interval {
+                    await session.poll()
+                    lastPoll = Date()
+                }
+                do { try await Task.sleep(nanoseconds: 40_000_000) } catch { return }
+            }
+        }
+    }
+
+    private var menu: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                if let world = session.state {
+                    Text("\(world.nick) · \(server.name)").font(.headline)
+                    if let dialog = world.dialog {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if SharedDialogPayload.canPresent(dialog) {
+                                Toggle("Интерфейс Android / ПК", isOn: $sharedDialogs)
+                                    .font(.caption)
+                            }
+                            if sharedDialogs && SharedDialogPayload.canPresent(dialog) {
+                                SharedDialogWebView(dialog: dialog, busy: session.busy) { accepted, row, text in
+                                    Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
+                                }.frame(height: 440)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                            } else {
+                                ServerDialogForm(dialog: dialog, busy: session.busy) { accepted, row, text in
+                                    Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
+                                }
+                            }
+                        }.id(dialog.revision)
+                    } else if !world.spawned {
+                        HStack { ProgressView(); Text("Сервер готовит персонажа…") }
+                    }
+                    if world.spawned && world.dialog == nil {
+                        RoleplayHUD(world: world)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                            ForEach(RoleplayShortcut.allCases, id: \.rawValue) { shortcut in
+                                Button {
+                                    Task { await session.chat(shortcut.rawValue) }
+                                } label: {
+                                    VStack(spacing: 5) {
+                                        Image(systemName: shortcut.icon).font(.title3)
+                                        Text(shortcut.title).font(.caption2.weight(.semibold))
+                                    }.frame(maxWidth: .infinity, minHeight: 44)
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("rpShortcut_" + String(shortcut.rawValue.dropFirst()))
+                            }
+                        }.disabled(session.busy)
+                        Toggle("Камера за персонажем", isOn: $followCamera)
+                        Picker("Вид", selection: $viewMode) {
+                            Text("Радар").tag(0)
+                            Text("Карта").tag(1)
+                        }.pickerStyle(.segmented)
+                        if viewMode == 0 {
+                            Radar(world: world, span: 400).frame(height: 230)
+                            Text("Север сверху · 400 м по короткой стороне")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        } else {
+                            Radar(world: world, span: BastionMapProjection.extent / mapZoom,
+                                  overview: true).aspectRatio(1, contentMode: .fit)
+                            HStack {
+                                Text("Масштаб").font(.caption)
+                                Slider(value: $mapZoom, in: 1...8, step: 0.5)
+                                Text("\(mapZoom, specifier: "%.1f")×").font(.caption.monospacedDigit())
+                            }
+                        }
+                        if let region = localMap.visibleRegion(for: world) {
+                            Text("Объекты рядом: \(region.drawn) из \(region.nearby). Без текстуры: \(region.missingTextures) материалов.")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        if !world.usesOutdoorMap {
+                            Text("Внутренний или отдельный мир · используется координатная сетка")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        if !world.nearestVehicles.isEmpty {
+                            DisclosureGroup("Транспорт рядом") {
+                                ForEach(Array(world.nearestVehicles.prefix(5)), id: \.id) { car in
+                                    HStack {
+                                        Image(systemName: "car.fill").foregroundStyle(.orange)
+                                        VStack(alignment: .leading) {
+                                            Text("ID \(car.id) · модель \(car.model)").font(.caption.bold())
+                                            if let occupied = car.occupied {
+                                                Text(occupied ? "Занят" : "Свободен").font(.caption2)
+                                            }
+                                        }
+                                        Spacer()
+                                        if let distance = car.distance(from: world) {
+                                            Text("\(distance, specifier: "%.1f") м").font(.caption.monospacedDigit())
+                                        }
+                                    }.padding(.vertical, 3)
+                                }
+                            }.font(.subheadline)
+                        }
+                        if let gps = world.gps, let distance = gps.distance(from: world) {
+                            HStack {
+                                Image(systemName: "location.fill").foregroundStyle(.green)
+                                    .rotationEffect(.degrees(gps.bearing(from: world) ?? 0))
+                                Text("GPS · \(distance, specifier: "%.0f") м")
+                                    .font(.subheadline.monospacedDigit())
+                                Spacer()
+                                if let bearing = gps.bearing(from: world) {
+                                    Text("\(bearing, specifier: "%.0f")°").font(.caption.monospacedDigit())
+                                }
+                            }.accessibilityIdentifier("onlineGPS")
+                        }
+                        if let checkpoint = world.checkpoint {
+                            checkpointIndicator("Контрольная точка", checkpoint, world: world)
+                        }
+                        if let checkpoint = world.raceCheckpoint {
+                            checkpointIndicator("Гоночная точка", checkpoint, world: world)
+                        }
+                        Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        #if DEBUG && targetEnvironment(simulator)
+                        if let changes = world.networkChanges {
+                            Text("Смен IP за сеанс — \(changes) · Действий — \(world.sequence)")
+                                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        #endif
+                        Text("Игровой чат").font(.headline)
+                        ForEach(Array(world.messages.suffix(12).enumerated()), id: \.offset) { _, line in
+                            Text(visibleText(line)).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        HStack {
+                            TextField("Сообщение или /команда", text: $chat).textFieldStyle(.roundedBorder)
+                            Button("Отправить") {
+                                let text = chat
+                                chat = ""
+                                Task { await session.chat(text) }
+                            }.disabled(session.busy || chat.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                } else {
+                    Text("Вход в \(server.name)").font(.title2.bold())
+                    Text(nick).font(.headline)
+                    TextField("HTTPS-адрес игрового модуля", text: $address)
+                        .accessibilityIdentifier("onlineAddress")
+                        .textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.URL).textFieldStyle(.roundedBorder)
+                    if address.isEmpty {
+                        Text("Адрес задаёт владелец сервера. Он появится здесь, когда будет опубликован в списке Bastion.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    SecureField("Пароль закрытого сервера (если задан)", text: $serverPassword)
+                        .textFieldStyle(.roundedBorder)
+                    Button {
+                        guard let endpoint = RoleplayEndpoint(address) else { return }
+                        UserDefaults.standard.set(endpoint.url.absoluteString, forKey: key)
+                        let pwd = serverPassword
+                        serverPassword = ""
+                        Task { await session.join(endpoint, nick: nick, password: pwd) }
+                    } label: {
+                        Label(session.busy ? "Подключение…" : "Подключиться", systemImage: "network")
+                    }.buttonStyle(.borderedProminent).disabled(session.busy || RoleplayEndpoint(address) == nil)
+                        .accessibilityIdentifier("connectOnline")
+                }
+                if session.state?.dialog == nil {
+                    Button {
+                        mapPickerError = ""
+                        selectingMap = true
+                    } label: { Label("Подключить папку карты", systemImage: "folder") }
+                    .disabled(localMap.opening)
+                    .accessibilityIdentifier("selectGameMap")
+                    Text(mapPickerError.isEmpty ? (localMap.message.isEmpty
+                         ? "В «Файлах» распакуй архив игры и выбери его папку." : localMap.message) : mapPickerError)
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !session.message.isEmpty { Text(session.message).font(.callout).foregroundStyle(.orange) }
+            }.frame(maxWidth: 640, alignment: .leading).padding().frame(maxWidth: .infinity)
+        }.scrollDismissesKeyboard(.interactively)
+    }
+
+    private func playfield(_ world: WorldSnapshot) -> some View {
+        ZStack {
+            OnlineWorldViewport(world: world, followCamera: followCamera, gestureHeading: gestureHeading,
+                                region: localMap.visibleRegion(for: world), models: localMap.models)
+                .ignoresSafeArea()
+            VStack(spacing: 6) {
+                HStack(alignment: .top) {
+                    Button {
+                        showingMenu = true
+                    } label: {
+                        Radar(world: world, span: 160)
+                            .frame(width: 92, height: 92)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35)))
+                    }.buttonStyle(.plain).accessibilityLabel("Открыть карту и меню")
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 6) {
+                        RoleplayHUD(world: world).frame(width: 155)
+                        Button { showingMenu = true } label: {
+                            Label("Меню", systemImage: "line.3.horizontal")
+                        }.buttonStyle(.borderedProminent).accessibilityIdentifier("onlineMenu")
+                    }
+                }
+                Spacer(minLength: 0)
+                if !session.message.isEmpty {
+                    Text(session.message).foregroundStyle(.orange).lineLimit(2)
+                        .padding(6).background(.black.opacity(0.8), in: Capsule())
+                }
+                if let line = world.messages.last {
+                    Button { showingMenu = true } label: {
+                        Label(visibleText(line), systemImage: "bubble.left.fill")
+                            .lineLimit(1).padding(7).background(.black.opacity(0.6), in: Capsule())
+                    }.buttonStyle(.plain)
+                }
+                HStack(alignment: .bottom, spacing: 8) {
+                    if world.walkingAvailable || (world.drive == nil && world.vehicleControl?.canControl == true) {
+                        WalkStick(changed: updateStick)
+                    } else if world.drive?.canControl == true {
+                        HStack(spacing: 4) {
+                            DriveButton("◀", label: "Руль влево") { steering = $0 ? -1 : 0 }
+                            DriveButton("▶", label: "Руль вправо") { steering = $0 ? 1 : 0 }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    interactions(world)
+                }
+                .onChange(of: steering) { _ in driveStop = steering == 0 && throttle == 0 }
+                .onChange(of: throttle) { _ in driveStop = steering == 0 && throttle == 0 }
+            }
+            .padding(12)
+            .foregroundStyle(.white)
+            .font(.subheadline.weight(.semibold))
+        }
+    }
+
+    private func interactions(_ world: WorldSnapshot) -> some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            if let drive = world.vehicleControl {
+                if drive.vehicleID != nil {
+                    HStack {
+                        if let seat = drive.seat, seat > 0 { Text("Место \(seat)") }
+                        Button("Выйти из машины") {
+                            resetControls()
+                            Task { await session.drive("exit") }
+                        }.disabled(session.busy)
+                    }
+                    if world.drive?.canControl == true {
+                        HStack(spacing: 4) {
+                            DriveButton("Тормоз", label: "Тормоз и задний ход") { throttle = $0 ? -1 : 0 }
+                            DriveButton("Газ", label: "Газ") { throttle = $0 ? 1 : 0 }
+                        }
+                    }
+                } else {
+                    if drive.canEnter {
+                        Button("За руль") {
+                            resetControls()
+                            Task { await session.drive("enter") }
+                        }.disabled(session.busy)
+                    }
+                    if drive.canEnterPassenger == true {
+                        Button("Пассажиром") {
+                            resetControls()
+                            Task { await session.drive("enter_passenger") }
+                        }.disabled(session.busy)
+                    }
+                }
+            }
+            if world.canKey == true {
+                Menu {
+                    ForEach(InteractionKey.allCases, id: \.self) { key in
+                        Button(key.rawValue) { Task { await session.press(key) } }
+                    }
+                } label: {
+                    Label("Действия", systemImage: "hand.tap")
+                }.disabled(session.busy)
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(Color(white: 0.18))
     }
 
 }
@@ -521,7 +652,8 @@ private struct DriveButton: View {
     }
 
     var body: some View {
-        Text(title).padding(10).background(pressed ? Color.orange : Color.gray.opacity(0.3))
+        Text(title).padding(.horizontal, 12).frame(minWidth: 48, minHeight: 48)
+            .background(pressed ? Color.orange : Color.black.opacity(0.65))
             .cornerRadius(8).accessibilityLabel(label)
             .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true })
             .onChange(of: pressed) { changed($0) }
@@ -529,8 +661,8 @@ private struct DriveButton: View {
     }
 }
 
-private struct TestWalkStick: View {
-    let changed: (WalkIntent?) -> Void
+private struct WalkStick: View {
+    let changed: (Double, Double) -> Void
     @GestureState private var touch: CGSize = .zero
     var body: some View {
         ZStack {
@@ -547,10 +679,12 @@ private struct TestWalkStick: View {
                     state = CGSize(width:x/scale,height:y/scale)
                 })
             .onChange(of: touch) { value in
-                changed(WalkIntent(x:Double(value.width),down:Double(value.height)))
+                changed(Double(value.width), Double(value.height))
             }
-            .onDisappear { changed(nil) }
+            .onDisappear { changed(0, 0) }
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Джойстик движения")
+            .accessibilityIdentifier("onlineStick")
     }
 }
 
@@ -783,6 +917,16 @@ private struct SharedInventoryArtwork: View {
 
 private struct RoleplayHUD: View {
     let world: WorldSnapshot
+    private static let icons: [String: UIImage] = {
+        var images: [String: UIImage] = [:]
+        for icon in ["cash", "hp", "armor"] {
+            if let path = Bundle.main.path(forResource: icon, ofType: "png", inDirectory: "ui/hud") {
+                images[icon] = UIImage(contentsOfFile: path)
+            }
+        }
+        return images
+    }()
+
     var body: some View {
         VStack(spacing: 0) {
             meter("Здоровье", icon: "hp", fallback: "❤️", amount: world.health,
@@ -791,22 +935,34 @@ private struct RoleplayHUD: View {
                 meter("Броня", icon: "armor", fallback: "🛡️", amount: armour,
                       tint: Color(red: 110/255, green: 168/255, blue: 1))
             }
-        }.padding(12)
+            if let money = world.money {
+                HStack(spacing: 8) {
+                    iconImage("cash", fallback: "💵")
+                    Text("$\(money.formatted(.number.locale(Locale(identifier: "ru_RU"))))")
+                        .monospacedDigit().foregroundStyle(money < 0 ? Color.red : Color.green)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                }.frame(height: 22)
+            }
+        }.padding(10).foregroundStyle(.white)
             .background(Color(red: 0.11, green: 0.12, blue: 0.15), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func iconImage(_ icon: String, fallback: String) -> some View {
+        Group {
+            if let image = Self.icons[icon] {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                Text(fallback).font(.system(size: 13))
+            }
+        }.frame(width: 18, height: 18)
     }
 
     private func meter(_ title: String, icon: String, fallback: String, amount: Double?, tint: Color) -> some View {
         let value = amount.flatMap { $0.isFinite ? $0 : nil }
         let number = value.map { String(format: "%.0f", $0) } ?? "—"
         return HStack(spacing: 8) {
-            Group {
-                if let path = Bundle.main.path(forResource: icon, ofType: "png", inDirectory: "ui/hud"),
-                   let image = UIImage(contentsOfFile: path) {
-                    Image(uiImage: image).resizable().scaledToFit()
-                } else {
-                    Text(fallback).font(.system(size: 13))
-                }
-            }.frame(width: 18, height: 18)
+            iconImage(icon, fallback: fallback)
             GeometryReader { bounds in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.08))
@@ -878,7 +1034,7 @@ private struct Radar: View {
                 let px = center.x + CGFloat(other.x - world.x)*step/20
                 let py = center.y - CGFloat(other.y - world.y)*step/20
                 ctx.fill(Path(ellipseIn: CGRect(x:px-3,y:py-3,width:6,height:6)),with:.color(.cyan))
-                ctx.draw(Text(other.name).font(.caption2).foregroundColor(.white), at:CGPoint(x:px,y:py-10))
+                ctx.draw(Text(other.displayName).font(.caption2).foregroundColor(.white), at:CGPoint(x:px,y:py-10))
             }
             if let gps = world.gps, let offset = gps.offset(from: world) {
                 let dx = CGFloat(offset.east)*step/20, dy = -CGFloat(offset.north)*step/20
@@ -910,6 +1066,11 @@ private struct Radar: View {
 }
 
 
+private struct ModelRequest: Hashable {
+    let version: Int
+    let models: [StreamedModel]
+}
+
 private struct MapRequest: Hashable {
     let version: Int
     let region: MapRegionKey?
@@ -917,7 +1078,9 @@ private struct MapRequest: Hashable {
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
     let followCamera: Bool
+    let gestureHeading: Double?
     let region: BastionMapRegion?
+    let models: [StreamedModel: SCNNode]
 
     func makeCoordinator() -> SceneModel { SceneModel(followCamera: followCamera) }
 
@@ -937,7 +1100,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
-        context.coordinator.update(world, region: region)
+        context.coordinator.update(world, gestureHeading: gestureHeading, region: region, models: models)
     }
 
     final class SceneModel {
@@ -952,6 +1115,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private let raceRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.14))
         private var others: [String: SCNNode] = [:]
         private var cars: [Int: SCNNode] = [:]
+        private var carSources: [Int: SCNNode] = [:]
+        private var playerSources: [ObjectIdentifier: SCNNode] = [:]
         private var previousDriver: Int?
         private var previousPosition: (Double, Double, Double)?
 
@@ -999,7 +1164,6 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 addBox(width: 0.035, height: 0.015, length: 170,
                        at: SCNVector3(p, -0.06, 0), color: lineColor, to: grid)
             }
-            own.addChildNode(avatar(color: UIColor(red: 0.79, green: 0.64, blue: 0.29, alpha: 1)))
             scene.rootNode.addChildNode(own)
             for (marker, color) in [(gpsMarker, UIColor.systemYellow), (checkpointRing, .systemOrange), (raceRing, .systemTeal)] {
                 marker.geometry?.firstMaterial?.diffuse.contents = color
@@ -1009,7 +1173,25 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
-        func update(_ world: WorldSnapshot, region: BastionMapRegion?) {
+        private func unobstructedCamera(from focus: SCNVector3, to desired: SCNVector3) -> SCNVector3 {
+            guard let geometry = placedModels else { return desired }
+            let start = geometry.convertPosition(focus, from: scene.rootNode)
+            let end = geometry.convertPosition(desired, from: scene.rootNode)
+            let options: [SCNHitTestOption: Any] = [
+                .backFaceCulling: false,
+                .searchMode: SCNHitTestSearchMode.closest.rawValue
+            ]
+            guard let hit = geometry.hitTestWithSegment(from: start, to: end, options: options).first else {
+                return desired
+            }
+            let delta = SIMD3<Float>(desired.x - focus.x, desired.y - focus.y, desired.z - focus.z)
+            let contact = hit.worldCoordinates
+            let length = simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
+            let offset = simd_normalize(delta) * max(0.05, length - 0.25)
+            return SCNVector3(focus.x + offset.x, focus.y + offset.y, focus.z + offset.z)
+        }
+
+        func update(_ world: WorldSnapshot, gestureHeading: Double?, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
             let gps = world.gps.flatMap { LocalWorldPoint(waypoint: $0, relativeTo: world) }
             gpsMarker.isHidden = gps == nil
             if let gps { gpsMarker.position = SCNVector3(gps.x, gps.y + 0.6, gps.z) }
@@ -1038,32 +1220,33 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                                        -0.9, Float(world.y.truncatingRemainder(dividingBy: 5)))
             if let heading = PlayerOrientation.radians(world.heading) { own.eulerAngles.y = heading }
             SCNTransaction.commit()
-            if followCamera {
-                let yaw = own.eulerAngles.y
-                let driving = world.vehicleControl?.vehicleID != nil
-                let distance: Float = driving ? 10 : 4.5
-                camera.position = SCNVector3(distance * sin(yaw), driving ? 4 : 1.8, distance * cos(yaw))
-                camera.look(at: SCNVector3(0, 0.5, 0))
-            }
-            own.isHidden = world.vehicleControl?.vehicleID != nil
             let streamedIDs = Set(world.nearestVehicles.map(\.id))
+            let driving = world.vehicleControl?.vehicleID.map { streamedIDs.contains($0) } ?? false
+            if followCamera {
+                let yaw = PlayerOrientation.radians(gestureHeading) ?? own.eulerAngles.y
+                let distance: Float = driving ? 10 : 4.5
+                let focus = SCNVector3(0, 0.5, 0)
+                let desired = SCNVector3(distance * sin(yaw), driving ? 4 : 1.8, distance * cos(yaw))
+                camera.position = unobstructedCamera(from: focus, to: desired)
+                camera.look(at: focus)
+            }
+            setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
+            own.isHidden = driving
             var seen = Set<String>()
             for player in world.nearby {
                 guard let point = LocalWorldPoint(player: player, relativeTo: world),
-                      seen.insert(player.name).inserted else { continue }
+                      seen.insert(player.displayName).inserted else { continue }
                 let target = SCNVector3(point.x, point.y, point.z)
-                let existing = others[player.name]
+                let existing = others[player.displayName]
                 let node = existing ?? SCNNode()
                 if existing == nil {
-                    let body = avatar(color: UIColor(red: 0.22, green: 0.72, blue: 0.82, alpha: 1))
-                    body.name = "body"
-                    node.addChildNode(body)
-                    let plate = nameplate(player.name)
+                    let plate = nameplate(player.displayName)
                     plate.name = "plate"
                     node.addChildNode(plate)
                     scene.rootNode.addChildNode(node)
-                    others[player.name] = node
+                    others[player.displayName] = node
                 }
+                setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
                 let insideCar = player.vehicleID.map { streamedIDs.contains($0) } ?? false
                 SCNTransaction.begin()
                 SCNTransaction.animationDuration = teleported || existing == nil ? 0 : 0.20
@@ -1077,21 +1260,31 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 SCNTransaction.commit()
             }
             for name in Array(others.keys) where !seen.contains(name) {
-                others.removeValue(forKey: name)?.removeFromParentNode()
+                if let node = others.removeValue(forKey: name) {
+                    playerSources.removeValue(forKey: ObjectIdentifier(node))
+                    node.removeFromParentNode()
+                }
             }
             var visibleCars = Set<Int>()
             for car in world.nearestVehicles {
                 guard let p = LocalWorldPoint(vehicle: car, relativeTo: world),
                       visibleCars.insert(car.id).inserted else { continue }
                 // Pool IDs can be reused after a vehicle is destroyed.
-                if let old = cars[car.id], old.name != String(car.model) {
+                if let old = cars[car.id], (old.name != String(car.model) || carSources[car.id] !== models[.vehicle(car.model)]) {
                     old.removeFromParentNode()
                     cars.removeValue(forKey: car.id)
                 }
                 let existing = cars[car.id]
-                let node = existing ?? vehicleModel(model: car.model)
+                let node: SCNNode
+                if let existing { node = existing }
+                else if let prototype = models[.vehicle(car.model)] {
+                    node = SCNNode()
+                    node.name = String(car.model)
+                    node.addChildNode(prototype.clone())
+                } else { node = vehicleModel(model: car.model) }
                 if existing == nil {
                     scene.rootNode.addChildNode(node)
+                    carSources[car.id] = models[.vehicle(car.model)]
                     cars[car.id] = node
                 }
                 let offset = SCNVector3(node.position.x-p.x, node.position.y-p.y, node.position.z-p.z)
@@ -1104,8 +1297,22 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 SCNTransaction.commit()
             }
             for id in Array(cars.keys) where !visibleCars.contains(id) {
+                carSources.removeValue(forKey: id)
                 cars.removeValue(forKey: id)?.removeFromParentNode()
             }
+        }
+
+        private func setBody(_ node: SCNNode, prototype: SCNNode?, local: Bool) {
+            let key = ObjectIdentifier(node)
+            let old = node.childNode(withName: "body", recursively: false)
+            guard old == nil || playerSources[key] !== prototype else { return }
+            let color = local ? UIColor(red: 0.79, green: 0.64, blue: 0.29, alpha: 1)
+                              : UIColor(red: 0.22, green: 0.72, blue: 0.82, alpha: 1)
+            let body = prototype?.clone() ?? avatar(color: color)
+            body.name = "body"
+            old?.removeFromParentNode()
+            node.addChildNode(body)
+            playerSources[key] = prototype
         }
 
         private func updateRing(_ node: SCNNode, _ checkpoint: GameCheckpoint?, world: WorldSnapshot) {
