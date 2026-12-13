@@ -1,0 +1,108 @@
+{
+  "slots": {
+    "block": {
+      "barrierblk": "bv_adb9fa6c261f3dbf",
+      "roadblkx": "bv_adb9fa6c261f3dbf"
+    },
+    "block2_high": {
+      "cranes_dyn2_cj": "bv_7b47fab860e06b9f",
+      "cuntwf": "bv_7b47fab860e06b9f"
+    },
+    "crackedgroundb": {
+      "laealpha": "bv_e5a40b623437f578"
+    },
+    "rooftiles1": {
+      "lodcunty": "bv_cc8b571396eeb5ec"
+    },
+    "dirty01": {
+      "boxybld2_sfw": "bv_35b648194a9a376e",
+      "cuntwbtxcs_t": "bv_35b648194a9a376e"
+    },
+    "des_motelsigns3": {
+      "lodcunty": "bv_9d7b6ebcbff17877"
+    },
+    "des_motelwall5": {
+      "lodcunty": "bv_5b77a9957c095a05"
+    },
+    "oak2b": {
+      "vegtresshi9b": "bv_80e61cbda58576aa"
+    },
+    "elmtreered": {
+      "tree1": "bv_d5ff22f615e0de1a"
+    }
+  },
+  "files": {
+    "bv_adb9fa6c261f3dbf": {
+      "key": "block",
+      "size": [
+        256,
+        128
+      ],
+      "peak": 255
+    },
+    "bv_7b47fab860e06b9f": {
+      "key": "block2_high",
+      "size": [
+        256,
+        128
+      ],
+      "peak": 255
+    },
+    "bv_e5a40b623437f578": {
+      "key": "crackedgroundb",
+      "size": [
+        256,
+        256
+      ],
+      "peak": 153
+    },
+    "bv_cc8b571396eeb5ec": {
+      "key": "rooftiles1",
+      "size": [
+        128,
+        128
+      ],
+      "peak": 255
+    },
+    "bv_35b648194a9a376e": {
+      "key": "dirty01",
+      "size": [
+        256,
+        256
+      ],
+      "peak": 255
+    },
+    "bv_9d7b6ebcbff17877": {
+      "key": "des_motelsigns3",
+      "size": [
+        256,
+        256
+      ],
+      "peak": 255
+    },
+    "bv_5b77a9957c095a05": {
+      "key": "des_motelwall5",
+      "size": [
+        256,
+        256
+      ],
+      "peak": 255
+    },
+    "bv_80e61cbda58576aa": {
+      "key": "oak2b",
+      "size": [
+        256,
+        256
+      ],
+      "peak": 235
+    },
+    "bv_d5ff22f615e0de1a": {
+      "key": "elmtreered",
+      "size": [
+        256,
+        256
+      ],
+      "peak": 251
+    }
+  }
+}
