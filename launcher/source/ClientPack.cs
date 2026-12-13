@@ -406,19 +406,21 @@ namespace BastionLauncher
         }
 
         // ---------- загрузка и хэши ----------
-        static void Download(string url, string target, long size, Action<long> progress)
+        static void Download(string url, string target, long size, Action<long> progress, bool world = false)
         {
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
             HttpWebRequest rq = (HttpWebRequest)WebRequest.Create(url);
             rq.UserAgent = "Bastion-Launcher-PC";
-            rq.Timeout = 30000;
-            rq.ReadWriteTimeout = 60000;
+            rq.Timeout = world ? 90000 : 30000;
+            rq.ReadWriteTimeout = world ? 120000 : 60000;
             if (GameInstaller.SendsKey(url)) rq.Headers["X-Bastion-Key"] = Secrets.DownloadKey;
             HttpWebResponse rs;
             try { rs = (HttpWebResponse)rq.GetResponse(); }
             catch (WebException ex)
             {
                 HttpWebResponse er = ex.Response as HttpWebResponse;
+                if (er != null) er.Close();
+                if (world) throw;
                 if (er != null) throw new Exception("сервер не отдал файл (HTTP " + (int)er.StatusCode + "): " + url);
                 throw new Exception("нет связи с сервером загрузки: " + ex.Message);
             }
@@ -429,13 +431,21 @@ namespace BastionLauncher
                 byte[] buf = new byte[1 << 16];
                 long total = 0, lastMb = -1;
                 int n;
-                while ((n = input.Read(buf, 0, buf.Length)) > 0)
+                while (true)
                 {
+                    try { n = input.Read(buf, 0, buf.Length); }
+                    catch (IOException ex) {
+                        if (!world) throw;
+                        throw new WebException("Загрузка прервалась.", ex, WebExceptionStatus.ReceiveFailure, null);
+                    }
+                    if (n == 0) break;
                     total += n;
                     if (total > size) throw new Exception("файл больше, чем указано в пакете: " + url);
                     output.Write(buf, 0, n);
                     if (total / 524288 != lastMb) { lastMb = total / 524288; progress(total); }
                 }
+                if (world && total != size)
+                    throw new WebException("Загрузка прервалась.", WebExceptionStatus.ReceiveFailure);
                 if (total != size) throw new Exception("загрузка оборвалась, попробуй ещё раз.");
                 progress(total);
             }
