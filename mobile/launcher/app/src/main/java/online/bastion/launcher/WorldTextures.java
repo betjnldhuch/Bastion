@@ -2,6 +2,8 @@ package online.bastion.launcher;
 
 import java.io.*;
 import java.net.*;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.zip.*;
@@ -33,6 +35,12 @@ final class WorldTextures {
         for(byte b:bytes) result.append(String.format(Locale.ROOT,"%02x",b&255));
         return result.toString();
     }
+    private static void publish(File pending,File destination) throws IOException {
+        // Both paths are in the same directory. Never expose a partially copied file.
+        Files.move(pending.toPath(),destination.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+    }
+
     static synchronized void sync(File root,File cache,Progress progress) throws Exception {
         if(root==null) throw new IOException("Не найдена папка игры.");
         String[] lines=read(open(BASE+"texture-channel/current.txt"),65536).split("\\r?\\n");
@@ -69,6 +77,10 @@ final class WorldTextures {
                 }
                 if(total!=size||!hex(digest.digest()).equals(f[2])) throw new IOException("Ошибка проверки архива.");
                 try(ZipFile zip=new ZipFile(temp)) {
+                    if(zip.size()==0) throw new IOException("Пустой пакет текстур.");
+                    // After the first replacement the old hash is no longer valid,
+                    // even if the server switches back to the previous release.
+                    Files.deleteIfExists(marker.toPath());
                     Enumeration<? extends ZipEntry> entries=zip.entries();
                     while(entries.hasMoreElements()) {
                         ZipEntry entry=entries.nextElement();
@@ -80,12 +92,17 @@ final class WorldTextures {
                                 int n;
                                 while((n=in.read(buf))!=-1) out.write(buf,0,n);
                             }
-                            if(pending.length()!=entry.getSize()||!pending.renameTo(new File(tex,entry.getName())))
+                            if(pending.length()!=entry.getSize())
                                 throw new IOException("Не удалось применить "+entry.getName());
+                            publish(pending,new File(tex,entry.getName()));
                         } finally { pending.delete(); }
                     }
                 }
-                try(OutputStream out=new FileOutputStream(marker)) { out.write(f[2].getBytes("US-ASCII")); }
+                File stamp=File.createTempFile("texture-state-",".tmp",tex);
+                try {
+                    try(OutputStream out=new FileOutputStream(stamp)) { out.write(f[2].getBytes("US-ASCII")); }
+                    publish(stamp,marker);
+                } finally { stamp.delete(); }
             } finally { temp.delete(); }
         }
     }
