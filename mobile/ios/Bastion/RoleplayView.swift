@@ -1177,9 +1177,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard let geometry = placedModels else { return desired }
             let start = geometry.convertPosition(focus, from: scene.rootNode)
             let end = geometry.convertPosition(desired, from: scene.rootNode)
-            let options: [SCNHitTestOption: Any] = [
-                .backFaceCulling: false,
-                .searchMode: SCNHitTestSearchMode.closest.rawValue
+            let options: [String: Any] = [
+                SCNHitTestOption.backFaceCulling.rawValue: false,
+                SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
             ]
             guard let hit = geometry.hitTestWithSegment(from: start, to: end, options: options).first else {
                 return desired
