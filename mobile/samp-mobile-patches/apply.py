@@ -640,6 +640,12 @@ if start < 0 or end < start:
 write(object_cpp, text[:start] + read(patch_dir / "object_material.cpp") + text[end:])
 
 hooks_render = cpp / "game/hooks.cpp"
+# Compile the audited model/texture pairs directly into the render handler.
+world_draw = read(patch_dir / "bastion_world_draw.cpp").replace(
+    '#include "bastion_routes.inc"', read(patch_dir / "bastion_routes.inc"))
+replace_exact(hooks_render, "int g_iLastRenderedObject;", world_draw + "\nint g_iLastRenderedObject;")
+replace_exact(hooks_render, "    CEntity_Render(thiz);",
+              "    BastionWorldDraw world(thiz);\n    CEntity_Render(thiz);")
 text = read(hooks_render)
 start = text.find("void (*CObject_Render)(CObjectGta* thiz);")
 end = text.find("/*((void (*)(void))(g_libGTASA + 0x5D1F48")
