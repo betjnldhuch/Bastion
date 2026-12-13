@@ -1515,6 +1515,124 @@
       "lae2newtempbx": "sanpedpawn2_M",
       "lasground_las2": "sanpedpawn2_M",
       "lashops1b_las2": "sanpedpawn2_M"
+    },
+    "santaco6": {
+      "lae2newtempbx": "santaco6_M"
+    },
+    "antenna2": {
+      "lahills_wiresnshit3": "stargate5b"
+    },
+    "sjmornfnce": {
+      "lahills_wiresnshit3": "sjmornfncea",
+      "sw_library": "sjmornfncea"
+    },
+    "mulhfenc02_la": {
+      "lahillstr_lawn": "mulhfenc02_LA_m"
+    },
+    "lasplaza8": {
+      "lashops1b_las2": "lasplaza8-m"
+    },
+    "lasplaza91": {
+      "lashops1b_las2": "lasplaza91_m"
+    },
+    "lasplaza92": {
+      "lashops1b_las2": "lasplaza92_m"
+    },
+    "sjmlawarshel": {
+      "lasxrefdockbox": "sjmlawarshela"
+    },
+    "musk5": {
+      "law_beach1": "musk5_M"
+    },
+    "grating 64hv": {
+      "libertyhi5": ""
+    },
+    "lod_demolish1": {
+      "lod_dem_sfxrf": "LOD_demolish1_M"
+    },
+    "lod_demolish2b": {
+      "lod_dem_sfxrf": "LOD_demolish2b_M"
+    },
+    "lod_demolish3": {
+      "lod_dem_sfxrf": "LOD_demolish3_M"
+    },
+    "lod_archybald1_a": {
+      "lod_sfe": "LOD_archybald1_B"
+    },
+    "lodcrkfactdem": {
+      "lod_sfse3": "LODcrkfactdemA"
+    },
+    "lounger_back": {
+      "lounger": "lounger_back_opac"
+    },
+    "recshop02_la": {
+      "melrose13_lawn": "recshop02_LA_m",
+      "sunstrans_law2": "recshop02_LA_m"
+    },
+    "melrsign05_la": {
+      "melrose15_lawn": "melrsign05_LA_m",
+      "melrosetr_lawn": "melrsign05_LA_m",
+      "sunset04_law2": "melrsign05_LA_m"
+    },
+    "melrsign06_la": {
+      "melrosetr_lawn": "melrsign06_LA_m"
+    },
+    "steel256256": {
+      "mtbfencecs_t": "ws_crossbeam1_a"
+    },
+    "donut2_rb": {
+      "munchyx": "donut2_m_rb"
+    },
+    "snpedmat9": {
+      "oldshops_las": "snpedmat9_M"
+    },
+    "ripcord": {
+      "paracx": "ripcordA"
+    },
+    "strings": {
+      "paracx": "stringsA"
+    },
+    "gen_crain_mast": {
+      "piera_law2": "Gen_Crain_Mast_A",
+      "pierc_law2": "Gen_Crain_Mast_A"
+    },
+    "pierfenc_law2": {
+      "pierb_law2": "pierfenc_LAw2_m",
+      "pierc_law2": "pierfenc_LAw2_m"
+    },
+    "tislandbanister": {
+      "pirateland": "tislandbanister_a",
+      "pirateship01": "tislandbanister_a"
+    },
+    "rodesign01_la": {
+      "rodeo01_law2": "rodesign01_LA_m",
+      "rodeo02_law2": "rodesign01_LA_m",
+      "rodeo05_law2": "rodesign01_LA_m",
+      "rodeot01_law2": "rodesign01_LA_m"
+    },
+    "roulette_glow": {
+      "roulx": "roulette_glowA"
+    },
+    "cj_shopdoor1": {
+      "shop_doors": "CJ_SHOPDOOR1_a"
+    },
+    "newall8-1blue": {
+      "shops2_law": "ornatefencea",
+      "tempo22_law": "ornatefencea"
+    },
+    "sanpednhusd1": {
+      "snpedhusxref": "sanpednhusd1_M"
+    },
+    "formumsgn_lae2": {
+      "stadium_lae2": "formumsgn_lae2"
+    },
+    "neon": {
+      "station_sfse": "neona",
+      "vegasneon": "neona",
+      "vgnfremnt2": "neona",
+      "vgnvrock": "neona",
+      "vgseneonwires": "neona",
+      "vgssairport": "neona"
     }
   },
   "sources": {
