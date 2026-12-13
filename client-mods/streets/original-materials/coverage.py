@@ -17,6 +17,7 @@ def main():
     inventory = json.loads((root / "inventory.json").read_bytes())
     variants = json.loads((root / "variants.json").read_bytes())["slots"]
     extra = json.loads((root / "mobile-variants.json").read_bytes())["slots"]
+    opacity = json.loads((root / "opacity-ranges.json").read_bytes())
     with ZipFile(args.archive) as archive:
         files = set(archive.namelist())
     missing = {}
@@ -25,6 +26,8 @@ def main():
         pc = {f"PC/pack/models/gta3.img/{dictionary}.txd/{name}.tex" for name,dictionary,*_ in slots}
         ids = {variants[key][d]["id"] for _, d, *_ in slots} if key in variants else {key}
         ids.update(extra.get(key, {}).values())
+        if key in opacity:
+            ids.update(opacity[key]["overrides"].values())
         mobile = {f"Android/SAMP/bastion/tex/{token}.btx" for token in ids}
         if mobile <= files and pc <= files:
             continue

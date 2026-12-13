@@ -1,0 +1,776 @@
+{
+  "aztecas": {
+    "default": [
+      0,
+      204
+    ],
+    "ranges": {
+      "tags_laazteca": [
+        0,
+        204
+      ]
+    },
+    "overrides": {}
+  },
+  "berrybush1": {
+    "default": [
+      0,
+      251
+    ],
+    "ranges": {
+      "gtatreeshi": [
+        0,
+        251
+      ]
+    },
+    "overrides": {}
+  },
+  "cedar2": {
+    "default": [
+      0,
+      247
+    ],
+    "ranges": {
+      "gtatreeshifir": [
+        0,
+        247
+      ]
+    },
+    "overrides": {}
+  },
+  "cedarbare": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "tree2": [
+        0,
+        249
+      ],
+      "tree2prc": [
+        0,
+        255
+      ]
+    },
+    "overrides": {
+      "tree2": "bv_367d3af973120a29"
+    }
+  },
+  "cedarwee": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "tree2": [
+        0,
+        245
+      ],
+      "tree2prc": [
+        0,
+        255
+      ]
+    },
+    "overrides": {
+      "tree2": "bv_3c689c3796513d51"
+    }
+  },
+  "dt_overwire_t": {
+    "default": [
+      0,
+      238
+    ],
+    "ranges": {
+      "cables_sfe": [
+        0,
+        238
+      ],
+      "cables_sfw": [
+        0,
+        238
+      ],
+      "pier_law": [
+        0,
+        238
+      ]
+    },
+    "overrides": {}
+  },
+  "frontyard": {
+    "default": [
+      0,
+      204
+    ],
+    "ranges": {
+      "tags2_lalae": [
+        0,
+        204
+      ],
+      "tags_lafront": [
+        0,
+        204
+      ]
+    },
+    "overrides": {}
+  },
+  "grove": {
+    "default": [
+      0,
+      204
+    ],
+    "ranges": {
+      "tags2_lalae": [
+        0,
+        204
+      ],
+      "tags_laazteca": [
+        0,
+        204
+      ],
+      "tags_lafront": [
+        0,
+        204
+      ],
+      "tags_lakilo": [
+        0,
+        204
+      ],
+      "tags_larifa": [
+        0,
+        204
+      ],
+      "tags_larollin": [
+        0,
+        204
+      ],
+      "tags_laseville": [
+        0,
+        204
+      ],
+      "tags_latemple": [
+        0,
+        204
+      ],
+      "tags_lavagos": [
+        0,
+        204
+      ]
+    },
+    "overrides": {}
+  },
+  "kilotray": {
+    "default": [
+      0,
+      204
+    ],
+    "ranges": {
+      "tags_lakilo": [
+        0,
+        204
+      ]
+    },
+    "overrides": {}
+  },
+  "nitwin01_la": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "nitelites_lae2": [
+        0,
+        255
+      ],
+      "nitewin_lan": [
+        0,
+        255
+      ]
+    },
+    "overrides": {}
+  },
+  "oakleaf1": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "gta_proc_grassland": [
+        0,
+        255
+      ],
+      "gtatreesh": [
+        0,
+        247
+      ]
+    },
+    "overrides": {
+      "gtatreesh": "bv_6b77270a5c8a399f"
+    }
+  },
+  "oakleaf2": {
+    "default": [
+      0,
+      247
+    ],
+    "ranges": {
+      "gtatreesh": [
+        0,
+        247
+      ]
+    },
+    "overrides": {}
+  },
+  "pinebranch2": {
+    "default": [
+      0,
+      249
+    ],
+    "ranges": {
+      "gtatreesh": [
+        0,
+        249
+      ]
+    },
+    "overrides": {}
+  },
+  "railmesh_64": {
+    "default": [
+      71,
+      255
+    ],
+    "ranges": {
+      "libertyhi": [
+        71,
+        255
+      ],
+      "wastebin": [
+        68,
+        255
+      ]
+    },
+    "overrides": {
+      "wastebin": "bv_65b816bd66234618"
+    }
+  },
+  "rollin": {
+    "default": [
+      0,
+      204
+    ],
+    "ranges": {
+      "tags_larollin": [
+        0,
+        204
+      ]
+    },
+    "overrides": {}
+  },
+  "seville": {
+    "default": [
+      0,
+      204
+    ],
+    "ranges": {
+      "tags_laseville": [
+        0,
+        204
+      ]
+    },
+    "overrides": {}
+  },
+  "sfnitewindows": {
+    "default": [
+      85,
+      221
+    ],
+    "ranges": {
+      "nitelites": [
+        85,
+        221
+      ],
+      "sfwngtlites": [
+        85,
+        221
+      ],
+      "vgsenitwin": [
+        85,
+        221
+      ]
+    },
+    "overrides": {}
+  },
+  "sl_dtwinlights1": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "nightlights1_lan2": [
+        0,
+        255
+      ],
+      "nightlights1_law2": [
+        0,
+        255
+      ],
+      "nitelites_lae2": [
+        0,
+        255
+      ],
+      "nitelites_law": [
+        0,
+        255
+      ],
+      "nitewin_lan": [
+        0,
+        255
+      ],
+      "sunstr_lawn": [
+        0,
+        255
+      ]
+    },
+    "overrides": {}
+  },
+  "sl_dtwinlights2": {
+    "default": [
+      17,
+      255
+    ],
+    "ranges": {
+      "nightlts_lae": [
+        17,
+        255
+      ],
+      "vgsnnitwin": [
+        17,
+        255
+      ]
+    },
+    "overrides": {}
+  },
+  "sl_dtwinlights3": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "nightlights1_lan2": [
+        0,
+        255
+      ]
+    },
+    "overrides": {}
+  },
+  "sl_griddyfence_sml": {
+    "default": [
+      0,
+      238
+    ],
+    "ranges": {
+      "cityhall_tr_lan": [
+        0,
+        238
+      ]
+    },
+    "overrides": {}
+  },
+  "sm_agave_1": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "airportdetail": [
+        0,
+        255
+      ],
+      "arprtxxref_las": [
+        0,
+        255
+      ],
+      "beach_las": [
+        0,
+        255
+      ],
+      "beach_las2": [
+        0,
+        255
+      ],
+      "beacliff_law2": [
+        0,
+        255
+      ],
+      "burnsalpha": [
+        0,
+        255
+      ],
+      "cinemart_alpha": [
+        0,
+        255
+      ],
+      "cityhall_tr_lan": [
+        0,
+        255
+      ],
+      "civic01_lan": [
+        0,
+        255
+      ],
+      "civic02_lan": [
+        0,
+        255
+      ],
+      "ctscene_las": [
+        0,
+        255
+      ],
+      "fosterflowers": [
+        0,
+        255
+      ],
+      "griffobs_las": [
+        0,
+        255
+      ],
+      "gta_deserttrees": [
+        0,
+        253
+      ],
+      "gta_procdesert": [
+        0,
+        255
+      ],
+      "hub_alpha": [
+        0,
+        255
+      ],
+      "idlewood6_tr": [
+        0,
+        255
+      ],
+      "lae2coast_alpha": [
+        0,
+        255
+      ],
+      "laealpha": [
+        0,
+        255
+      ],
+      "lanblokc": [
+        0,
+        255
+      ],
+      "lawalphav": [
+        0,
+        255
+      ],
+      "lawnbush": [
+        0,
+        255
+      ],
+      "rodeo04_law2": [
+        0,
+        255
+      ],
+      "sunstrans_law2": [
+        0,
+        255
+      ],
+      "vegashse5": [
+        0,
+        255
+      ],
+      "vegashse6": [
+        0,
+        255
+      ],
+      "vegashse7": [
+        0,
+        255
+      ],
+      "vegassvehse7": [
+        0,
+        255
+      ],
+      "vgnglfcrse1": [
+        0,
+        255
+      ],
+      "vgsscollege": [
+        0,
+        255
+      ],
+      "vgssland03": [
+        0,
+        255
+      ],
+      "vgsswarehse01": [
+        0,
+        255
+      ],
+      "wiresetc2_las": [
+        0,
+        255
+      ],
+      "wiresetc_las": [
+        0,
+        255
+      ],
+      "wiresetc_las2": [
+        0,
+        255
+      ]
+    },
+    "overrides": {
+      "gta_deserttrees": "bv_e4798d631ae345fa"
+    }
+  },
+  "sm_redwood_branch": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "gta_tree_pine": [
+        0,
+        253
+      ],
+      "mtbtrackcs_t": [
+        0,
+        255
+      ]
+    },
+    "overrides": {
+      "gta_tree_pine": "bv_d690fa4f4a897637"
+    }
+  },
+  "telewireslong": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "beafron2_law2": [
+        0,
+        255
+      ],
+      "cunte_wires": [
+        0,
+        238
+      ],
+      "cw_wires2cs_t": [
+        0,
+        238
+      ],
+      "des_stwnsigns1": [
+        0,
+        238
+      ],
+      "des_wires": [
+        0,
+        238
+      ],
+      "desn2_alphabits": [
+        0,
+        238
+      ],
+      "eastlstr2_lae2": [
+        0,
+        238
+      ],
+      "eastlstr_lae2": [
+        0,
+        238
+      ],
+      "hub_alpha": [
+        0,
+        238
+      ],
+      "lae2_alphabits": [
+        0,
+        238
+      ],
+      "lae2coast_alpha": [
+        0,
+        238
+      ],
+      "laealpha": [
+        0,
+        238
+      ],
+      "lahillstr_lawn": [
+        0,
+        238
+      ],
+      "mulveg2lahills": [
+        0,
+        238
+      ],
+      "pierb_law2": [
+        0,
+        255
+      ],
+      "telewirelawn": [
+        0,
+        238
+      ],
+      "wires_sfs": [
+        0,
+        238
+      ]
+    },
+    "overrides": {
+      "cunte_wires": "bv_fcb86158abab4db2",
+      "cw_wires2cs_t": "bv_fcb86158abab4db2",
+      "des_stwnsigns1": "bv_fcb86158abab4db2",
+      "des_wires": "bv_fcb86158abab4db2",
+      "desn2_alphabits": "bv_fcb86158abab4db2",
+      "eastlstr2_lae2": "bv_fcb86158abab4db2",
+      "eastlstr_lae2": "bv_fcb86158abab4db2",
+      "hub_alpha": "bv_fcb86158abab4db2",
+      "lae2_alphabits": "bv_fcb86158abab4db2",
+      "lae2coast_alpha": "bv_fcb86158abab4db2",
+      "laealpha": "bv_fcb86158abab4db2",
+      "lahillstr_lawn": "bv_fcb86158abab4db2",
+      "mulveg2lahills": "bv_fcb86158abab4db2",
+      "telewirelawn": "bv_fcb86158abab4db2",
+      "wires_sfs": "bv_fcb86158abab4db2"
+    }
+  },
+  "telewireslong2": {
+    "default": [
+      0,
+      255
+    ],
+    "ranges": {
+      "cunte_wires": [
+        0,
+        255
+      ],
+      "cuntywire": [
+        0,
+        238
+      ],
+      "des_stwnsigns1": [
+        0,
+        255
+      ],
+      "des_wires": [
+        0,
+        255
+      ],
+      "desn2_alphabits": [
+        0,
+        255
+      ],
+      "lae2coast_alpha": [
+        0,
+        255
+      ],
+      "laealpha": [
+        0,
+        255
+      ],
+      "sunstrans_law2": [
+        0,
+        255
+      ],
+      "wiresetc2_las": [
+        0,
+        238
+      ],
+      "wiresetc_las": [
+        0,
+        238
+      ],
+      "wiresetc_las2": [
+        0,
+        238
+      ]
+    },
+    "overrides": {
+      "cuntywire": "bv_7e2e05f9e0de9322",
+      "wiresetc2_las": "bv_7e2e05f9e0de9322",
+      "wiresetc_las": "bv_7e2e05f9e0de9322",
+      "wiresetc_las2": "bv_7e2e05f9e0de9322"
+    }
+  },
+  "temple": {
+    "default": [
+      0,
+      204
+    ],
+    "ranges": {
+      "tags_latemple": [
+        0,
+        204
+      ]
+    },
+    "overrides": {}
+  },
+  "vagos": {
+    "default": [
+      0,
+      204
+    ],
+    "ranges": {
+      "tags_lavagos": [
+        0,
+        204
+      ]
+    },
+    "overrides": {}
+  },
+  "wire2": {
+    "default": [
+      0,
+      187
+    ],
+    "ranges": {
+      "bball_hpx": [
+        0,
+        187
+      ],
+      "cuntplntfnce": [
+        0,
+        187
+      ],
+      "santamonhus": [
+        0,
+        187
+      ],
+      "santamonhus1": [
+        0,
+        187
+      ],
+      "vgsbballnet1": [
+        0,
+        187
+      ],
+      "vgwestrailrd": [
+        0,
+        187
+      ]
+    },
+    "overrides": {}
+  },
+  "wslod_elecfence": {
+    "default": [
+      68,
+      255
+    ],
+    "ranges": {
+      "lod_sfs2": [
+        68,
+        255
+      ],
+      "lod_sfse": [
+        68,
+        255
+      ]
+    },
+    "overrides": {}
+  }
+}

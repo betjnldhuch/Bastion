@@ -563,6 +563,33 @@ signature=stamp.hexdigest().encode()
 for key, masks in {**mesh_masks, **world_assets['masks']}.items():
     for name, dictionary, *_ in inventory[key]:
         encoder.MASK_NAMES[name] = next((value for value in masks.values() if value), name)
+opacity = json.loads((root/'opacity-ranges.json').read_bytes())
+
+
+def adjust_opacity(image, limits):
+    channel = image.getchannel('A')
+    low, high = channel.getextrema()
+    floor, peak = limits
+    if not 0 <= floor < peak <= 255 or low == high:
+        raise ValueError(f'Invalid opacity mapping: {(low, high)} to {limits}')
+    if (low, high) == (floor, peak):
+        return image
+    adjusted = image.copy()
+    adjusted.putalpha(channel.point([
+        round(floor + (value - low) * (peak - floor) / (high - low))
+        for value in range(256)
+    ]))
+    return adjusted
+
+
+def mobile_opacity(image, limits):
+    mobile = image.copy()
+    mobile.thumbnail((256, 256), Image.Resampling.LANCZOS)
+    mobile = adjust_opacity(mobile, limits)
+    body = zlib.compress(mobile.tobytes(), 9)
+    return struct.pack('<4sIII', b'BTX1', *mobile.size, len(body)) + body
+
+
 reused=0
 with ExitStack() as stack:
     previous=None
@@ -612,7 +639,23 @@ with ExitStack() as stack:
             z.writestr(source_name,source_bytes)
             if family!='lod' and len([s for s in swatches if s[0]==family])<3:swatches.append((family,key,im.resize((168,144))))
             mobile_name='Android/SAMP/bastion/tex/'+key+'.btx'
-            if cached:
+            if key in opacity:
+                spec = opacity[key]
+                if set(spec['ranges']) != {slot[1] for slot in slots}:
+                    raise ValueError(f'Missing opacity range for {key}')
+                mobile = mobile_opacity(im, spec['default'])
+                overrides = {}
+                for dictionary, limits in spec['ranges'].items():
+                    token = spec['overrides'].get(dictionary)
+                    if limits == spec['default'] and token is None:
+                        continue
+                    if not token or not re.fullmatch(r'bv_[a-f0-9]{16}', token):
+                        raise ValueError((key, dictionary, token))
+                    if overrides.setdefault(token, limits) != limits:
+                        raise ValueError(f'Conflicting opacity for {token}')
+                for token, limits in overrides.items():
+                    z.writestr('Android/SAMP/bastion/tex/' + token + '.btx', mobile_opacity(im, limits))
+            elif cached:
                 mobile=previous.read(mobile_name)
                 reused+=1
             else:
@@ -621,7 +664,7 @@ with ExitStack() as stack:
             z.writestr(mobile_name,mobile)
             for n in set(t[0] for t in slots):
                 paths=[f'PC/pack/models/gta3.img/{d}.txd/{n}.tex' for name,d,*_ in slots if name==n]
-                old_path=next((p for p in paths if cached and key not in source_aspects and p in previous.NameToInfo
+                old_path=next((p for p in paths if cached and key not in opacity and key not in source_aspects and p in previous.NameToInfo
                                and not (key=='rooftiles1' and '/lodcunty.txd/' in p)),None)
                 if key in world_assets['masks']:
                     payload=native_rgba(n,'',im,0x1106,encoder.RW_VERSION)
@@ -661,7 +704,16 @@ with ExitStack() as stack:
                                 variant = im.copy()
                                 variant.putalpha(channel.point([min(255,round(value*limit/peak)) for value in range(256)]))
                                 native = native_rgba(n,mask.decode('ascii'),variant,0x1106,encoder.RW_VERSION)
+                    if key in opacity:
+                        adjusted = adjust_opacity(im, opacity[key]['ranges'][d])
+                        if adjusted is not im:
+                            if native[100:104] == b'DXT5':
+                                native = refine_cutout_alpha(native, adjusted, optimize_mesh=key in mesh_masks)
+                            else:
+                                mask_name = native[64:96].rstrip(bytes(1)).decode('ascii')
+                                native = native_rgba(n, mask_name, adjusted, 0x1106, encoder.RW_VERSION)
                     z.writestr('PC/pack/models/gta3.img/'+d+'.txd/'+n+'.tex',native);entries.append([key,d])
+    z.write(root/'opacity-ranges.json', 'source/opacity-ranges.json')
     import variant_materials
     variant_materials.package(root,inventory,z,encoder,native_rgba,entries)
     count=len(set(d for k,d in entries))
