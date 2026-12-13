@@ -72,7 +72,7 @@ final class WorldTextures {
                     Enumeration<? extends ZipEntry> entries=zip.entries();
                     while(entries.hasMoreElements()) {
                         ZipEntry entry=entries.nextElement();
-                        if(!entry.getName().matches("[A-Za-z0-9_#@() -]{1,31}\\.btx")||entry.getSize()<16||entry.getSize()>33554432)
+                        if(!entry.getName().matches("[A-Za-z0-9_#@() '&\\]-]{1,31}\\.btx")||entry.getSize()<16||entry.getSize()>33554432)
                             throw new IOException("Некорректная запись текстуры.");
                         File pending=File.createTempFile("texture-",".tmp",tex);
                         try {
