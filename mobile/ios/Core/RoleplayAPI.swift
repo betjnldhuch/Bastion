@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -354,7 +357,12 @@ enum RoleplayShortcut: String, CaseIterable {
     }
 }
 
-struct JoinRequest: Encodable { let nick, serverPassword, installation: String }
+struct JoinRequest: Encodable {
+    let nick, serverPassword, installation: String
+    #if canImport(CryptoKit)
+    let signedRequests = true
+    #endif
+}
 struct EmptyRequest: Encodable { }
 struct DialogRequest: Encodable {
     let id, revision, sequence, row: Int
@@ -387,7 +395,11 @@ enum PlayerOrientation {
 
 struct MoveRequest: Encodable { let dx, dy: Double; let sequence: Int }
 struct DriveRequest: Encodable { let action: String; let dx, dy: Double; let sequence: Int }
-struct GameLogin: Decodable { let token: String; let state: WorldSnapshot }
+struct GameLogin: Decodable {
+    let token: String
+    let signingKey: String?
+    let state: WorldSnapshot
+}
 struct EmptyResponse: Decodable { }
 struct GameFailure: Error, LocalizedError {
     let code: Int
@@ -404,9 +416,13 @@ private final class SameServer: NSObject, URLSessionTaskDelegate, @unchecked Sen
     }
 }
 
-final class RoleplayAPI {
+actor RoleplayAPI {
     let endpoint: RoleplayEndpoint
     private let session: URLSession
+    #if canImport(CryptoKit)
+    private var signingKey: SymmetricKey?
+    private var counter: UInt64 = 0
+    #endif
     init(_ endpoint: RoleplayEndpoint) {
         self.endpoint = endpoint
         let config = URLSessionConfiguration.ephemeral
@@ -419,6 +435,15 @@ final class RoleplayAPI {
     }
     deinit { session.invalidateAndCancel() }
 
+    func join(_ request: JoinRequest) async throws -> GameLogin {
+        let login = try await post("join", body: request, as: GameLogin.self)
+        #if canImport(CryptoKit)
+        signingKey = login.signingKey.map { SymmetricKey(data: Data($0.utf8)) }
+        counter = 0
+        #endif
+        return login
+    }
+
     func post<Body: Encodable, Output: Decodable>(_ operation: String, token: String? = nil,
                                                   body: Body, as: Output.Type) async throws -> Output {
         let base = endpoint.url.appendingPathComponent("bastion/v1")
@@ -426,7 +451,18 @@ final class RoleplayAPI {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        request.httpBody = try JSONEncoder().encode(body)
+        let payload = try JSONEncoder().encode(body)
+        request.httpBody = payload
+        #if canImport(CryptoKit)
+        if token != nil, let signingKey {
+            counter += 1
+            var data = Data("bastion/v1/\(operation)\n\(counter)\n".utf8)
+            data.append(payload)
+            let mac = HMAC<SHA256>.authenticationCode(for: data, using: signingKey)
+            let hex = mac.map { String(format: "%02x", $0) }.joined()
+            request.setValue("\(counter).\(hex)", forHTTPHeaderField: "X-Bastion-Proof")
+        }
+        #endif
         #if canImport(Darwin)
         let (data, response) = try await session.data(for: request)
         #else

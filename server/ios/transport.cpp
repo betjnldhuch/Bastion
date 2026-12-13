@@ -28,6 +28,12 @@ bool Transport::start(const char* bind, int port, const char* cert, const char* 
         call->port = req.remote_port;
         auto auth = req.get_header_value("Authorization");
         if (auth.size() == 71 && auth.compare(0, 7, "Bearer ") == 0) call->token = auth.substr(7);
+        // Verify the exact bytes sent by the client, not re-encoded JSON.
+        auto proof = req.get_header_value("X-Bastion-Proof");
+        if (!proof.empty() && proof.size() <= 85 && req.get_header_value_count("X-Bastion-Proof") == 1) {
+            call->proof = std::move(proof);
+            call->rawBody = req.body;
+        }
         call->data = std::move(data);
         call->deadline = Clock::now() + std::chrono::seconds(4);
         auto future = call->reply.get_future();

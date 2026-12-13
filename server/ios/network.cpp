@@ -7,6 +7,8 @@
 #include <Server/Components/Vehicles/vehicles.hpp>
 #include <bitstream.hpp>
 #include <openssl/rand.h>
+#include <openssl/hmac.h>
+#include <cstdint>
 #include "transport.hpp"
 #include "text.hpp"
 #include "walk_sector.hpp"
@@ -35,13 +37,38 @@ bool matchesBan(const std::string& rule, const std::string& address) {
     auto star = rule.find('*');
     return star == std::string::npos ? rule == address : address.compare(0, star, rule, 0, star) == 0;
 }
+std::string hexSHA256(const unsigned char (&bytes)[32]) {
+    const char digits[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(64);
+    for (auto b : bytes) { result += digits[b >> 4]; result += digits[b & 15]; }
+    return result;
+}
 std::string makeToken() {
     unsigned char bytes[32];
     if (RAND_bytes(bytes, sizeof(bytes)) != 1) return {};
-    const char digits[] = "0123456789abcdef";
-    std::string token;
-    for (auto b : bytes) { token += digits[b >> 4]; token += digits[b & 15]; }
-    return token;
+    return hexSHA256(bytes);
+}
+
+// This counter covers every HTTP request. The game sequence still counts only actions.
+std::optional<uint64_t> signedCounter(const Call& call, const std::string& key) {
+    const auto dot = call.proof.find('.');
+    if (dot == std::string::npos || dot == 0 || call.proof[0] == '0' || call.proof.size() != dot + 65)
+        return std::nullopt;
+    uint64_t counter = 0;
+    const auto* end = call.proof.data() + dot;
+    auto parsed = std::from_chars(call.proof.data(), end, counter);
+    if (parsed.ec != std::errc{} || parsed.ptr != end) return std::nullopt;
+
+    const auto message = "bastion/v1/" + call.operation + "\n" + call.proof.substr(0, dot) + "\n" + call.rawBody;
+    unsigned char mac[32];
+    unsigned int length = 0;
+    if (!HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
+              reinterpret_cast<const unsigned char*>(message.data()), message.size(), mac, &length)
+        || length != sizeof(mac)) return std::nullopt;
+    const auto expected = hexSHA256(mac);
+    if (CRYPTO_memcmp(expected.data(), end + 1, expected.size()) != 0) return std::nullopt;
+    return counter;
 }
 bool playing(IPlayer& p) { return p.getState() == PlayerState_Spawned || p.getState() == PlayerState_OnFoot; }
 // Remote drivers and passengers are visible too; this does not enable native driving.
@@ -54,7 +81,8 @@ Json playerHeading(IPlayer& p) {
 }
 
 struct Session {
-    std::string token, address;
+    std::string token, address, joinAddress, signingKey;
+    uint64_t lastCounter = 0, networkChanges = 0;
     Clock::time_point touched = Clock::now(), lastSync{}, lastAction{}, lastMove{};
     Vector3 walkInput{0};
     Clock::time_point inputAt{};
@@ -298,6 +326,7 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         auto* available=availableCar(p,s);
         return {{"nick",plain(p.getName())},{"spawned",spawned},{"x",pos.x},{"y",pos.y},{"z",pos.z},
                 {"dialog",dialog},{"messages",s.messages},{"nearby",nearby},{"sequence",s.sequence},
+                {"networkChanges",s.networkChanges},
                 {"virtualWorld",p.getVirtualWorld()},{"interior",p.getInterior()},
                 {"heading",playerHeading(p)},{"skin",p.getSkin()},
                 {"canKey",canKey(p,s)},{"canMove",canMove(p,s)},{"vehicles",vehicles},
@@ -345,19 +374,26 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         auto* allow = config.getBool("network.allow_037_clients");
         auto* artwork = config.getBool("artwork.enable");
         if (artwork && *artwork && (!allow || !*allow)) return errorReply(403,"Сервер требует другой набор игровых моделей.");
+        const bool signRequests = call.data.value("signedRequests", false);
         auto token = makeToken();
-        if (token.empty()) return errorReply(503,"Не удалось открыть сессию.");
+        auto signingKey = signRequests ? makeToken() : std::string();
+        if (token.empty() || (signRequests && signingKey.empty()))
+            return errorReply(503,"Не удалось открыть сессию.");
         auto [result,p] = core_->getPlayers().requestPlayer(data,params);
         if (result!=NewConnectionResult_Success || !p) return errorReply(409,"Ник уже занят или сервер отклонил вход.");
         auto& s = sessions_[p->getID()];
-        s.token=token; s.address=call.address;
+        s.token = token;
+        s.address = s.joinAddress = call.address;
+        s.signingKey = std::move(signingKey);
         networkEventDispatcher.dispatch(&NetworkEventHandler::onPeerConnect,*p);
         if (!s.kicked) {
             NetworkBitStream bs; bs.writeUINT16(0);
             receive(*p,ChooseClass,bs);
         }
         if (s.kicked) { drop(p->getID(),PeerDisconnectReason_Kicked); return errorReply(403,"Сервер отклонил вход."); }
-        return {200,{{"token",token},{"state",snapshot(*p,s)}}};
+        Json login = {{"token",token},{"state",snapshot(*p,s)}};
+        if (signRequests) login["signingKey"] = s.signingKey;
+        return {200,std::move(login)};
     }
 
     Reply perform(Call& call) {
@@ -370,16 +406,28 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         if (it==sessions_.end()) return errorReply(401,"Сессия завершена. Войди снова.");
         const int id=it->first;
         auto& s=it->second;
-        // A new HTTPS connection can arrive via a different network. Never
-        // refresh the idle timer or apply an action from an unbound address.
-        if (s.address!=call.address) {
+        if (!s.signingKey.empty()) {
+            auto counter = signedCounter(call, s.signingKey);
+            if (!counter) return errorReply(401,"Сервер отклонил подпись сессии.");
+            if (*counter <= s.lastCounter) return errorReply(409,"Запрос устарел. Обнови состояние.");
+            s.lastCounter = *counter;
+        } else if (s.address != call.address) {
             return {401,{{"reason","address_changed"},
                          {"error","Сменился адрес подключения. Вернись в прежнюю сеть или войди заново."}}};
         }
-        s.touched=Clock::now();
         if (call.operation=="leave") { drop(id,PeerDisconnectReason_Quit); return {200,Json::object()}; }
         auto* p=core_->getPlayers().get(id);
-        if (!p || banned(call.address)) { drop(id,PeerDisconnectReason_Kicked); return errorReply(403,"Доступ закрыт."); }
+        // open.mp keeps the peer's original address. Retain its restrictions after roaming.
+        if (!p || banned(call.address) || (s.joinAddress != call.address && banned(s.joinAddress))
+            || (s.address != call.address && s.address != s.joinAddress && banned(s.address))) {
+            drop(id,PeerDisconnectReason_Kicked);
+            return errorReply(403,"Доступ закрыт.");
+        }
+        if (s.address != call.address) {
+            s.address = call.address;
+            ++s.networkChanges;
+        }
+        s.touched=Clock::now();
         if (call.operation=="state") return {200,snapshot(*p,s)};
         auto sequence=call.data.value("sequence",-1);
         if (sequence==s.sequence && sequence>0) return {200,snapshot(*p,s)};
@@ -768,7 +816,10 @@ public:
     void ban(const BanEntry& b,Milliseconds expire=Milliseconds(0)) override {
         auto rule=plain(b.address);
         temporaryBans_[rule]=expire.count()>0?Clock::now()+expire:Clock::time_point::max();
-        for (auto& entry:sessions_) if(matchesBan(rule,entry.second.address)) entry.second.kicked=true;
+        for (auto& entry : sessions_) {
+            auto& session = entry.second;
+            if (matchesBan(rule, session.address) || matchesBan(rule, session.joinAddress)) session.kicked = true;
+        }
     }
     void unban(const BanEntry& b) override { temporaryBans_.erase(plain(b.address)); }
     void update() override {}
