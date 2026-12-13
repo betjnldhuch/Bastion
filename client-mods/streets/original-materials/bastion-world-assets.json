@@ -1978,6 +1978,32 @@
     },
     "averysigneon2a_256": {
       "vgnfremntsgn": "averysigneon2_256"
+    },
+    "crackedgroundb": {
+      "airportgnd_sfse": "crackedgroundba",
+      "cityhall_tr_lan": "crackedgroundba",
+      "crparkgm_lan2": "crackedgroundba",
+      "ctscene_las": "crackedgroundba",
+      "cunte_wires": "crackedgroundba",
+      "desn2_alphabits": "crackedgroundba",
+      "eastlstr_lae2": "crackedgroundba",
+      "laealpha": "crackedgroundba",
+      "telewirelawn": "crackedgroundba",
+      "wiresetc2_las": "crackedgroundba",
+      "wiresetc_las": "crackedgroundba",
+      "wiresetc_las2": "crackedgroundba",
+      "xenon_sfse": "crackedgroundba"
+    },
+    "oak2b": {
+      "gta_proc_grassland": "oak2ba",
+      "vegtresshi9b": ""
+    },
+    "elmtreered": {
+      "tree1": "",
+      "tree1prc": "elmtreeredA"
+    },
+    "ganggraf01_la_m": {
+      "wiresetc_las2": "ganggraf01_LA"
     }
   },
   "sources": {
@@ -2012,5 +2038,30 @@
     "bst_vault_door": "bank/src/bank_vault_door.png",
     "bst_warehouse": "markers/src/warehouse.png",
     "bst_ballas_tag": "gangs/src/ballas_graffiti.png"
+  },
+  "alpha_maxima": {
+    "crackedgroundb": {
+      "airportgnd_sfse": 204,
+      "cityhall_tr_lan": 204,
+      "crparkgm_lan2": 204,
+      "ctscene_las": 204,
+      "cunte_wires": 204,
+      "desn2_alphabits": 204,
+      "eastlstr_lae2": 204,
+      "laealpha": 153,
+      "telewirelawn": 204,
+      "wiresetc2_las": 204,
+      "wiresetc_las": 204,
+      "wiresetc_las2": 204,
+      "xenon_sfse": 204
+    },
+    "oak2b": {
+      "gta_proc_grassland": 238,
+      "vegtresshi9b": 235
+    },
+    "elmtreered": {
+      "tree1": 251,
+      "tree1prc": 255
+    }
   }
 }

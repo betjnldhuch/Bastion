@@ -649,7 +649,18 @@ with ExitStack() as stack:
                         native = encoder.encode_street_image(n,distant)
                     if key in native_masks:
                         mask = native_masks[key][d].encode('ascii')
-                        native = payload[:64] + mask.ljust(32,b'\0') + payload[96:]
+                        native = native[:64] + mask.ljust(32,b'\0') + native[96:]
+                        # RenderWare dictionaries can use the same silhouette at different opacity.
+                        if key in world_assets.get('alpha_maxima', {}):
+                            limit = world_assets['alpha_maxima'][key][d]
+                            channel = im.getchannel('A')
+                            peak = channel.getextrema()[1]
+                            if not 0 < limit <= peak:
+                                raise ValueError(f'Invalid opacity for {key} in {d}')
+                            if peak != limit:
+                                variant = im.copy()
+                                variant.putalpha(channel.point([min(255,round(value*limit/peak)) for value in range(256)]))
+                                native = native_rgba(n,mask.decode('ascii'),variant,0x1106,encoder.RW_VERSION)
                     z.writestr('PC/pack/models/gta3.img/'+d+'.txd/'+n+'.tex',native);entries.append([key,d])
     count=len(set(d for k,d in entries))
     z.write(repo.parent/'streets/Install-PC.ps1','PC/Install-PC.ps1')
