@@ -523,6 +523,10 @@ recipes['matched_layout'] = tuple(matched_layouts)
 recipes['lod']=sorted(aliases)
 # Each new opaque batch declares its inventory keys in one manifest.
 batch_manifests = sorted((root / 'batches').glob('*.json'))
+# UV coordinates are normalized. These opaque materials have the same
+# layout at multiple aspect ratios. Android has one lookup per name.
+source_aspects = {'block': 1, 'block2_high': 1, 'dirty01': 0.5,
+                  'des_motelsigns3': 0.5, 'des_motelwall5': 2}
 batch_families = set()
 claimed = {key for keys in recipes.values() for key in keys}
 for manifest in batch_manifests:
@@ -536,7 +540,9 @@ for manifest in batch_manifests:
         slots = inventory[key]
         with Image.open(src / (key + '.png')) as image:
             if (image.format != 'PNG' or image.mode != 'RGB' or 'transparency' in image.info or not slots
-                    or any(alpha or image.width * h != image.height * w for _, _, w, h, alpha in slots)):
+                    or any(alpha for _, _, _, _, alpha in slots)
+                    or any(image.width / image.height != source_aspects.get(key, w / h)
+                           for _, _, w, h, _ in slots)):
                 raise ValueError(f'{manifest.name}: incompatible opaque PNG for {key}')
         claimed.add(key)
     batch_families.add(family)
@@ -571,6 +577,10 @@ with ExitStack() as stack:
             alpha = family in ('wire_mesh','plant_cutout','metal_mesh','world_cutout')
             if not slots or any(bool(t[4]) != alpha for t in slots):continue
             ratios={round(t[2]/t[3],5) for t in slots}
+            if key in source_aspects:
+                if source_aspects[key] not in ratios or not ratios <= {0.5, 1, 2}:
+                    raise ValueError(f'Unexpected aspect ratios for {key}: {ratios}')
+                ratios = {source_aspects[key]}
             if key == 'rooftiles1':
                 assert ratios == {1,2}
                 ratios = {2}
@@ -611,7 +621,7 @@ with ExitStack() as stack:
             z.writestr(mobile_name,mobile)
             for n in set(t[0] for t in slots):
                 paths=[f'PC/pack/models/gta3.img/{d}.txd/{n}.tex' for name,d,*_ in slots if name==n]
-                old_path=next((p for p in paths if cached and p in previous.NameToInfo
+                old_path=next((p for p in paths if cached and key not in source_aspects and p in previous.NameToInfo
                                and not (key=='rooftiles1' and '/lodcunty.txd/' in p)),None)
                 if key in world_assets['masks']:
                     payload=native_rgba(n,'',im,0x1106,encoder.RW_VERSION)
@@ -625,8 +635,15 @@ with ExitStack() as stack:
                     if key in native_masks:
                         payload=refine_cutout_alpha(payload,im,optimize_mesh=key in mesh_masks)
                 assert payload[32:64].partition(b'\0')[0].decode()==n
-                for _,d,*_ in (t for t in slots if t[0]==n):
+                variants = {im.size: payload}
+                for _, d, sw, sh, _ in (t for t in slots if t[0] == n):
                     native = payload
+                    if key in source_aspects:
+                        size = (256 * sw // max(sw, sh), 256 * sh // max(sw, sh))
+                        if size not in variants:
+                            resized = im.resize(size, Image.Resampling.LANCZOS)
+                            variants[size] = encoder.encode_street_image(n, resized)
+                        native = variants[size]
                     if key == 'rooftiles1' and d == 'lodcunty':
                         distant = im.resize((128,128),Image.Resampling.LANCZOS)
                         native = encoder.encode_street_image(n,distant)

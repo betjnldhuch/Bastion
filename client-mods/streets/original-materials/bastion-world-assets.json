@@ -317,6 +317,80 @@
       "laealpha": "ws_railing1_m",
       "lanblokc": "ws_railing1_m",
       "rodeost01_lax": "ws_railing1_m"
+    },
+    "a51_glass": {
+      "a51": "a51_glass_m",
+      "a51_alpha": "a51_glass_m"
+    },
+    "blueshade2_64": {
+      "beafron1_law2": "blueshade2_64a",
+      "shops2_law": "blueshade2_64a"
+    },
+    "glass2_64": {
+      "libertyhi3": ""
+    },
+    "glass_64": {
+      "gnhotel1": "glass_64alpha",
+      "vgssairport02": "glass_64alpha",
+      "vgssmulticarprk": "glass_64alpha"
+    },
+    "glass_64a": {
+      "aircarpkbarier_sfse": "glass2_64alpha",
+      "cj_barr_set_1": "glass2_64alpha"
+    },
+    "greenshade_64": {
+      "law_beach2": "blueshade2_64a",
+      "melrose05_lawn": "blueshade2_64a",
+      "sunset01_law2": "blueshade2_64a",
+      "telewirelawn": "blueshade2_64a"
+    },
+    "grille2_la": {
+      "blockalpha": "grille2_LA_m"
+    },
+    "keypad_glass": {
+      "kmb_keypadx": "keypad_glassA"
+    },
+    "lasjmrail1": {
+      "idlewood3_lae": "lasjmrail1a",
+      "laealpha": "lasjmrail1a"
+    },
+    "lightglass": {
+      "lawland2": "lightglassalph_M"
+    },
+    "monlith_win_tex": {
+      "nitelites": "monlith_win_alf"
+    },
+    "plainglass": {
+      "lae2coast_alpha": "plainglass",
+      "sunrise01_lawn": "plainglass"
+    },
+    "railshadowdif": {
+      "treeshad": ""
+    },
+    "railxing3": {
+      "des_trainstuff": "railxing3_m",
+      "traintrafficsign": "railxing3_m"
+    },
+    "sm_quarry_handrail": {
+      "des_quarrybelts": "sm_quarry_handrail_m",
+      "des_quarrybits": "sm_quarry_handrail_m",
+      "quarry": "sm_quarry_handrail_m"
+    },
+    "vgspshrailing1": {
+      "bballcpark1": "vgspshrailing1a",
+      "miragecasino2": "vgspshrailing1a",
+      "vgnretail5": "vgspshrailing1a",
+      "vgnsqrfnce": "vgspshrailing1a"
+    },
+    "win_frame": {
+      "vgndwntwn1": "kglass_64a"
+    },
+    "ws_glass_balustrade": {
+      "blacksky_sfse": "ws_glass_balustrade_m",
+      "hotelbackpool_sfs": "ws_glass_balustrade_m"
+    },
+    "ws_hotelrail": {
+      "hotel1": "ws_hotelrail_m"
     }
   },
   "sources": {
