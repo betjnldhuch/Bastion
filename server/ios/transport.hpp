@@ -20,6 +20,7 @@ inline Reply errorReply(int status, const char* message) { return {status, {{"er
 
 struct Call {
     std::string operation, address, token;
+    std::string proof, rawBody;
     int port = 0;
     Json data;
     Clock::time_point deadline;

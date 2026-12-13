@@ -3,6 +3,7 @@ from verify_station_route import STRIDE, station_route
 import argparse
 import struct
 import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -31,15 +32,28 @@ class Client:
         self.ssl = ssl.create_default_context(cafile=str(cert))
         self.token = ""
         self.state = None
+        self.signing_key = None
+        self.counter = 0
 
-    def call(self, op, data=None, expected=200, *, source_address=None):
+    def proof(self, op, payload):
+        self.counter += 1
+        message = f"bastion/v1/{op}\n{self.counter}\n".encode() + payload
+        signature = hmac.new(self.signing_key, message, hashlib.sha256).hexdigest()
+        return f"{self.counter}.{signature}"
+
+    def call(self, op, data=None, expected=200, *, source_address=None, proof=None):
+        payload = json.dumps(data or {}).encode()
         headers = {"Content-Type": "application/json"}
+        if proof is None and self.signing_key:
+            proof = self.proof(op, payload)
+        if proof:
+            headers["X-Bastion-Proof"] = proof
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
         conn = http.client.HTTPSConnection("127.0.0.1", self.port, context=self.ssl, timeout=8,
                                            source_address=source_address)
         try:
-            conn.request("POST", "/bastion/v1/" + op, json.dumps(data or {}).encode(), headers)
+            conn.request("POST", "/bastion/v1/" + op, payload, headers)
             response = conn.getresponse()
             body = json.loads(response.read())
             assert response.status == expected, (op, response.status, body.get("error"))
@@ -49,9 +63,18 @@ class Client:
         finally:
             conn.close()
 
-    def join(self, nickname, server_password):
-        reply = self.call("join", {"nick": nickname, "installation": str(uuid.uuid4()), "serverPassword": server_password})
+    def join(self, nickname, server_password, *, signed=False):
+        request = {"nick": nickname, "installation": str(uuid.uuid4()), "serverPassword": server_password}
+        if signed:
+            request["signedRequests"] = True
+        reply = self.call("join", request)
         self.token = reply["token"]
+        self.signing_key = reply["signingKey"].encode() if signed else None
+        self.counter = 0
+        if signed:
+            assert len(self.signing_key) == 64 and self.signing_key != self.token.encode()
+        else:
+            assert "signingKey" not in reply
         self.state = reply["state"]
         assert len(self.token) == 64 and self.state["nick"] == nickname
 
@@ -83,6 +106,7 @@ class Client:
         self.call("leave")
         self.call("state", expected=401)
         self.token = ""
+        self.signing_key = None
 
 
 def reported_count(port):
@@ -248,17 +272,23 @@ def verify(client, udp, server_password, observer, grid):
     account_password = "Port" + secrets.token_hex(4)
     client.call("join", {"nick": nick, "installation": str(uuid.uuid4()), "serverPassword": "wrong"}, expected=403)
     time.sleep(2.2)
-    client.join(nick, server_password)
+    client.join(nick, server_password, signed=True)
     assert not client.state["spawned"] and client.state["dialog"]
-    # A rejected connection must neither discard the original session nor accept leave.
+    # A token alone cannot inspect or close a signed session, even on the original IP.
     other_address = ("127.0.0.2", 0)
     unknown = observer.call("state", expected=401, source_address=other_address)
     assert "reason" not in unknown
-    for op in ("state", "leave"):
-        failure = client.call(op, expected=401, source_address=other_address)
-        assert failure.get("reason") == "address_changed"
-    resumed = client.call("state")
+    client.call("state", expected=401, proof="")
+    client.call("leave", expected=401, source_address=other_address, proof="")
+    proof = client.proof("state", b"{}")
+    client.call("leave", expected=401, source_address=other_address, proof=proof)
+    client.call("state", {"extra": 1}, expected=401, proof=proof)
+    resumed = client.call("state", source_address=other_address, proof=proof)
     assert resumed["sequence"] == client.state["sequence"] and resumed["nick"] == nick
+    assert resumed["networkChanges"] == 1 and "signingKey" not in resumed
+    assert resumed["dialog"]["revision"] == client.state["dialog"]["revision"]
+    client.call("state", expected=409, proof=proof)
+    assert client.call("state")["networkChanges"] == 2
     client.call("move", {"dx": 1, "dy": 0, "sequence": 1}, expected=403)
     time.sleep(0.2)
     client.call("chat", {"text": "/stats", "sequence": 1}, expected=403)
@@ -291,6 +321,9 @@ def verify(client, udp, server_password, observer, grid):
     assert client.state["gps"] is not None, "The existing introductory quest must send a GPS marker"
     assert all(isinstance(client.state["gps"][k], (int, float)) for k in ("x", "y", "z"))
     observer.join("Port_Observer", server_password)
+    for op in ("state", "leave"):
+        failure = observer.call(op, expected=401, source_address=other_address)
+        assert failure.get("reason") == "address_changed"
     passenger_password="Observer" + secrets.token_hex(4)
     observer.to_spawn(passenger_password)
     start = client.call("state")
@@ -299,9 +332,10 @@ def verify(client, udp, server_password, observer, grid):
     client.call("move", {"dx": 10, "dy": 0, "sequence": seq}, expected=400)
     time.sleep(0.3)
     move = {"dx": 1, "dy": 0, "sequence": seq}
-    client.state = client.call("move", move)
+    client.state = client.call("move", move, source_address=other_address)
+    assert client.state["spawned"] and client.state["networkChanges"] == 3
     replay = client.call("move", move)
-    assert replay["sequence"] == seq
+    assert replay["sequence"] == seq and replay["networkChanges"] == 4
     time.sleep(.5)
     settled = client.call("state")
     assert 0 < settled["x"] - start["x"] <= 1.2

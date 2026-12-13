@@ -7,10 +7,14 @@ using UnityEngine.Networking;
 
 public sealed class StationSession : MonoBehaviour
 {
-    [Serializable] class Join { public string nick, serverPassword, installation; }
+    [Serializable] class Join
+    {
+        public string nick, serverPassword, installation;
+        public bool signedRequests = true;
+    }
     [Serializable] class Chat { public string text; public int sequence; }
     [Serializable] class Failure { public string error, reason; }
-    [Serializable] class Reply { public string token; public Snapshot state; }
+    [Serializable] class Reply { public string token, signingKey; public Snapshot state; }
     [Serializable] class Snapshot { public string nick; public bool spawned,testWalking,canMove; public float x,y,z; public int sequence,virtualWorld,interior; public Dialog dialog; public Peer[] nearby; public string[] messages; public Vehicle[] vehicles; public Driving testDrive; }
     [Serializable] class Vehicle { public int id,model; public float x,y,z,angle; }
     [Serializable] class Driving { public bool canEnter,canControl; public int vehicleID; }
@@ -21,6 +25,20 @@ public sealed class StationSession : MonoBehaviour
     [Serializable] class Answer { public int id,revision,sequence,row; public bool accepted; public string text; }
 
     string endpoint = "", nick = "", password = "", replyText = "", token, root, status = "";
+    string signingKey;
+    ulong requestCounter;
+
+    void Authorize(UnityWebRequest request, string operation, string json)
+    {
+        request.SetRequestHeader("Authorization", "Bearer " + token);
+        if (string.IsNullOrEmpty(signingKey)) return;
+
+        string counter = (++requestCounter).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        byte[] data = Encoding.UTF8.GetBytes("bastion/v1/" + operation + "\n" + counter + "\n" + json);
+        using var mac = new System.Security.Cryptography.HMACSHA256(Encoding.UTF8.GetBytes(signingKey));
+        string hex = BitConverter.ToString(mac.ComputeHash(data)).Replace("-", "").ToLowerInvariant();
+        request.SetRequestHeader("X-Bastion-Proof", counter + "." + hex);
+    }
     bool panel, busy;
     bool chatOpen;
     string chatDraft = "";
@@ -247,7 +265,7 @@ public sealed class StationSession : MonoBehaviour
                 req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
                 req.downloadHandler = new DownloadHandlerBuffer();
                 req.SetRequestHeader("Content-Type","application/json");
-                if (token != null) req.SetRequestHeader("Authorization","Bearer "+token);
+                if (token != null) Authorize(req, op, json);
                 req.timeout = 8;
                 req.redirectLimit = 0;
                 yield return req.SendWebRequest();
@@ -286,6 +304,8 @@ public sealed class StationSession : MonoBehaviour
                     var login = JsonUtility.FromJson<Reply>(req.downloadHandler.text);
                     if (login?.state == null || string.IsNullOrEmpty(login.token)) { status="Ошибка ответа сервера"; yield break; }
                     token = login.token;
+                    signingKey = login.signingKey;
+                    requestCounter = 0;
                     localOrigin = transform.position;
                     snapshot = login.state;
                 }
@@ -379,6 +399,7 @@ public sealed class StationSession : MonoBehaviour
         if (Online) transform.position=localOrigin;
         sentWalkInput=false;
         nextWalkChange=float.PositiveInfinity;
+        signingKey = null;
         anchored=false; panel=true; token=null; state=null; replyText=""; row=-1;
         chatOpen=false; chatDraft=""; chatScroll=Vector2.zero;
         pendingChatSequence=0; pendingChatText=null;

@@ -26,7 +26,7 @@ final class RoleplaySession: ObservableObject {
         let device = UserDefaults.standard.string(forKey: installKey) ?? UUID().uuidString
         UserDefaults.standard.set(device, forKey: installKey)
         do {
-            let reply = try await api.post("join", body: JoinRequest(nick: nick, serverPassword: password, installation: device), as: GameLogin.self)
+            let reply = try await api.join(JoinRequest(nick: nick, serverPassword: password, installation: device))
             guard id == generation else {
                 _ = try? await api.post("leave", token: reply.token, body: EmptyRequest(), as: EmptyResponse.self)
                 return
@@ -141,7 +141,7 @@ final class RoleplaySession: ObservableObject {
     private func show(_ error: Error) {
         if let failure = error as? GameFailure {
             message = failure.text
-            if failure.code == 401 { token = nil; state = nil }
+            if failure.code == 401 { api = nil; token = nil; state = nil }
         } else if (error as? URLError)?.code == .cancelled {
             return
         } else {
