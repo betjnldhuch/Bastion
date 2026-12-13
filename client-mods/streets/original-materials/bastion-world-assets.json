@@ -391,6 +391,274 @@
     },
     "ws_hotelrail": {
       "hotel1": "ws_hotelrail_m"
+    },
+    "ws_castironwalk": {
+      "a51": "ws_castironwalk_m",
+      "a51_alpha": "ws_castironwalk_m",
+      "airwelcomesign_sfse": "ws_castironwalk_m",
+      "carrierint_sfs": "ws_castironwalk_m",
+      "country_breakable": "ws_castironwalk_m",
+      "crackfactwalkb": "ws_castironwalk_m",
+      "cranes_dyn2_cj": "ws_castironwalk_m",
+      "cxref_freeway": "ws_castironwalk_m",
+      "des_telescopestuff": "ws_castironwalk_m",
+      "pyr_roof": "ws_castironwalk_m"
+    },
+    "quarry_conv_belt_struct": {
+      "a51_crane": "quarry_conv_belt_struct_m",
+      "des_quarrybelts": "quarry_conv_belt_struct_m",
+      "des_quarrybits": "quarry_conv_belt_struct_m",
+      "refinery": "quarry_conv_belt_struct_m"
+    },
+    "ws_yelloscaff": {
+      "airport1_sfse": "ws_yelloscaff_m"
+    },
+    "scaff2flas": {
+      "airport2": "scaff2flas_M",
+      "freeway_las": "scaff2flas_M"
+    },
+    "gridchev_64hv": {
+      "airportgnd_sfse": "gridchev_a_64HV",
+      "arprtxxref_las": "gridchev_a_64HV",
+      "vegasairprtland": "gridchev_a_64HV",
+      "vgnabatoir": "gridchev_a_64HV",
+      "vgssstairs1": "gridchev_a_64HV"
+    },
+    "ws_crossbeam1": {
+      "bighangarsfxr": "ws_crossbeam1_a",
+      "cxref_desert": "ws_crossbeam1_a",
+      "des_boneyard": "ws_crossbeam1_a",
+      "vegasshangar": "ws_crossbeam1_a",
+      "vgssairportcpark": "ws_crossbeam1_a"
+    },
+    "ropladr_sfw": {
+      "bigshap_sfw": "ropladr_sfwa"
+    },
+    "bonyrd_frame1": {
+      "boneyard": "bonyrd_frame1_m"
+    },
+    "ws_ irongate": {
+      "boxhses_sfsx": "ws_ irongate_m"
+    },
+    "ws_ irongate_white": {
+      "boxhses_sfsx": "ws_ irongate_m"
+    },
+    "ws_ irongate_yello": {
+      "boxhses_sfsx": "ws_ irongate_m"
+    },
+    "747_cage": {
+      "cargo_rear": "747_cageA",
+      "kmb_netx": "747_cageA"
+    },
+    "ab_metalholes": {
+      "carshow2_sfse": "ab_metalholesa",
+      "hubprops2_sfse": "ab_metalholesa",
+      "modshopintbits_sfs": "ab_metalholesa"
+    },
+    "sw_lattice": {
+      "ce_burbhouse": "sw_lattice_m",
+      "des_bighus": "sw_lattice_m",
+      "sw_poorhouse": "sw_lattice_m"
+    },
+    "frame_la": {
+      "chicano10_lae": "frame_LA_m",
+      "idlewood6_detail": "frame_LA_m",
+      "jeffers4_lae": "frame_LA_m",
+      "laealpha": "frame_LA_m",
+      "melrose06_lawn": "frame_LA_m",
+      "motelalpha": "frame_LA_m",
+      "mulhouslahills": "frame_LA_m",
+      "roadstr_lae": "frame_LA_m",
+      "sunstrans_law2": "frame_LA_m"
+    },
+    "eb_firesc1_lae2": {
+      "chicanotr1_lae": "eb_firesc1_LAe2_m",
+      "eastbeach8_lae2": "eb_firesc1_LAe2_m",
+      "hashmarket1_sfs": "eb_firesc1_LAe2_m"
+    },
+    "eb_firesc2_lae2": {
+      "chicanotr1_lae": "eb_firesc2_LAe2_m",
+      "eastbeach8_lae2": "eb_firesc2_LAe2_m"
+    },
+    "fireesc1_lae": {
+      "chicanotr1_lae": "fireescape1a_sfe",
+      "ebeach_veg": "fireescape1a_sfe",
+      "lae2_alphabits": "fireescape1a_sfe",
+      "laealpha": "fireescape1a_sfe",
+      "lanfireesc_tr": "fireescape1a_sfe"
+    },
+    "sunsfire1_law": {
+      "chicanotr1_lae": "sunsfire1_LAw_m",
+      "idlewood6_detail": "sunsfire1_LAw_m",
+      "melrose03_lawn": "sunsfire1_LAw_m",
+      "rodeo05_law2": "sunsfire1_LAw_m",
+      "sunrise05_lawn": "sunsfire1_LAw_m"
+    },
+    "ctmallfence": {
+      "chnatwnfnce": "ctmallfence_a"
+    },
+    "dam_genbeam": {
+      "cn_nwbrigstuff": "dam_genbeam_m",
+      "dam_genroom": "dam_genbeam_m",
+      "des_oilfield": "dam_genbeam_m",
+      "des_quarrybits": "dam_genbeam_m",
+      "des_trainstuff": "dam_genbeam_m",
+      "desn_trainstuff": "dam_genbeam_m"
+    },
+    "des_signframe": {
+      "coe_offtrackshop": "des_signframe_m",
+      "des_dinerw": "des_signframe_m",
+      "des_stownmots1": "des_signframe_m",
+      "des_stwnsigns1": "des_signframe_m"
+    },
+    "drvin_stuct": {
+      "con_drivein": "drvin_stuct_m",
+      "des_stwnsigns1": "drvin_stuct_m"
+    },
+    "drvin_stuct2": {
+      "con_drivein": "drvin_stuct2_m",
+      "des_geyser": "drvin_stuct2_m",
+      "des_ntown": "drvin_stuct2_m",
+      "des_stwnsigns1": "drvin_stuct2_m"
+    },
+    "dt_fire_escape_shit_texture": {
+      "copshop_sfe": "dt_fire_escape_shit_alpha",
+      "odnrooft": "dt_fire_escape_shit_alpha",
+      "roofbit_lawn": "dt_fire_escape_shit_alpha",
+      "sfroofshit": "dt_fire_escape_shit_alpha",
+      "stolenbuild01": "dt_fire_escape_shit_alpha"
+    },
+    "tennisnet_64": {
+      "councl_law2": "tennisnetalpha_64",
+      "countryclbtnis_sfs": "tennisnetalpha_64",
+      "vgncondos1": "tennisnetalpha_64"
+    },
+    "browfence": {
+      "country_breakable": "BroWoodAlpha"
+    },
+    "drvin_cable": {
+      "country_breakable": "drvin_cable_m"
+    },
+    "golf_pylon": {
+      "countryclbtnis_sfs": "golf_pylon_A"
+    },
+    "ws_metalrafter1": {
+      "crack_intkb": "ws_metalrafter1_m"
+    },
+    "ws_cablehang": {
+      "cranes_dyn2_cj": "ws_cablehang_m",
+      "imrancomp_las2": "ws_cablehang_m"
+    },
+    "des_byframe1": {
+      "cs_wbridge": "des_byframe1_m",
+      "cxrf_indstuff": "des_byframe1_m",
+      "des_boneyard": "des_byframe1_m",
+      "des_byoffice": "des_byframe1_m",
+      "des_telescopestuff": "des_byframe1_m",
+      "desertmisc": "des_byframe1_m"
+    },
+    "bigbridgelod": {
+      "cunte_farmlod": "bigbridgeLODa"
+    },
+    "plane_cable": {
+      "des_airfieldhus": "plane_cable_m"
+    },
+    "gate1_lae": {
+      "des_dinerw": "gate1_LAe_m"
+    },
+    "sw_metalgate1": {
+      "des_stownstrip1": "sw_metalgate1_m",
+      "stormd_fill": "sw_metalgate1_m",
+      "tvstudio_law2": "sw_metalgate1_m"
+    },
+    "dish_holemetal_t": {
+      "des_telescopestuff": "dish_holemetal_a"
+    },
+    "dish_strut_t": {
+      "des_telescopestuff": "dish_strut_a"
+    },
+    "ladder64": {
+      "factorycuntw": "ladder64alpha",
+      "vgnpwroutbld1": "ladder64alpha",
+      "vgnpwroutbld2": "ladder64alpha",
+      "vgnpwroutbld3": "ladder64alpha"
+    },
+    "ws_graveydfence": {
+      "graveyard_sfs": "ws_graveydfence_m"
+    },
+    "leccy_cables": {
+      "hubprops2_sfse": "leccy_cables_alpha",
+      "michgar": "leccy_cables_alpha"
+    },
+    "fencebroke256": {
+      "lae2grnd": "fencebroke256_m"
+    },
+    "ce_bridge1": {
+      "lahillsa_lod": "CE_bridge1_m"
+    },
+    "aascaff128": {
+      "landjump": "ascaff_alpha1"
+    },
+    "barbwire1": {
+      "lanfireesc_tr": "barbwire1_m",
+      "tvstudio_law2": "barbwire1_m"
+    },
+    "boatcables_128": {
+      "lasxrefdock": "boatcablesalpha_128"
+    },
+    "lodgoldengate5": {
+      "lod_countryn": "LODtransmit_m",
+      "lod_sfse": "LODtransmit_m"
+    },
+    "lod_pylon1": {
+      "lod_cxref": "lod_pylon1_m",
+      "lod_laxrf": "lod_pylon1_m"
+    },
+    "lod_pylon2": {
+      "lod_cxref": "lod_pylon2_m"
+    },
+    "redbridge128": {
+      "lodcunty": "redbridge128a"
+    },
+    "mp_carter_cage": {
+      "mtbtrackcs_t": "mp_carter_cageA"
+    },
+    "vbnet": {
+      "od_beachstuff": "vbnet_alpha"
+    },
+    "piermetalt_law": {
+      "pier_law": "piermetala_LAW"
+    },
+    "was_scrpyd_barbwire": {
+      "qrydrx": "Was_scrpyd_barbwire_a"
+    },
+    "was_swr_trolleycage": {
+      "quarry": "Was_swr_trolleycage_a"
+    },
+    "ws_girderhole": {
+      "silicon2_sfse": "ws_girderhole_m",
+      "vgnpwrwhse": "ws_girderhole_m",
+      "vgwestabats": "ws_girderhole_m"
+    },
+    "sw_barnframe": {
+      "sw_sheds": "sw_barnframe_m"
+    },
+    "targetframe2": {
+      "targets": "targetframe2alpha"
+    },
+    "circusconstruct05b_lod": {
+      "vegasnlod1": "circusconstruct05ba_lod"
+    },
+    "fence_iron_256": {
+      "vgnglfcrse1": "fence_iron_a_256",
+      "vgntrainstat": "fence_iron_a_256"
+    },
+    "metalwheel4_128": {
+      "vgnplantgen": "metalwheel4a_128",
+      "willvax": "metalwheel4a_128"
+    },
+    "aascaff_yellow": {
+      "vgssairport": "ascaff_alpha1"
     }
   },
   "sources": {
