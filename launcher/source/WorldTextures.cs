@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
@@ -44,8 +45,13 @@ namespace BastionLauncher
                     string tmp = Path.Combine(state, "download.tmp");
                     try
                     {
-                        Download(Releases + tag + "/" + f[1], tmp, size, delegate(long n) {
-                            progress("Текстуры " + index + "/" + rows.Length + " · " + n * 100 / size + "%");
+                        RetryWorldDownload(delegate {
+                            Download(Releases + tag + "/" + f[1], tmp, size, delegate(long n) {
+                                progress("Текстуры " + index + "/" + rows.Length + " · " + n * 100 / size + "%");
+                            }, true);
+                        }, delegate(int next) {
+                            progress("Текстуры " + index + "/" + rows.Length + " · попытка " + next + "/4");
+                            System.Threading.Thread.Sleep(1000 << (next - 2));
                         });
                         if (Sha256File(tmp) != f[2]) throw new InvalidDataException("Не совпала контрольная сумма текстур.");
                         ApplyWorldBundle(gta, img, tmp);
@@ -53,6 +59,27 @@ namespace BastionLauncher
                         File.WriteAllText(stamp, ArchiveIdentity(gta,img));
                     }
                     finally { if (File.Exists(tmp)) File.Delete(tmp); }
+                }
+            }
+        }
+
+        internal static void RetryWorldDownload(Action download, Action<int> beforeRetry)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try { download(); return; }
+                catch (WebException error)
+                {
+                    HttpWebResponse response = error.Response as HttpWebResponse;
+                    int code = response == null ? 0 : (int)response.StatusCode;
+                    bool retry = code == 408 || code == 429 || (code >= 500 && code <= 599)
+                        || error.Status == WebExceptionStatus.Timeout
+                        || error.Status == WebExceptionStatus.ReceiveFailure
+                        || error.Status == WebExceptionStatus.ConnectionClosed
+                        || error.Status == WebExceptionStatus.ConnectFailure
+                        || error.Status == WebExceptionStatus.NameResolutionFailure;
+                    if (!retry || attempt >= 4) throw;
+                    beforeRetry(attempt + 1);
                 }
             }
         }
