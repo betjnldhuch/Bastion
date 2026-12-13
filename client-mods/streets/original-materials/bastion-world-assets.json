@@ -715,6 +715,124 @@
     },
     "venetian15_128": {
       "vgntrainstat": "venetian15a_128"
+    },
+    "stanwind_nt": {
+      "a51_alpha": "stanwind_nt_m",
+      "a51_ext": "stanwind_nt_m",
+      "downtown_las": "stanwind_nt_m"
+    },
+    "waterdirty256": {
+      "a51_alpha": "waterclear256a"
+    },
+    "sanairtex3": {
+      "airport2": "sanairtex3_M"
+    },
+    "bobo_law": {
+      "beafron2_law2": "bobo_LAw_m"
+    },
+    "sfe_arch8": {
+      "bigwhitesfe": "sfe_arch8a"
+    },
+    "ws_warehswin1": {
+      "burgalrystore_sfse": "ws_warehswin1_m"
+    },
+    "ab_plasicwrapa": {
+      "carshow2_sfse": "ab_plasicwrapa",
+      "hubprops2_sfse": "ab_plasicwrapa",
+      "modshopintbits_sfs": "ab_plasicwrapa"
+    },
+    "ws_carshowdoor1": {
+      "carshow_sfse": "ws_carshowdoor1_M"
+    },
+    "shadow_law": {
+      "cinemart_alpha": "shadow_m_aw",
+      "lae2_alphabits": "shadow_m_aw",
+      "lae2coast_alpha": "shadow_m_aw"
+    },
+    "sw_garagewin": {
+      "cunte_gas01": "sw_garagewina"
+    },
+    "des_warewin": {
+      "des_breakwin1": "des_warewin_m"
+    },
+    "des_bywin1": {
+      "des_byoffice": "des_bywin1_m",
+      "sfn_office": "des_bywin1_m"
+    },
+    "des_ranchwin": {
+      "des_ranch": "des_ranchwin_m"
+    },
+    "cj_w_grad": {
+      "diamond": "CJ_W_GRAD_a",
+      "ingame": "CJ_W_GRAD_a"
+    },
+    "hoophouse": {
+      "grasshouse": "hoophouse_m"
+    },
+    "rustybolts_drk32": {
+      "indust2": ""
+    },
+    "cj_wooddoor3": {
+      "int_doors": "CJ_WOODDOOR3_a"
+    },
+    "bankdoor_64a": {
+      "libertyhi2": ""
+    },
+    "footplate_gz": {
+      "libhelipad_lan2": "footplate_gz_alpha",
+      "sfe_copchop": "footplate_gz_alpha",
+      "sfn_helipad": "footplate_gz_alpha"
+    },
+    "lan2skyscra9b_lod": {
+      "lod_lan2": "LAN2skyscra9b_LODa"
+    },
+    "lodlthclub_sfs_a": {
+      "lod_sfs6": "LODlthclub_SFS_b"
+    },
+    "cm_stnsfse02lod": {
+      "lod_sfse3": "SFSEalfatrnLOD"
+    },
+    "cof_wind1": {
+      "mafcasx": "cof_wind1_A"
+    },
+    "711doors1": {
+      "melrosetr1_lawn": "711doors1_m"
+    },
+    "airvent_shadowt_gz": {
+      "moregenroofstuff": "airvent_shadowA_gz",
+      "sfe_copchop": "airvent_shadowA_gz",
+      "vgnhelipad1": "airvent_shadowA_gz"
+    },
+    "sancorn7": {
+      "pierb_law2": "bevwin01a_law"
+    },
+    "ws_ammu-posh": {
+      "queensammo_sfs": "ws_ammu-posh_M"
+    },
+    "des_refpipes": {
+      "refinery": "des_refpipes_m"
+    },
+    "glasfenc1_la": {
+      "sanclifbal1_lax": "glasfenc1_LA_m"
+    },
+    "bank_wall4": {
+      "sw_bankint": "bank_wall4a"
+    },
+    "newscafoldlod": {
+      "vegaselod3": "newscafoldlod_a"
+    },
+    "vgsnscafold_256": {
+      "vgnscaffold": "vgsnscafold_256a"
+    },
+    "newscafold_256": {
+      "vgsecnstrct03": "newscafold_256a"
+    },
+    "carshowwin2": {
+      "wglass": "carshowwin2alph"
+    },
+    "pizzasign2la": {
+      "ce_pizza": "pizzasign2LA_m",
+      "idlewood3_lae": "pizzasign2LA_m"
     }
   },
   "sources": {
