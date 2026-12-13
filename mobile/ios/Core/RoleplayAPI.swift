@@ -183,7 +183,12 @@ struct NearbyVehicle: Decodable {
 }
 
 struct NearbyPlayer: Decodable {
+    let id: Int?
     let name: String
+    var displayName: String {
+        guard let id, (0..<1000).contains(id) else { return name }
+        return "\(name) [\(id)]"
+    }
     let x, y: Double
     let z: Double?
     let heading: Double?
@@ -282,6 +287,11 @@ struct VehicleControlState: Decodable {
     let canControl: Bool
 }
 
+enum StreamedModel: Hashable {
+    case vehicle(Int)
+    case pedestrian(Int)
+}
+
 struct WorldSnapshot: Decodable {
     let nick: String
     let spawned: Bool
@@ -295,6 +305,7 @@ struct WorldSnapshot: Decodable {
     let canMove: Bool?
     let testWalking: Bool?
     var walkingAvailable: Bool { canMove ?? testWalking ?? false }
+    let money: Int?
     let health, armour: Double?
     let vehicles: [NearbyVehicle]?
     let gps: GPSWaypoint?
@@ -303,11 +314,32 @@ struct WorldSnapshot: Decodable {
     let drive: VehicleControlState?
     let testDrive: VehicleControlState?
     var vehicleControl: VehicleControlState? { drive ?? testDrive }
+    var pollInterval: TimeInterval {
+        guard spawned, dialog == nil else { return 1 }
+        return nearby.isEmpty && vehicleControl?.vehicleID == nil ? 1 : 0.25
+    }
     let heading: Double?
     let skin: Int?
 
     var usesOutdoorMap: Bool {
         virtualWorld == 0 && interior == 0 && BastionMapProjection.normalized(x: x, y: y) != nil
+    }
+
+    var visibleModels: [StreamedModel] {
+        guard spawned else { return [] }
+        var vehicles = Set<Int>()
+        var players = Set<Int>()
+        if let skin { players.insert(skin) }
+        for other in nearby where players.count < 8 {
+            if let skin = other.skin, LocalWorldPoint(player: other, relativeTo: self) != nil {
+                players.insert(skin)
+            }
+        }
+        for car in nearestVehicles where vehicles.count < 8 {
+            vehicles.insert(car.model)
+        }
+        // Keep task identity stable when the server changes the order of peers.
+        return players.sorted().map(StreamedModel.pedestrian) + vehicles.sorted().map(StreamedModel.vehicle)
     }
 
     var nearestVehicles: [NearbyVehicle] {
@@ -378,12 +410,15 @@ struct ChatRequest: Encodable { let text: String; let sequence: Int }
 // Screen stick uses x right / z down; open.mp uses x east / y north.
 struct WalkIntent: Equatable {
     let dx, dy: Double
-    init?(x: Double, down: Double) {
+    init?(x: Double, down: Double, cameraHeading: Double = 0) {
         let magnitude = hypot(x,down)
-        guard magnitude.isFinite, magnitude > 0.12 else { return nil }
+        guard magnitude.isFinite, magnitude > 0.12, cameraHeading.isFinite else { return nil }
         let divisor = max(1,magnitude)
-        dx = x/divisor
-        dy = -down/divisor
+        let yaw = cameraHeading.truncatingRemainder(dividingBy: 360) * .pi / 180
+        let right = x / divisor
+        let forward = -down / divisor
+        dx = right * cos(yaw) - forward * sin(yaw)
+        dy = right * sin(yaw) + forward * cos(yaw)
     }
 }
 
@@ -410,52 +445,7 @@ struct GameFailure: Error, LocalizedError {
     var errorDescription: String? { text }
 }
 
-#if DEBUG && (targetEnvironment(simulator) || (os(macOS) && SWIFT_PACKAGE))
-import Security
-
-// The Appetize simulator has no Bastion test CA. Authorize only the exact
-// Peace leaf within its validity window. macOS uses this in offline tests.
-enum PeaceSimulatorTrust {
-    static let host = "46.174.52.245"
-    static let port = 25016
-    private static let fingerprint = "494b2e12073e04f27d75efc5c8901baa875470f8401d28ca4bcc1534a0229d09"
-
-    // DER validity of this pin in UTC, 2026-12-04 through 2027-03-04.
-    private static let validity: ClosedRange<TimeInterval> = 1_796_368_630...1_804_144_630
-
-    static func evaluate(_ trust: SecTrust) -> Bool {
-        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
-              let leaf = chain.first else { return false }
-        let digest = SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
-        guard digest.map({ String(format: "%02x", $0) }).joined() == fingerprint,
-              validity.contains(SecTrustGetVerifyTime(trust) + Date.timeIntervalBetween1970AndReferenceDate),
-              SecTrustSetAnchorCertificates(trust, [leaf] as CFArray) == errSecSuccess,
-              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess else { return false }
-        // Keep URLSession's TLS/hostname policies. Never accept a failed evaluation.
-        return SecTrustEvaluateWithError(trust, nil)
-    }
-}
-#endif
-
 private final class SameServer: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    #if DEBUG && targetEnvironment(simulator)
-    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        let space = challenge.protectionSpace
-        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              space.protocol == "https", space.host == PeaceSimulatorTrust.host,
-              space.port == PeaceSimulatorTrust.port else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        guard let trust = space.serverTrust, PeaceSimulatorTrust.evaluate(trust) else {
-            completionHandler(.rejectProtectionSpace, nil)
-            return
-        }
-        completionHandler(.useCredential, URLCredential(trust: trust))
-    }
-    #endif
-
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -465,12 +455,18 @@ private final class SameServer: NSObject, URLSessionTaskDelegate, @unchecked Sen
 actor RoleplayAPI {
     let endpoint: RoleplayEndpoint
     private let session: URLSession
+    #if canImport(Network) && canImport(Security)
+    private let peace: PeaceChannel?
+    #endif
     #if canImport(CryptoKit)
     private var signingKey: SymmetricKey?
     private var counter: UInt64 = 0
     #endif
     init(_ endpoint: RoleplayEndpoint) {
         self.endpoint = endpoint
+        #if canImport(Network) && canImport(Security)
+        peace = endpoint.url.absoluteString == PeaceHTTP.origin ? PeaceChannel() : nil
+        #endif
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
@@ -509,6 +505,12 @@ actor RoleplayAPI {
             request.setValue("\(counter).\(hex)", forHTTPHeaderField: "X-Bastion-Proof")
         }
         #endif
+        #if canImport(Network) && canImport(Security)
+        if let peace {
+            let reply = try await peace.send(request)
+            return try decode(reply.body, status: reply.status, as: Output.self)
+        }
+        #endif
         #if canImport(Darwin)
         let (data, response) = try await session.data(for: request)
         #else
@@ -522,10 +524,14 @@ actor RoleplayAPI {
         }
         #endif
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard http.statusCode == 200 else {
+        return try decode(data, status: http.statusCode, as: Output.self)
+    }
+
+    private func decode<Output: Decodable>(_ data: Data, status: Int, as: Output.Type) throws -> Output {
+        guard status == 200 else {
             let result = try? JSONDecoder().decode([String:String].self, from: data)
-            throw GameFailure(code: http.statusCode,
-                              text: result?["error"] ?? "Сервер вернул HTTP \(http.statusCode).",
+            throw GameFailure(code: status,
+                              text: result?["error"] ?? "Сервер вернул HTTP \(status).",
                               reason: result?["reason"])
         }
         return try JSONDecoder().decode(Output.self, from: data)

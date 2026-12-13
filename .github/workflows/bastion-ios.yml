@@ -55,6 +55,13 @@ jobs:
       - name: Test protocol, catalog and movement
         run: swift test --package-path mobile/ios
 
+      - name: Check Peace handshake and API without a game account
+        if: github.repository == 'betjnldhuch/Bastion' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          BASTION_TEST_PEACE: "1"
+        run: swift test --package-path mobile/ios --skip-build --filter testLivePeaceHandshake
+
       - name: Select an iPhone simulator
         run: |
           xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
