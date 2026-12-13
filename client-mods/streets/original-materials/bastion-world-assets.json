@@ -977,6 +977,137 @@
     },
     "lastat4_m": {
       "wiresetc_las2": "lastat4_M"
+    },
+    "ivy4new": {
+      "airport_sfse": "ivy4newa"
+    },
+    "kb_ivy_256": {
+      "airportdetail": "kb_ivy_256_alpha",
+      "rodeot01_law2": "kb_ivy_256_alpha"
+    },
+    "plantb256": {
+      "burnsalpha": "plantb256a",
+      "griffobs_las": "plantb256a",
+      "hub_alpha": "plantb256a",
+      "lae2coast_alpha": "plantb256a",
+      "lawalphav": "plantb256a",
+      "veg_fuzzyplant": "plantb256a"
+    },
+    "ws_woodyhedge": {
+      "cathedral_sfs": "ws_woodyhedge_m",
+      "oc_flats_gnd_sfs": "ws_woodyhedge_m"
+    },
+    "cj_plant": {
+      "cj_plant_props": "CJ_PLANT_a",
+      "gta_brokentrees": "CJ_PLANT_a",
+      "sfeship1": "CJ_PLANT_a"
+    },
+    "veg_bmarijuana": {
+      "grasshouse": "veg_bmarijuana_m"
+    },
+    "veg_marijuana": {
+      "grasshouse": "veg_marijuana_m"
+    },
+    "veg_bush1": {
+      "gta_proc_bigbush": "veg_bush1a"
+    },
+    "veg_bush4": {
+      "gta_proc_bigbush": "veg_bush4a"
+    },
+    "veg_bush3": {
+      "gta_proc_bushland": "veg_bush3a"
+    },
+    "veg_bush3red": {
+      "gta_proc_bushland": "veg_bush3a"
+    },
+    "veg_bush2": {
+      "gta_proc_ferns": "veg_bush2a"
+    },
+    "veg_bushgrn": {
+      "gta_proc_ferns": "veg_bush2a"
+    },
+    "veg_bushred": {
+      "gta_proc_ferns": "veg_bush2a"
+    },
+    "veg_leaf": {
+      "gta_proc_grasslanda": "veg_leafa"
+    },
+    "veg_leafred": {
+      "gta_proc_grasslanda": "veg_leafa"
+    },
+    "gras03si": {
+      "gta_proc_rushes": "gras03Sa"
+    },
+    "gras04si": {
+      "gta_proc_rushes": "gras04Sa"
+    },
+    "gras07si": {
+      "gta_proc_rushes": "gras07Sa",
+      "gta_procflowers": "gras07Sa"
+    },
+    "sm_des_bush2": {
+      "gta_procdesert": "sm_des_bush2_a"
+    },
+    "sm_des_bush3": {
+      "gta_procdesert": "sm_des_bush3_a"
+    },
+    "cjgrass": {
+      "junkpiles": "CJgrassA",
+      "ottos2_sfw": "CJgrassA",
+      "vgsbikesclint": "CJgrassA"
+    },
+    "kb_ivy2_128": {
+      "lahillstr_lawn": "kb_ivy2_128a"
+    },
+    "hot_flowers1": {
+      "law_coffinfl": "hot_flowers1_A",
+      "ottos2_sfw": "hot_flowers1_a"
+    },
+    "hot_flowers2": {
+      "law_coffinfl": "hot_flowers2_A"
+    },
+    "newtreea128": {
+      "libertyhi": "",
+      "trees2": ""
+    },
+    "newtreeb256": {
+      "libertyhi": "",
+      "trees2": ""
+    },
+    "lod_vegvbbigbrn": {
+      "lod_veg": ""
+    },
+    "veg_largefurs05": {
+      "lod_veg": ""
+    },
+    "veg_largefurs06": {
+      "lod_veg": ""
+    },
+    "elmdead": {
+      "tree2": "",
+      "tree2prc": "elmdeada"
+    },
+    "locustbra": {
+      "tree2": "",
+      "tree2prc": "Locustbraa"
+    },
+    "weeelm": {
+      "tree2": "",
+      "tree2prc": "weeelma"
+    },
+    "ashbrnch": {
+      "tree3": "",
+      "tree3prc": "ashbrncha"
+    },
+    "hazelbranch": {
+      "tree3": ""
+    },
+    "hazelbrnch": {
+      "tree3": "",
+      "tree3prc": "hazelbrncha"
+    },
+    "treepropleaf01": {
+      "xrefairtree": "treepropleaf01_a"
     }
   },
   "sources": {
