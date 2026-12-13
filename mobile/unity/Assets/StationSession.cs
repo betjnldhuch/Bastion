@@ -9,7 +9,7 @@ public sealed class StationSession : MonoBehaviour
 {
     [Serializable] class Join { public string nick, serverPassword, installation; }
     [Serializable] class Chat { public string text; public int sequence; }
-    [Serializable] class Failure { public string error; }
+    [Serializable] class Failure { public string error, reason; }
     [Serializable] class Reply { public string token; public Snapshot state; }
     [Serializable] class Snapshot { public string nick; public bool spawned,testWalking,canMove; public float x,y,z; public int sequence,virtualWorld,interior; public Dialog dialog; public Peer[] nearby; public string[] messages; public Vehicle[] vehicles; public Driving testDrive; }
     [Serializable] class Vehicle { public int id,model; public float x,y,z,angle; }
@@ -224,6 +224,13 @@ public sealed class StationSession : MonoBehaviour
         replyText = "";
     }
 
+    static Failure ReadFailure(UnityWebRequest request)
+    {
+        if (request.responseCode < 400) return null;
+        try { return JsonUtility.FromJson<Failure>(request.downloadHandler.text); }
+        catch (ArgumentException) { return null; }
+    }
+
     IEnumerator Post(string op,string json)
     {
         if (busy || (pendingChatSequence > 0 && op != "chat" && op != "state" && op != "leave"))
@@ -231,10 +238,12 @@ public sealed class StationSession : MonoBehaviour
         busy = true;
         float requestStarted = Time.unscaledTime;
         bool continuousWalk = false;
+        int retryDelay = 0;
         try
         {
-            using (var req = new UnityWebRequest(root+op,"POST"))
+            while (true)
             {
+                using var req = new UnityWebRequest(root+op,"POST");
                 req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
                 req.downloadHandler = new DownloadHandlerBuffer();
                 req.SetRequestHeader("Content-Type","application/json");
@@ -242,16 +251,29 @@ public sealed class StationSession : MonoBehaviour
                 req.timeout = 8;
                 req.redirectLimit = 0;
                 yield return req.SendWebRequest();
+                var failure = ReadFailure(req);
+                bool addressChanged = req.responseCode == 401 && failure?.reason == "address_changed";
+                bool refreshWalk = op == "move" && req.responseCode == 403;
+                if (Online && op != "leave" && (refreshWalk || (addressChanged && retryDelay < 4)))
+                {
+                    // Only read state. A dialog can open between two movement samples.
+                    releaseRequired = true;
+                    sentWalkInput = false;
+                    op = "state";
+                    json = "{}";
+                    if (addressChanged)
+                    {
+                        retryDelay = Math.Max(1, retryDelay * 2);
+                        yield return new WaitForSecondsRealtime(retryDelay);
+                    }
+                    if (!Online || paused) yield break;
+                    continue;
+                }
                 if (op=="leave" || req.responseCode==401) Clear();
                 if (req.result != UnityWebRequest.Result.Success)
                 {
-                    status = req.error;
-                    if (req.responseCode >= 400)
-                    {
-                        if (op == "chat") pendingChatSequence = 0;
-                        try { status = JsonUtility.FromJson<Failure>(req.downloadHandler.text)?.error ?? status; }
-                        catch (ArgumentException) { }
-                    }
+                    status = failure?.error ?? req.error;
+                    if (op == "chat" && req.responseCode >= 400) pendingChatSequence = 0;
                     if (op != "chat" || !Online) panel = true;
                     releaseRequired = true;
                     yield break;
@@ -295,6 +317,7 @@ public sealed class StationSession : MonoBehaviour
                 if (!snapshot.canMove || !snapshot.spawned) sentWalkInput = false;
                 DrawVehicles();
                 DrawPeers();
+                yield break;
             }
         }
         finally

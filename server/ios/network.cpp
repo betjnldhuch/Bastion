@@ -364,12 +364,18 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
         if (call.operation=="join") return join(call);
         auto it=std::find_if(sessions_.begin(),sessions_.end(),[&](const auto& entry) {
             const auto& s=entry.second;
-            return !s.kicked && s.address==call.address && call.token.size()==64
+            return !s.kicked && call.token.size()==64
                 && CRYPTO_memcmp(s.token.data(),call.token.data(),64)==0;
         });
         if (it==sessions_.end()) return errorReply(401,"Сессия завершена. Войди снова.");
         const int id=it->first;
         auto& s=it->second;
+        // A new HTTPS connection can arrive via a different network. Never
+        // refresh the idle timer or apply an action from an unbound address.
+        if (s.address!=call.address) {
+            return {401,{{"reason","address_changed"},
+                         {"error","Сменился адрес подключения. Вернись в прежнюю сеть или войди заново."}}};
+        }
         s.touched=Clock::now();
         if (call.operation=="leave") { drop(id,PeerDisconnectReason_Quit); return {200,Json::object()}; }
         auto* p=core_->getPlayers().get(id);

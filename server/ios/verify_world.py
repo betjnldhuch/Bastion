@@ -32,16 +32,19 @@ class Client:
         self.token = ""
         self.state = None
 
-    def call(self, op, data=None, expected=200):
+    def call(self, op, data=None, expected=200, *, source_address=None):
         headers = {"Content-Type": "application/json"}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        conn = http.client.HTTPSConnection("127.0.0.1", self.port, context=self.ssl, timeout=8)
+        conn = http.client.HTTPSConnection("127.0.0.1", self.port, context=self.ssl, timeout=8,
+                                           source_address=source_address)
         try:
             conn.request("POST", "/bastion/v1/" + op, json.dumps(data or {}).encode(), headers)
             response = conn.getresponse()
             body = json.loads(response.read())
             assert response.status == expected, (op, response.status, body.get("error"))
+            if response.status == 401:
+                assert "close" in response.getheader("Connection", "").lower()
             return body
         finally:
             conn.close()
@@ -247,6 +250,15 @@ def verify(client, udp, server_password, observer, grid):
     time.sleep(2.2)
     client.join(nick, server_password)
     assert not client.state["spawned"] and client.state["dialog"]
+    # A rejected connection must neither discard the original session nor accept leave.
+    other_address = ("127.0.0.2", 0)
+    unknown = observer.call("state", expected=401, source_address=other_address)
+    assert "reason" not in unknown
+    for op in ("state", "leave"):
+        failure = client.call(op, expected=401, source_address=other_address)
+        assert failure.get("reason") == "address_changed"
+    resumed = client.call("state")
+    assert resumed["sequence"] == client.state["sequence"] and resumed["nick"] == nick
     client.call("move", {"dx": 1, "dy": 0, "sequence": 1}, expected=403)
     time.sleep(0.2)
     client.call("chat", {"text": "/stats", "sequence": 1}, expected=403)

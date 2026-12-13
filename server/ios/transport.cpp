@@ -15,6 +15,8 @@ bool Transport::start(const char* bind, int port, const char* cert, const char* 
     auto endpoint = [this](const httplib::Request& req, httplib::Response& res) {
         auto respond = [&res](Reply reply) {
             res.status = reply.status;
+            // Do not keep a rejected connection in the client's pool.
+            if (reply.status == 401) res.set_header("Connection", "close");
             res.set_header("Cache-Control", "no-store");
             res.set_content(reply.body.dump(), "application/json; charset=utf-8");
         };

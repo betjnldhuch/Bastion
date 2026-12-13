@@ -392,6 +392,8 @@ struct EmptyResponse: Decodable { }
 struct GameFailure: Error, LocalizedError {
     let code: Int
     let text: String
+    let reason: String?
+    var addressChanged: Bool { code == 401 && reason == "address_changed" }
     var errorDescription: String? { text }
 }
 
@@ -440,7 +442,9 @@ final class RoleplayAPI {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard http.statusCode == 200 else {
             let result = try? JSONDecoder().decode([String:String].self, from: data)
-            throw GameFailure(code: http.statusCode, text: result?["error"] ?? "Сервер вернул HTTP \(http.statusCode).")
+            throw GameFailure(code: http.statusCode,
+                              text: result?["error"] ?? "Сервер вернул HTTP \(http.statusCode).",
+                              reason: result?["reason"])
         }
         return try JSONDecoder().decode(Output.self, from: data)
     }
