@@ -1868,6 +1868,116 @@
     "ufo_pics1": {
       "ufo_bar": "ufo_pics1_m",
       "ufo_barbakroom": "ufo_pics1_m"
+    },
+    "grifnewtex2x_las": {
+      "beach_las": "grifnewtex2x_M_LAS"
+    },
+    "target_crv": {
+      "bjmptx": "target_crv"
+    },
+    "ctmall05": {
+      "chinatownmall": "ctmall05_a"
+    },
+    "ctmall06": {
+      "chinatownmall": "ctmall06_a"
+    },
+    "ctmall13": {
+      "chinatownmall": "ctmall13_a"
+    },
+    "mc_flags1": {
+      "cityhall_tr_lan": "mc_flags1_A",
+      "sunstr_lawn": "mc_flags1_A"
+    },
+    "otb_bigsignf": {
+      "coe_offtrackshop": "otb_bigsignf_m"
+    },
+    "sw_flag01": {
+      "cs_mountaintop": "sw_flag01_m",
+      "cunte_house1": "sw_flag01_m",
+      "des_bighus": "sw_flag01_m",
+      "sw_med1": "sw_flag01_m",
+      "sw_poorhouse": "sw_flag01_m",
+      "w_towncs_t": "sw_flag01_m"
+    },
+    "sw_vane01": {
+      "cuntwf": "sw_vane01_m",
+      "sw_farm1": "sw_vane01_m"
+    },
+    "lastran7": {
+      "dockcargo2_las": "lastran7_m"
+    },
+    "mural07_la": {
+      "eastlstr_lae2": "mural07_LA_m"
+    },
+    "man_clnfn_blde": {
+      "fanani": "man_clnfn_bldea"
+    },
+    "vic01_la": {
+      "grnwht_sfe": "vic01_LA_m",
+      "rodeot01_law2": "vic01_LA_m"
+    },
+    "jellyfishc": {
+      "jellyfish1": "jellyfish"
+    },
+    "jellyb2": {
+      "jellyfish2": "jellyb2a"
+    },
+    "bank_mny_lr": {
+      "kbmiscfrn1": "bank_mny_LRA"
+    },
+    "kmb_marijuana": {
+      "kmb_marijtxd": "kmb_marijuanaA"
+    },
+    "sjmlawarlit1": {
+      "lasxrefdock": "sjmlawarlit1a"
+    },
+    "mp_torenoshada": {
+      "mp_ranchcut": "mp_torenoshad"
+    },
+    "mpman_tigr_rug": {
+      "mp_ranchcut": "mpman_tigr_ruga"
+    },
+    "sanpedmark5": {
+      "oldshops_las": "sanpedmark5_M"
+    },
+    "tislndshpmast": {
+      "pirateship01": "tislndshpmast_a"
+    },
+    "rodesign03_la": {
+      "rodeo02_law2": "rodesign03_LA_m"
+    },
+    "sfxref_lite1b": {
+      "sfxref": "sfxref_lite1c"
+    },
+    "sfxref_lite1d": {
+      "sfxref": "sfxref_lite1e"
+    },
+    "pirates08_128": {
+      "skullsign": "pirates08a_128"
+    },
+    "eld_box3_law": {
+      "sunrise10_lawn": "eld_box2_m_law"
+    },
+    "manns02_lawn": {
+      "sunstr_lawn": "manns02_LAwN_m"
+    },
+    "hilltest2_las": {
+      "sw_oldshack": "grifnewtex2x_M_LAS"
+    },
+    "sw_pelts01": {
+      "sw_oldshack": "sw_pelts01_m"
+    },
+    "vgsn_cansux": {
+      "vegasnlod1": "vgsN_cansuxa"
+    },
+    "girlsneon_256": {
+      "vgnfremnt2": "girlsneona_256"
+    },
+    "averysigneon1a_256": {
+      "vgnfremntsgn": "averysigneon1_256"
+    },
+    "averysigneon2a_256": {
+      "vgnfremntsgn": "averysigneon2_256"
     }
   },
   "sources": {
