@@ -43,7 +43,10 @@ final class RoleplaySession: ObservableObject {
         do {
             let result = try await api.post("state", token: token, body: EmptyRequest(), as: WorldSnapshot.self)
             if id == generation && !busy && result.sequence >= (state?.sequence ?? 0) { state = result }
-        } catch { if id == generation && !Task.isCancelled { show(error) } }
+        } catch {
+            guard id == generation, !Task.isCancelled else { return }
+            await handleFailure(error, operation: "state", id: id)
+        }
     }
 
     func answer(_ dialog: GameDialog, accepted: Bool, row: Int, text: String) async {
@@ -95,10 +98,46 @@ final class RoleplaySession: ObservableObject {
             busy = false
             return true
         } catch {
-            if generation == id { show(error); busy = false }
+            guard generation == id else { return false }
+            await handleFailure(error, operation: name, id: id)
             return false
         }
     }
+
+    private func handleFailure(_ error: Error, operation: String, id: UUID) async {
+        defer { if generation == id { busy = false } }
+        guard let failure = error as? GameFailure, let api, let token,
+              failure.addressChanged || (operation == "move" && failure.code == 403) else {
+            show(error)
+            return
+        }
+
+        // A state refresh may restore the session, but cannot confirm the rejected action.
+        busy = true
+        var delay = failure.addressChanged ? 1 : 0
+        while true {
+            do {
+                if delay > 0 {
+                    message = "Изменилась сеть. Проверяем подключение…"
+                    try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
+                }
+                guard generation == id, !Task.isCancelled else { return }
+                let fresh = try await api.post("state", token: token, body: EmptyRequest(), as: WorldSnapshot.self)
+                guard generation == id, !Task.isCancelled else { return }
+                if fresh.sequence >= (state?.sequence ?? 0) { state = fresh }
+                message = operation == "state" || operation == "move" ? "" : "Действие отклонено. Повтори его при необходимости."
+                return
+            } catch {
+                guard generation == id, !Task.isCancelled else { return }
+                guard let next = error as? GameFailure, next.addressChanged, delay < 4 else {
+                    show(error)
+                    return
+                }
+                delay = max(1, delay * 2)
+            }
+        }
+    }
+
     private func show(_ error: Error) {
         if let failure = error as? GameFailure {
             message = failure.text
