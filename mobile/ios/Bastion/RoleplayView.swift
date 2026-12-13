@@ -142,10 +142,22 @@ final class RoleplaySession: ObservableObject {
         if let failure = error as? GameFailure {
             message = failure.text
             if failure.code == 401 { api = nil; token = nil; state = nil }
-        } else if (error as? URLError)?.code == .cancelled {
-            return
+        } else if let failure = error as? URLError {
+            switch failure.code {
+            case .cancelled: return
+            case .timedOut: message = "Игровой сервер не ответил вовремя. Попробуй ещё раз."
+            case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateHasBadDate,
+                 .serverCertificateNotYetValid, .secureConnectionFailed:
+                message = "Не удалось подтвердить защищённое соединение с игровым сервером."
+            case .notConnectedToInternet, .networkConnectionLost:
+                message = "Пропала связь с сетью. Проверь подключение."
+            default: message = "Не удалось подключиться к игровому серверу."
+            }
+            #if DEBUG && targetEnvironment(simulator)
+            message += " (URL \(failure.errorCode))"
+            #endif
         } else {
-            message = "Связь с игровым модулем недоступна. Проверь HTTPS-адрес и подключение."
+            message = "Не удалось обработать ответ игрового сервера."
         }
     }
     func leave() {
@@ -324,6 +336,12 @@ struct RoleplayView: View {
                             }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            #if DEBUG && targetEnvironment(simulator)
+                            if let changes = world.networkChanges {
+                                Text("Смен IP за сеанс — \(changes) · Действий — \(world.sequence)")
+                                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            #endif
                             if world.walkingAvailable && world.dialog == nil {
                                 VStack(spacing: 8) {
                                     Text("Ходьба").font(.caption.bold())

@@ -290,6 +290,7 @@ struct WorldSnapshot: Decodable {
     let messages: [String]
     let nearby: [NearbyPlayer]
     let sequence: Int
+    let networkChanges: Int?
     let canKey: Bool?
     let canMove: Bool?
     let testWalking: Bool?
@@ -409,7 +410,52 @@ struct GameFailure: Error, LocalizedError {
     var errorDescription: String? { text }
 }
 
+#if DEBUG && (targetEnvironment(simulator) || (os(macOS) && SWIFT_PACKAGE))
+import Security
+
+// The Appetize simulator has no Bastion test CA. Authorize only the exact
+// Peace leaf within its validity window. macOS uses this in offline tests.
+enum PeaceSimulatorTrust {
+    static let host = "46.174.52.245"
+    static let port = 25016
+    private static let fingerprint = "494b2e12073e04f27d75efc5c8901baa875470f8401d28ca4bcc1534a0229d09"
+
+    // DER validity of this pin in UTC, 2026-12-04 through 2027-03-04.
+    private static let validity: ClosedRange<TimeInterval> = 1_796_368_630...1_804_144_630
+
+    static func evaluate(_ trust: SecTrust) -> Bool {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else { return false }
+        let digest = SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
+        guard digest.map({ String(format: "%02x", $0) }).joined() == fingerprint,
+              validity.contains(SecTrustGetVerifyTime(trust) + Date.timeIntervalBetween1970AndReferenceDate),
+              SecTrustSetAnchorCertificates(trust, [leaf] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess else { return false }
+        // Keep URLSession's TLS/hostname policies. Never accept a failed evaluation.
+        return SecTrustEvaluateWithError(trust, nil)
+    }
+}
+#endif
+
 private final class SameServer: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    #if DEBUG && targetEnvironment(simulator)
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              space.protocol == "https", space.host == PeaceSimulatorTrust.host,
+              space.port == PeaceSimulatorTrust.port else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        guard let trust = space.serverTrust, PeaceSimulatorTrust.evaluate(trust) else {
+            completionHandler(.rejectProtectionSpace, nil)
+            return
+        }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+    #endif
+
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
