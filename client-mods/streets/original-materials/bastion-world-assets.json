@@ -1108,6 +1108,103 @@
     },
     "treepropleaf01": {
       "xrefairtree": "treepropleaf01_a"
+    },
+    "aptsign01_la": {
+      "apartmentalpha": "aptsign01_LA_m"
+    },
+    "beachsig01_law2": {
+      "beafron1_law2": "beachsig01_LAw2_m"
+    },
+    "wclist1": {
+      "blkbrdx": "WCList1A"
+    },
+    "wclist2": {
+      "blkbrdx": "WCList2A"
+    },
+    "wclist3": {
+      "blkbrdx": "WCList3A"
+    },
+    "wcscore": {
+      "blkbrdx": "WCScoreA"
+    },
+    "wctitle": {
+      "blkbrdx": "WCTitleA"
+    },
+    "ws_carrierdecals": {
+      "carrier_sfse": "ws_carrierdecals_m"
+    },
+    "vinesign1_law": {
+      "casinoshops1": "vinesign1_LAw_m",
+      "sunrise05_lawn": "vinesign1_LAw_m",
+      "sunrise09_lawn": "vinesign1_LAw_m"
+    },
+    "comptsign5_lae": {
+      "chicano10_lae": "comptsign5_LAe_m"
+    },
+    "astagesign": {
+      "ci_studio5": "astagesign_A"
+    },
+    "carwash_sign": {
+      "cinemart_alpha": "carwash_sign"
+    },
+    "stop2_64": {
+      "cj_barr_set_1": "Stop2_64a",
+      "lanbloke": "Stop2_64a",
+      "vgndwntwn1": "Stop2_64a"
+    },
+    "ws_dudelogo": {
+      "cranes_dyn2": "ws_dudelogo_m",
+      "cranes_dyn2_cj": "ws_dudelogo_m"
+    },
+    "ws_oldpaintedyello_b": {
+      "cranes_dyn2": "ws_oldpaintedyello_b_m",
+      "cranes_dyn2_cj": "ws_oldpaintedyello_b_m",
+      "des_quarrycrane": "ws_oldpaintedyello_b_m"
+    },
+    "sw_miller": {
+      "cunte_block1": "sw_miller_m"
+    },
+    "mp_jdiner": {
+      "desn_decocafe": "mp_JdinerA"
+    },
+    "sprunksign1_lae2": {
+      "eastbeach09_lae2": "Sprunksign1_LAe2_m"
+    },
+    "brokesign1": {
+      "eastlstr_lae2": "brokesign1_m"
+    },
+    "comptfurnitsign1": {
+      "eastlstr_lae2": "comptfurnitsign1_m"
+    },
+    "excalibursign02": {
+      "excalibursign": "excalibursign02_a"
+    },
+    "flmngo08": {
+      "flamingo1": "flmngo08_a"
+    },
+    "flmngo09": {
+      "flamingo1": "flmngo08_a"
+    },
+    "noodex": {
+      "foodkarts": "noodex_m"
+    },
+    "noodex2": {
+      "foodkarts": "noodban_m"
+    },
+    "lamexfood1": {
+      "furniture_lae2": "LAmexfood1_m"
+    },
+    "hospital8t_sfw": {
+      "hosbibalsfw": "hospital8a_sfw"
+    },
+    "allsaints2_law copy": {
+      "hospital_lawn": "allsaints2_m_law copy"
+    },
+    "golden_palms": {
+      "lae2coast_alpha": "golden_palms"
+    },
+    "tvstud03_law2": {
+      "tvstudio_law2": "tvstud03_LAw2_m"
     }
   },
   "sources": {
