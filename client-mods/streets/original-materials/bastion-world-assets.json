@@ -833,6 +833,150 @@
     "pizzasign2la": {
       "ce_pizza": "pizzasign2LA_m",
       "idlewood3_lae": "pizzasign2LA_m"
+    },
+    "a51_radarscan_m": {
+      "a51_detailstuff": "a51_radarscan"
+    },
+    "roucghstonebrtb": {
+      "a51_detailstuff": "roucghstonebrta",
+      "cinemart_alpha": "roucghstonebrta",
+      "cityhall_tr_lan": "roucghstonebrta",
+      "cs_mountaindetail": "roucghstonebrta",
+      "desn2_alphabits": "roucghstonebrta",
+      "eastlstr_lae2": "roucghstonebrta",
+      "hub_alpha": "roucghstonebrta"
+    },
+    "stuffdirtcol": {
+      "alleyprop": "stuffdirt",
+      "genalley": "stuffdirt"
+    },
+    "blackshadow4": {
+      "ap_jumbos": "airplaneshadow1"
+    },
+    "ganggraf04_la": {
+      "beach_las2": "ganggraf04_LA_m",
+      "contachou1_lae2": "ganggraf04_LA_m",
+      "ctscene_las": "ganggraf04_LA_m",
+      "glenpark7_lae": "ganggraf04_LA_m",
+      "stormd_filllas2": "ganggraf04_LA_m",
+      "wiresetc2_las": "ganggraf04_LA_m",
+      "wiresetc_las": "ganggraf04_LA_m",
+      "wiresetc_las2": "ganggraf04_LA_m"
+    },
+    "asanwall2": {
+      "beafron2_law2": "asanwall2"
+    },
+    "capitol2_lawn": {
+      "capitol_lawn": "capitol2_LAwN_m"
+    },
+    "waljundirt1": {
+      "comedprj1_la": "waljundirt1_m",
+      "eastbeach2a_lae2": "waljundirt1_m"
+    },
+    "gm_lacarparkmuckt": {
+      "crparkgm_lan2": "gm_LAcarparkmucka"
+    },
+    "ct_rope": {
+      "ct_kanx": "ct_ropeA"
+    },
+    "cleargraf02_la": {
+      "ctscene_las": "cleargraf02_LA_m",
+      "stormd_filllas2": "cleargraf02_LA_m",
+      "wiresetc_las2": "cleargraf02_LA_m"
+    },
+    "sw_skids_a": {
+      "cunte_wires": "sw_skids"
+    },
+    "dinerwel": {
+      "cw_truckstopcs_t": "dinerwel_m"
+    },
+    "roucghstone": {
+      "des_boneyard": "helialpha01"
+    },
+    "roucghstonebrt": {
+      "des_boneyard": "helialpha02"
+    },
+    "sm_quarry_rusty": {
+      "des_quarrybits": "sm_quarry_rusty_m"
+    },
+    "helipad_h": {
+      "docg01alfa_lahills": "Helialpha"
+    },
+    "pigpen1_lae": {
+      "gangblok1_lae2": "pigpen1_LAe_m"
+    },
+    "cleargraf01_la": {
+      "graffiti_lan01": "cleargraf01_LA_m"
+    },
+    "lashad1": {
+      "lae2coast_alpha": "LAShad1_m",
+      "rodeost01_lax": "LAShad1_m",
+      "sanclifbal1_lax": "LAShad1_m",
+      "sancliff_law2": "LAShad1_m",
+      "sunrise01_lawn": "LAShad1_m",
+      "sunset01_lawn": "LAShad1_m",
+      "sunstr_lawn": "LAShad1_m"
+    },
+    "shadow1shelfd": {
+      "lasxrefdockbox": "shadow1shelf"
+    },
+    "lodoldpaintedyello_b": {
+      "lodcranes_dyn2": "LODoldpaintedyello_b_m",
+      "lodcranes_dyn2_cj": "LODoldpaintedyello_b_m"
+    },
+    "melrsign03_la": {
+      "melrose15_lawn": "melrsign03_LA_m",
+      "melrosetr1_lawn": "melrsign03_LA_m",
+      "melrosetr_lawn": "melrsign03_LA_m"
+    },
+    "blob1_lawn": {
+      "melrosetr1_lawn": "blob1_LAwN_m"
+    },
+    "mast_shadow_t": {
+      "moregenroofstuff": "mast_shadow_a",
+      "sfe_copchop": "mast_shadow_a"
+    },
+    "dirtwall128": {
+      "rodeo02_law2": "dirtwall128a"
+    },
+    "bluepat_law2": {
+      "sancliff_law2": "bluepat_LAw2_m"
+    },
+    "sfxref_shadb": {
+      "sfxref": "sfxref_shada"
+    },
+    "ganggraf02_la": {
+      "sunstr_lawn": "ganggraf02_LA_m"
+    },
+    "rifa": {
+      "tags_larifa": ""
+    },
+    "sprucbr": {
+      "tree2": ""
+    },
+    "des_fanshadow": {
+      "ufo_bar": "des_fanshadow_m"
+    },
+    "blackshadow3": {
+      "vegasairprtland": "airportblockshadow"
+    },
+    "oakb": {
+      "vegtresshi9b": ""
+    },
+    "yellowbball": {
+      "vgnbasktball": "bballmarks1",
+      "vgsbballcrt": "bballmarks1"
+    },
+    "vgs_casino_neon": {
+      "vgnfremnt2": "vgs_casino_neonan"
+    },
+    "ganggraf03_la": {
+      "wiresetc2_las": "ganggraf03_LA_m",
+      "wiresetc_las": "ganggraf03_LA_m",
+      "wiresetc_las2": "ganggraf03_LA_m"
+    },
+    "lastat4_m": {
+      "wiresetc_las2": "lastat4_M"
     }
   },
   "sources": {
