@@ -659,6 +659,62 @@
     },
     "aascaff_yellow": {
       "vgssairport": "ascaff_alpha1"
+    },
+    "cj_net": {
+      "break_scaffold": "CJ_NET_A"
+    },
+    "sunsfire1b_law": {
+      "chicanotr1_lae": "sunsfire1b_LAw_m",
+      "idlewood6_detail": "sunsfire1b_LAw_m",
+      "melrose03_lawn": "sunsfire1b_LAw_m",
+      "rodeo05_law2": "sunsfire1b_LAw_m",
+      "sunrise05_lawn": "sunsfire1b_LAw_m"
+    },
+    "des_cemgates": {
+      "des_clifftown": "des_cemgates_m",
+      "oldwest": "des_cemgates_m"
+    },
+    "vgnfence1_256": {
+      "dyn_vegas": "vgnfence1a_256"
+    },
+    "scaffolding_vc": {
+      "glenpark6_lae": "scaffolding_vc_m"
+    },
+    "ladocksig1": {
+      "idlewood6_detail": "ladocksig1_M",
+      "idlewood6_tr": "ladocksig1_M",
+      "warehus_las2": "ladocksig1_M",
+      "wiresetc_las2": "ladocksig1_M"
+    },
+    "ladocksig2": {
+      "idlewood6_tr": "ladocksig1_M",
+      "warehus_las2": "ladocksig1_M",
+      "wiresetc_las2": "ladocksig1_M"
+    },
+    "ladocksig3": {
+      "idlewood6_tr": "ladocksig3_M",
+      "wiresetc_las2": "ladocksig3_M"
+    },
+    "ws_hubbeams1": {
+      "newhubgrg1_sfse": "ws_hubbeams1_M"
+    },
+    "ws_hubbeams2": {
+      "newhubgrg1_sfse": "ws_hubbeams2_M"
+    },
+    "ws_stadiumgates": {
+      "stadium_sfse": "ws_stadiumgates_M"
+    },
+    "circusconstruct01_lod": {
+      "vegasnlod1": "circusconstruct01a_lod"
+    },
+    "circusconstruct05_lod": {
+      "vegasnlod1": "circusconstruct05a_lod"
+    },
+    "metaliron1_128": {
+      "vgntrainstat": "metaliron1a_128"
+    },
+    "venetian15_128": {
+      "vgntrainstat": "venetian15a_128"
     }
   },
   "sources": {
