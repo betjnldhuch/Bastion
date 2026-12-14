@@ -1205,6 +1205,107 @@
     },
     "tvstud03_law2": {
       "tvstudio_law2": "tvstud03_LAw2_m"
+    },
+    "vinewood2lod": {
+      "lahillsa_lod": "vinewoodLOD"
+    },
+    "pyr_lodt": {
+      "lod2_sfe": "pyr_LODa"
+    },
+    "gg_end_lod6a": {
+      "lod5sfw": "gg_end_LOD6b"
+    },
+    "gg_end_lod_2": {
+      "lod5sfw": "gg_end_LOD_1"
+    },
+    "gg_end_lod_5": {
+      "lod5sfw": "gg_end_LOD_4"
+    },
+    "burgershotsign1_lod": {
+      "lod_sfs4": "burgershotsign1a_lod",
+      "lodlawnsmall": "burgershotsign1a_lod",
+      "lodvegaswest2": "burgershotsign1a_lod",
+      "lodvegaswest4": "burgershotsign1a_lod"
+    },
+    "lodws_woodenscreen1": {
+      "lod_sfs4": "LODws_woodenscreen1_m"
+    },
+    "lodws_woodenscreen2": {
+      "lod_sfse": "LODws_woodenscreen1_m"
+    },
+    "banditsign_lod": {
+      "lodvegaswest1": "banditsigna_lod",
+      "lodvegaswest3": "banditsigna_lod",
+      "lodvgswestout": "banditsigna_lod"
+    },
+    "visagesign2_lod": {
+      "lodvegaswest2": "visagesign1_lod"
+    },
+    "visagesign2_256": {
+      "miragecasino2": "visagesign1_256"
+    },
+    "ws_woodenscreen2": {
+      "shops_sfse": "ws_woodenscreen1_m"
+    },
+    "strfshcpark69_lod": {
+      "vegasnlod1": "strfshcpark69a_lod"
+    },
+    "vgn_corpbuild31a_lod": {
+      "vegasnlod2": "vgn_corpbuild31b_lod"
+    },
+    "vgn_corpbuild31e_lod": {
+      "vegasnlod2": "vgn_corpbuild31c_lod"
+    },
+    "vgn_corpbuild31f_lod": {
+      "vegasnlod2": "vgn_corpbuild31d_lod"
+    },
+    "vrock_lod": {
+      "vegasnlod4": "vrocka_lod"
+    },
+    "clowns_pocket": {
+      "vgncastext01": "Clowns_Pocketa"
+    },
+    "banditsign_256": {
+      "vgnbball": "banditsigna_256"
+    },
+    "vgncasign12_256": {
+      "vgncastext02": "vgncasign1a_256",
+      "vgnstrfshsign": "vgncasign1a_256"
+    },
+    "vgncasign22_256": {
+      "vgncastext02": "vgncasign2a_256",
+      "vgnstrfshsign": "vgncasign2a_256"
+    },
+    "vgncasign42_256": {
+      "vgncastext02": "vgncasign4a_256",
+      "vgnstrfshsign": "vgncasign4a_256"
+    },
+    "circirctex4_neon": {
+      "vgncircir": "circirctex4_neona"
+    },
+    "starfish_static_lits": {
+      "vgncircir": "starfish_static_litsa"
+    },
+    "vgntext1_256": {
+      "vgnfremnt2": "vgntext1_256"
+    },
+    "cparknumbers1a_128": {
+      "vgnshambild1": "cparknumbers1_128"
+    },
+    "vgncasign32_256": {
+      "vgnstrfshsign": "vgncasign3a_256"
+    },
+    "lvswelvomesign02": {
+      "vgwwelcome": "lvswelvomesign02_a"
+    },
+    "wddngchapelwndw02": {
+      "wddngchpl02": "wddngchapelwndw02_a"
+    },
+    "lasunionclk": {
+      "wiresetc2_las": "lasunionclk_M"
+    },
+    "unity1": {
+      "wiresetc2_las": "unity1_M"
     }
   },
   "sources": {
