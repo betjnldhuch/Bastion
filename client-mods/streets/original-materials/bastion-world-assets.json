@@ -1633,6 +1633,85 @@
       "vgnvrock": "neona",
       "vgseneonwires": "neona",
       "vgssairport": "neona"
+    },
+    "eldneolawn": {
+      "sunstr_lawn": "eldneoLAwN_m"
+    },
+    "sunneon01": {
+      "sunstr_lawn": "sunneon01_m"
+    },
+    "sunneon02": {
+      "sunstr_lawn": "sunneon02_m"
+    },
+    "ws_smoked": {
+      "sw_block01": "ws_smoked_m"
+    },
+    "sw_hubcaps": {
+      "sw_oldshack": "sw_hubcaps_m"
+    },
+    "sjmfnce": {
+      "sw_well1": "sjmfncea"
+    },
+    "donutlawn": {
+      "telewirelawn": "donutLAwN_m"
+    },
+    "cj_china_script": {
+      "triadprops_lvs": "CJ_CHINA_SCRIPT_a"
+    },
+    "coral": {
+      "underwater": "corala"
+    },
+    "courthse_128": {
+      "vegascourtbld": "courthsea_128"
+    },
+    "gen_gym1_256": {
+      "vegasdwntwn1": "gen_gym1a_256"
+    },
+    "black128": {
+      "vegashse7": "stargate5a"
+    },
+    "casinoblock41dy_lod": {
+      "vegasnlod1": "casinoblock41a_lod"
+    },
+    "casinoblock41nt_lod": {
+      "vegasnlod1": "casinoblock41a_lod"
+    },
+    "clwnpcksgn_lod": {
+      "vegasnlod1": "clwnpcksgna_lod"
+    },
+    "sjmbarblas": {
+      "vegaswrehse1": "sjmbarblas_M"
+    },
+    "neon_centrala": {
+      "vgncircir": "neon_central",
+      "vgnvrock": "neon_central"
+    },
+    "vgnbarb1_256na": {
+      "vgncircir": "vgnbarb1_256n"
+    },
+    "clown_pock_sign1c2": {
+      "vgncircir2": "Clown_Pock_sign1a"
+    },
+    "vgsnscfldclr_256": {
+      "vgnscaffold": "vgsnscfldclr_256a"
+    },
+    "vgsn_emerald": {
+      "vgnshambild1": "vgsN_emeralda"
+    },
+    "gingerwig_128": {
+      "vgntamotel": "gingeralpha_128"
+    },
+    "scafoldclear_256": {
+      "vgsecnstrct03": "scafoldclear_256a"
+    },
+    "flmngosign01": {
+      "vgseflmngonion": "flmngosign01_a"
+    },
+    "dish_leg": {
+      "wngdishx": "dish_legA"
+    },
+    "kb_radiomast_burnt": {
+      "wong_twx": "kb_radiomast_burnt_m"
     }
   },
   "sources": {
