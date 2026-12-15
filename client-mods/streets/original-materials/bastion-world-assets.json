@@ -1306,6 +1306,95 @@
     },
     "unity1": {
       "wiresetc2_las": "unity1_M"
+    },
+    "desbarlas": {
+      "airprtrunway_las": "desbarlas_M",
+      "cunte_wires": "desbarlas_M",
+      "cunteroads1": "desbarlas_M",
+      "cunteroads6": "desbarlas_M",
+      "cuntwlandse": "desbarlas_M",
+      "freeway_las": "desbarlas_M",
+      "lahills_wiresnshit3": "desbarlas_M",
+      "lahillslaroads": "desbarlas_M",
+      "lahillstr_lawn": "desbarlas_M",
+      "lashops93_las2": "desbarlas_M",
+      "lasroads_las": "desbarlas_M",
+      "mtbfencecs_t": "desbarlas_M",
+      "mulveg2lahills": "desbarlas_M",
+      "wiresnshit": "desbarlas_M"
+    },
+    "ap_radar": {
+      "ap_misc1bit": "ap_radar_A"
+    },
+    "bluepink64": {
+      "bbpcpx": "fadeootA"
+    },
+    "asanmonbhut2": {
+      "beachhut": "asanmonbhut2_M"
+    },
+    "des_bunting": {
+      "beafron2_law2": "des_bunting_m",
+      "ce_bankalley1": "des_bunting_m",
+      "des_ntown": "des_bunting_m",
+      "desn2_alphabits": "des_bunting_m",
+      "motelalpha": "des_bunting_m",
+      "pier_law": "des_bunting_m",
+      "pierb_law2": "des_bunting_m",
+      "pierc_law2": "des_bunting_m",
+      "rc_warhoose": "",
+      "sw_apartflat5": "des_bunting_m"
+    },
+    "aamanbev6x": {
+      "bevmans01_la": "aamanbev6x_M",
+      "lahills_wiresnshit3": "aamanbev6x_M"
+    },
+    "creme128": {
+      "bistro_alpha": ""
+    },
+    "cj_sf_bucket": {
+      "break_s_bins": "CJ_SF_BUCKET_a"
+    },
+    "sw_pal": {
+      "ce_loadbay": "sw_pal_m"
+    },
+    "lasjmfnce1": {
+      "chicanotr1_lae": "lasjmfnce1a"
+    },
+    "lasjmslumwud2": {
+      "cinemart_alpha": "compcourtrail1_m"
+    },
+    "cj_plating2": {
+      "cj_street_props": "cj_plating2_a"
+    },
+    "cj_sheet2holes": {
+      "cj_street_props": "CJ_SHEET2HOLES_A"
+    },
+    "desbar": {
+      "cn_nwbrigstuff": "desbara",
+      "des_n": "desbara",
+      "des_wires": "desbara",
+      "desn2_alphabits": "desbara"
+    },
+    "tancolum1": {
+      "compapart_la": "tancolum1_m",
+      "contachou1_lae2": "tancolum1_m",
+      "docg01alfa_lahills": "tancolum1_m"
+    },
+    "nbarlid": {
+      "compthotrans_la": "nbarlid_M"
+    },
+    "lanlabra1_m": {
+      "councl_law2": "lanlabra1",
+      "laealpha": "lanlabra1"
+    },
+    "sw_watower01": {
+      "counte_b2": "sw_watower01_m",
+      "sw_farm1": "sw_watower01_m"
+    },
+    "ws_carskidmarks": {
+      "crackdrive_sfse": "ws_carskidmarks_M",
+      "hubprops1_sfse": "ws_carskidmarks_M",
+      "subshops_sfs": "ws_carskidmarks_M"
     }
   },
   "sources": {
