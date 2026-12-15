@@ -1395,6 +1395,126 @@
       "crackdrive_sfse": "ws_carskidmarks_M",
       "hubprops1_sfse": "ws_carskidmarks_M",
       "subshops_sfs": "ws_carskidmarks_M"
+    },
+    "ct_umbrela": {
+      "ct_salx": "ct_umbrelaA"
+    },
+    "sw_gasshelves": {
+      "cunte_gas01": "sw_gasshelves_m"
+    },
+    "gs_barge1": {
+      "cxref_quarrytest": "gs_barge1_A"
+    },
+    "des_trellis": {
+      "des_ranch": "des_trellis_m"
+    },
+    "des_powerlines": {
+      "desn2_alphabits": "des_powerlines_m"
+    },
+    "cw2_mountboards1": {
+      "desn2_minestuff": "cw2_mountboards1_m",
+      "mtbtrackcs_t": "cw2_mountboards1_m"
+    },
+    "des_cockbit": {
+      "desn2_peckers": "des_cockbit_m"
+    },
+    "des_cockdanglybit2": {
+      "desn2_peckers": "des_cockdanglybit2_m"
+    },
+    "lastrk2": {
+      "dockcargo2_las": "lastrk2_M",
+      "imrancompyard_las": "lastrk2_M"
+    },
+    "dukbrid1_las": {
+      "docks2_las2": "dukbrid1_LAS_M"
+    },
+    "dukbridmet1_las": {
+      "docks_las2": "dukbrid1_LAS_M",
+      "ground5_las": "dukbrid1_LAS_M"
+    },
+    "blueflt64": {
+      "dynamite": "linerun64a"
+    },
+    "scrapmet1_lae": {
+      "eastlstr_lae2": "scrapmet1_LAe_m"
+    },
+    "lasjmpow6": {
+      "ele_substation": "lasjmpow6_M",
+      "indust_lax": "lasjmpow6_M",
+      "transformer_sfs": "lasjmpow6_M"
+    },
+    "lasjmpow8": {
+      "ele_substation": "lasjmpow8_M"
+    },
+    "binwheel64": {
+      "electricgate": "binwheel64alpha"
+    },
+    "excaliburwall08": {
+      "excalibur": "excaliburwall08_a"
+    },
+    "fish2": {
+      "fish1": "fish2a"
+    },
+    "fish3": {
+      "fish2": "fish3a"
+    },
+    "fish1": {
+      "fish3": "fish1a"
+    },
+    "flmngoledge": {
+      "flamingo1": "flmngoledge_a"
+    },
+    "sfmast2": {
+      "frieghter2sfe": "sfMAST1",
+      "smallertxd": "sfMAST1",
+      "vegasemulticar": "sfMAST1"
+    },
+    "greenbot1_lae2": {
+      "ganton02_lae2": "greenbot1_LAe2_m"
+    },
+    "greenbot2_lae2": {
+      "ganton02_lae2": "greenbot2_LAe2_m"
+    },
+    "ganggraf01_la": {
+      "glenpark7_lae": "ganggraf01_LA_m",
+      "graffiti_lan01": "ganggraf01_LA_m",
+      "stormd_fill": "ganggraf01_LA_m",
+      "sunstr_lawn": "ganggraf01_LA_m"
+    },
+    "clothline1_lae": {
+      "hub_alpha": "clothline1_LAe_m",
+      "laealpha": "clothline1_LAe_m",
+      "wiresetc_las": "clothline1_LAe_m"
+    },
+    "lasjmpow4": {
+      "indust_lax": "lasjmpow4_m",
+      "transformer_sfs": "lasjmpow4_m"
+    },
+    "lasjmpow91": {
+      "indust_lax": "lasjmpow91_m",
+      "transformer_sfs": "lasjmpow91_m"
+    },
+    "lasjmpow93": {
+      "indust_lax": "lasjmpow93_m",
+      "transformer_sfs": "lasjmpow93_m"
+    },
+    "lasjmpow95": {
+      "indust_lax": "lasjmpow95_m",
+      "transformer_sfs": "lasjmpow95_m"
+    },
+    "chute_coords": {
+      "kmb_chute": "chute_coordsA"
+    },
+    "kb_lug1": {
+      "kmb_chute": "kb_lug1A"
+    },
+    "east_pacific": {
+      "lae2coast_alpha": "east_pacific_m"
+    },
+    "sanpedpawn2": {
+      "lae2newtempbx": "sanpedpawn2_M",
+      "lasground_las2": "sanpedpawn2_M",
+      "lashops1b_las2": "sanpedpawn2_M"
     }
   },
   "sources": {
