@@ -39,7 +39,7 @@ jobs:
         run: swiftc -frontend -parse mobile/ios/Bastion/*.swift mobile/ios/UITests/*.swift
 
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
