@@ -20,39 +20,24 @@ struct LauncherView: View {
     @State private var playing = false
     @State private var onlineServer: GameServer?
     @FocusState private var editingNick: Bool
+    @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var compact: Bool { heightClass == .compact && !typeSize.isAccessibilitySize }
     private let gold = Color(red: 0.91, green: 0.68, blue: 0.32)
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 21) {
-                    hero
-                    serverCard
-                    VStack(alignment: .leading, spacing: 9) {
-                        Text("Ник персонажа").font(.headline)
-                        TextField("Имя_Фамилия латиницей", text: $nickname)
-                            .accessibilityIdentifier("nickname")
-                            .keyboardType(.asciiCapable)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .textContentType(.nickname).focused($editingNick)
-                            .submitLabel(.done).onSubmit { editingNick = false }
-                            .padding(13).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
-                        if !Catalog.validNickname(nickname) {
-                            Text("Для входа введи ник по образцу Ivan_Petrov. Имя и фамилия начинаются с заглавной латинской буквы, остальные буквы строчные. Всего 6–24 символа.")
-                                .font(.footnote).foregroundStyle(gold)
+                    if compact {
+                        HStack(alignment: .top, spacing: 16) {
+                            serverCard.frame(maxWidth: .infinity)
+                            signIn.frame(maxWidth: .infinity)
                         }
-                    }
-                    if let server = store.current {
-                        Button {
-                            editingNick = false
-                            onlineServer = server
-                        } label: {
-                            Text("ИГРАТЬ")
-                                .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
-                        }
-                        .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                        .accessibilityIdentifier("enterOnline")
-                        .disabled(!Catalog.validNickname(nickname))
+                    } else {
+                        hero
+                        serverCard
+                        signIn
                     }
                     if !store.news.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
@@ -68,11 +53,20 @@ struct LauncherView: View {
                     }
                     if let notice = store.catalogNotice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
                 }
-                .frame(maxWidth: 620, alignment: .leading)
+                .frame(maxWidth: compact ? 940 : 620, alignment: .leading)
                 .padding(.horizontal, 20).padding(.bottom, 30).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Color(red: 0.071, green: 0.078, blue: 0.094))
+            .background {
+                Color(red: 0.071, green: 0.078, blue: 0.094).ignoresSafeArea()
+                if compact {
+                    GeometryReader { geometry in
+                        Image("pier_sunset.jpg").resizable().scaledToFill()
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped().opacity(0.26)
+                    }.ignoresSafeArea()
+                }
+            }
             .navigationTitle("Bastion RP").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -98,6 +92,40 @@ struct LauncherView: View {
         }
     }
 
+    private var signIn: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("Ник персонажа").font(.headline)
+                TextField("Имя_Фамилия латиницей", text: $nickname)
+                    .accessibilityIdentifier("nickname")
+                    .keyboardType(.asciiCapable)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textContentType(.nickname).focused($editingNick)
+                    .submitLabel(.done).onSubmit { editingNick = false }
+                    .padding(13).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
+                if !Catalog.validNickname(nickname) {
+                    Text("Пример — Ivan_Petrov. Латиница, 6–24 символа.")
+                        .font(.footnote).foregroundStyle(gold)
+                }
+            }
+            if let server = store.current {
+                Button {
+                    editingNick = false
+                    onlineServer = server
+                } label: {
+                    Label("ИГРАТЬ", systemImage: "play.fill")
+                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
+                }
+                .buttonStyle(.borderedProminent).foregroundStyle(.black)
+                .accessibilityIdentifier("enterOnline")
+                .disabled(!Catalog.validNickname(nickname))
+            }
+        }
+        .padding(16)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(gold.opacity(0.28)))
+    }
+
     private var hero: some View {
         ZStack(alignment: .bottomLeading) {
             GeometryReader { geometry in
@@ -109,7 +137,7 @@ struct LauncherView: View {
                 Image("logo-shield.png").resizable().scaledToFit().frame(width: 43, height: 51)
                 Text("Bastion Online").font(.system(.largeTitle, design: .rounded).weight(.heavy))
             }.padding(15)
-        }.frame(height: 170).clipShape(RoundedRectangle(cornerRadius: 16))
+        }.frame(height: 130).clipShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .combine)
     }
 
@@ -144,7 +172,7 @@ struct LauncherView: View {
                     }
                 }
             }
-        }.padding(17).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 15))
+        }.padding(16).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 

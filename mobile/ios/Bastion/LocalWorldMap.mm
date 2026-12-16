@@ -238,6 +238,17 @@ simd_float4x4 frameMatrix(const Axes& axes) {
         std::set<std::string> missing;
         if (vehicle) model.prepareVehicle();
         auto node = [self prototype:model dictionary:definition->dictionary missing:missing];
+        // The bind frame can already rotate a pedestrian into SceneKit's Y-up space.
+        // Measure the assembled hierarchy, including the atomic's parent transforms.
+        SCNVector3 lo, hi;
+        if (!vehicle && [node getBoundingBoxMin:&lo max:&hi]) {
+            float x=hi.x-lo.x, y=hi.y-lo.y, z=hi.z-lo.z;
+            if (y > x && y > z) return node;
+            if (x > z) {
+                node.eulerAngles = SCNVector3Make(0,0,M_PI_2);
+                return node;
+            }
+        }
         node.eulerAngles = SCNVector3Make(-M_PI_2,0,0);
         return node;
     } catch (const std::exception&) { return nil; }

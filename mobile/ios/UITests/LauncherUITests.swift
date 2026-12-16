@@ -65,6 +65,16 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         let stick = app.descendants(matching: .any)["onlineStick"]
         XCTAssertTrue(stick.isHittable)
+        app.staticTexts["Привет"].tap()
+        XCTAssertTrue(menu.isHittable)
+        app.buttons["openWorldMap"].tap()
+        let overview = app.buttons["Весь мир"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 6))
+        overview.tap()
+        app.buttons["К персонажу"].tap()
+        app.buttons["resumeOnline"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 6))
+        XCTAssertTrue(stick.isHittable)
         menu.tap()
         XCTAssertTrue(app.buttons["resumeOnline"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["rpShortcut_gps"].exists)

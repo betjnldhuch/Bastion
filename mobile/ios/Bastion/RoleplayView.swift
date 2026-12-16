@@ -208,12 +208,11 @@ struct RoleplayView: View {
     @State private var address: String
     @State private var serverPassword = ""
     @State private var chat = ""
-    @State private var viewMode = 0
+    @State private var showingMap = false
     @State private var followCamera = true
     @StateObject private var localMap: LocalMapSession
     @State private var selectingMap = false
     @State private var mapPickerError = ""
-    @State private var mapZoom = 1.0
     @State private var steering = 0.0
     @State private var throttle = 0.0
     @State private var driveStop = false
@@ -236,7 +235,7 @@ struct RoleplayView: View {
     }
 
     private var inGame: Bool {
-        session.state?.spawned == true && session.state?.dialog == nil && !showingMenu
+        session.state?.spawned == true && session.state?.dialog == nil && !showingMenu && !showingMap
     }
 
     private var modelRequest: ModelRequest {
@@ -281,6 +280,8 @@ struct RoleplayView: View {
             ZStack {
                 if inGame, let world = session.state {
                     playfield(world)
+                } else if showingMap, let world = session.state, world.spawned, world.dialog == nil {
+                    WorldMapView(world: world)
                 } else {
                     menu
                 }
@@ -289,9 +290,9 @@ struct RoleplayView: View {
             .toolbar(inGame ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Выйти") { dismiss() } }
-                if session.state?.spawned == true && session.state?.dialog == nil && showingMenu {
+                if session.state?.spawned == true && session.state?.dialog == nil && (showingMenu || showingMap) {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("К игре") { showingMenu = false }.accessibilityIdentifier("resumeOnline")
+                        Button("К игре") { showingMap = false; showingMenu = false }.accessibilityIdentifier("resumeOnline")
                     }
                 }
             }
@@ -299,7 +300,7 @@ struct RoleplayView: View {
                 if !playing { resetControls() }
             }
             .onChange(of: session.state?.spawned) { spawned in
-                if spawned != true { showingMenu = false }
+                if spawned != true { showingMenu = false; showingMap = false }
             }
             .task { await runSession() }
             .fileImporter(isPresented: $selectingMap, allowedContentTypes: [.folder]) { result in
@@ -330,6 +331,26 @@ struct RoleplayView: View {
         }
     }
 
+    // SceneKit segment endpoints are local to the region (original Z-up coordinates).
+    // Stop input before the next network step. The server still validates movement.
+    private func obstructed(_ intent: WalkIntent, in world: WorldSnapshot) -> Bool {
+        guard let region = localMap.visibleRegion(for: world), region.drawn > 0 else { return false }
+        let length = hypot(intent.dx, intent.dy)
+        guard length > 0 else { return false }
+        let dx = Float(intent.dx / length), dy = Float(intent.dy / length)
+        let reach = Float(0.25 + 0.45 * length)
+        let options: [String: Any] = [
+            SCNHitTestOption.backFaceCulling.rawValue: false,
+            SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.any.rawValue
+        ]
+        for side: Float in [0, -0.18, 0.18] {
+            let start = SCNVector3(Float(world.x) - dy * side, Float(world.y) + dx * side, Float(world.z))
+            let end = SCNVector3(start.x + dx * reach, start.y + dy * reach, start.z)
+            if !region.node.hitTestWithSegment(from: start, to: end, options: options).isEmpty { return true }
+        }
+        return false
+    }
+
     private func runSession() async {
         var lastPoll = Date.distantPast
         while !Task.isCancelled {
@@ -354,6 +375,10 @@ struct RoleplayView: View {
                     if session.state?.vehicleControl?.canControl == true {
                         ok = await session.drive("step", dx: intent.dx, dy: intent.dy)
                     } else {
+                        if let world = session.state, obstructed(intent, in: world) {
+                            resetControls()
+                            continue
+                        }
                         ok = await session.move(dx: intent.dx, dy: intent.dy)
                     }
                     if !ok { resetControls() }
@@ -414,27 +439,16 @@ struct RoleplayView: View {
                             }
                         }.disabled(session.busy)
                         Toggle("Камера за персонажем", isOn: $followCamera)
-                        Picker("Вид", selection: $viewMode) {
-                            Text("Радар").tag(0)
-                            Text("Карта").tag(1)
-                        }.pickerStyle(.segmented)
-                        if viewMode == 0 {
-                            Radar(world: world, span: 400).frame(height: 230)
-                            Text("Север сверху · 400 м по короткой стороне")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        } else {
-                            Radar(world: world, span: BastionMapProjection.extent / mapZoom,
-                                  overview: true).aspectRatio(1, contentMode: .fit)
-                            HStack {
-                                Text("Масштаб").font(.caption)
-                                Slider(value: $mapZoom, in: 1...8, step: 0.5)
-                                Text("\(mapZoom, specifier: "%.1f")×").font(.caption.monospacedDigit())
+                        Button { showingMap = true } label: {
+                            Label("Карта", systemImage: "map.fill")
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                        }.buttonStyle(.bordered)
+                        DisclosureGroup("Сведения о карте") {
+                            if let region = localMap.visibleRegion(for: world) {
+                                Text("Объекты рядом: \(region.drawn) из \(region.nearby). Без текстуры: \(region.missingTextures) материалов.")
                             }
-                        }
-                        if let region = localMap.visibleRegion(for: world) {
-                            Text("Объекты рядом: \(region.drawn) из \(region.nearby). Без текстуры: \(region.missingTextures) материалов.")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
+                            Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
+                        }.font(.caption).foregroundStyle(.secondary)
                         if !world.usesOutdoorMap {
                             Text("Внутренний или отдельный мир · используется координатная сетка")
                                 .font(.caption2).foregroundStyle(.secondary)
@@ -476,8 +490,6 @@ struct RoleplayView: View {
                         if let checkpoint = world.raceCheckpoint {
                             checkpointIndicator("Гоночная точка", checkpoint, world: world)
                         }
-                        Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
-                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         #if DEBUG && targetEnvironment(simulator)
                         if let changes = world.networkChanges {
                             Text("Смен IP за сеанс — \(changes) · Действий — \(world.sequence)")
@@ -545,12 +557,12 @@ struct RoleplayView: View {
             VStack(spacing: 6) {
                 HStack(alignment: .top) {
                     Button {
-                        showingMenu = true
+                        showingMap = true
                     } label: {
                         Radar(world: world, span: 160)
                             .frame(width: 92, height: 92)
                             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35)))
-                    }.buttonStyle(.plain).accessibilityLabel("Открыть карту и меню")
+                    }.buttonStyle(.plain).accessibilityLabel("Открыть карту").accessibilityIdentifier("openWorldMap")
                     Spacer()
                     VStack(alignment: .trailing, spacing: 6) {
                         RoleplayHUD(world: world).frame(width: 155)
@@ -565,10 +577,9 @@ struct RoleplayView: View {
                         .padding(6).background(.black.opacity(0.8), in: Capsule())
                 }
                 if let line = world.messages.last {
-                    Button { showingMenu = true } label: {
-                        Label(visibleText(line), systemImage: "bubble.left.fill")
-                            .lineLimit(1).padding(7).background(.black.opacity(0.6), in: Capsule())
-                    }.buttonStyle(.plain)
+                    Label(visibleText(line), systemImage: "bubble.left.fill")
+                        .lineLimit(1).padding(7).background(.black.opacity(0.6), in: Capsule())
+                        .allowsHitTesting(false)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     if world.walkingAvailable || (world.drive == nil && world.vehicleControl?.canControl == true) {
@@ -978,10 +989,55 @@ private struct RoleplayHUD: View {
     }
 }
 
+private struct WorldMapView: View {
+    let world: WorldSnapshot
+    @State private var span = 400.0
+    @State private var center: CGPoint?
+    @GestureState private var drag = CGSize.zero
+    @GestureState private var pinch: CGFloat = 1
+
+    private func limited(_ value: Double) -> Double {
+        min(BastionMapProjection.extent, max(80, value))
+    }
+
+    private func focus(_ delta: CGSize, scale: CGFloat) -> CGPoint {
+        let origin = center ?? CGPoint(x: world.x, y: world.y)
+        let bound = CGFloat(BastionMapProjection.maximum)
+        return CGPoint(x: min(bound, max(-bound, origin.x - delta.width * scale)),
+                       y: min(bound, max(-bound, origin.y + delta.height * scale)))
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let visible = limited(span / Double(pinch))
+            let scale = CGFloat(visible) / max(1, min(proxy.size.width, proxy.size.height))
+            Radar(world: world, span: visible, focus: focus(drag, scale: scale))
+                .contentShape(Rectangle())
+                .gesture(DragGesture().updating($drag) { value, state, _ in
+                    state = value.translation
+                }.onEnded { center = focus($0.translation, scale: scale) })
+                .simultaneousGesture(MagnificationGesture().updating($pinch) { value, state, _ in
+                    state = value
+                }.onEnded { span = limited(span / Double($0)) })
+                .overlay(alignment: .bottom) {
+                    HStack {
+                        Button { span = limited(span * 2) } label: { Image(systemName: "minus") }
+                            .accessibilityLabel("Отдалить")
+                        Button("Весь мир") { span = BastionMapProjection.extent; center = .zero }
+                        Button { center = nil; span = 400 } label: { Image(systemName: "location.fill") }
+                            .accessibilityLabel("К персонажу")
+                        Button { span = limited(span / 2) } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("Приблизить")
+                    }.buttonStyle(.bordered).padding(6).background(.ultraThinMaterial, in: Capsule()).padding(8)
+                }
+        }.navigationTitle("Карта")
+    }
+}
+
 private struct Radar: View {
     let world: WorldSnapshot
     let span: Double
-    var overview = false
+    var focus: CGPoint? = nil
 
     // Shared project map, downsampled once rather than decoding on every snapshot.
     fileprivate static let artwork: UIImage? = {
@@ -1001,9 +1057,8 @@ private struct Radar: View {
             let scale = min(size.width, size.height) / CGFloat(span)
             guard scale.isFinite, scale > 0 else { return }
             let showMap = world.usesOutdoorMap && Self.artwork != nil
-            let global = overview && span >= BastionMapProjection.extent && showMap
-            let focusX = global ? 0 : world.x
-            let focusY = global ? 0 : world.y
+            let focusX = focus.map { Double($0.x) } ?? world.x
+            let focusY = focus.map { Double($0.y) } ?? world.y
             func project(_ x: Double, _ y: Double) -> CGPoint {
                 CGPoint(x:screenCenter.x+CGFloat(x-focusX)*scale,
                         y:screenCenter.y-CGFloat(y-focusY)*scale)

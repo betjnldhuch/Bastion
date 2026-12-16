@@ -317,6 +317,16 @@ Model decodeModel(const Bytes& data) {
 } // namespace
 
 void Model::prepareVehicle() {
+    // Vehicle paint slots are markers, not literal diffuse colors. Keep the
+    // material alpha and textures until per-instance paint is in the snapshot.
+    for (auto& mesh : meshes) for (auto& part : mesh.materials) {
+        auto& c = part.color;
+        const auto rgb = (unsigned(c[0]) << 16) | (unsigned(c[1]) << 8) | c[2];
+        switch (rgb) {
+            case 0x3cff00: c = {42, 77, 111, c[3]}; break;
+            case 0xff00af: c = {225, 176, 82, c[3]}; break;
+        }
+    }
     std::vector<bool> hidden(frames.size()), occupied(frames.size());
     auto endsWith = [](const std::string& name, const std::string& suffix) {
         return name.size() >= suffix.size() && name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0;
