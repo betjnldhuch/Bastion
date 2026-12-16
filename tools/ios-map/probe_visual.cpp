@@ -15,15 +15,46 @@ static std::string envelope(const Bytes& data) {
     return "other";
 }
 
+static bool checkModels() {
+    // The local X axis of the mesh becomes Y in the parent and must end up
+    // vertical (+Z) before the one common SceneKit conversion.
+    Model ped;
+    ped.frames = {{{1,0,0, 0,1,0, 0,0,1, 0,0,0},-1,"root"},
+                  {{0,1,0, -1,0,0, 0,0,1, 0,0,0},0,"pelvis"}};
+    ped.meshes.resize(1);
+    ped.meshes[0].positions = {{-1,-0.2f,-0.3f},{1,0.2f,0.3f}};
+    ped.atomics = {{1,0}};
+    auto joint = ped.frames[1].axes;
+    ped.preparePedestrian();
+    auto corrected = ped.frames[0].axes;
+    if (corrected[5] != 1 || joint != ped.frames[1].axes) return false;
+    ped.preparePedestrian();
+    if (corrected != ped.frames[0].axes) return false;
+
+    Model car;
+    car.meshes.resize(1);
+    auto& parts = car.meshes[0].materials;
+    parts = {{{60,255,0,240},"paint",{}},{{255,0,175,255},"trim",{}},{{80,80,80,255},"tyre",{}}};
+    parts.push_back({{0,255,200,192},"vehiclelights128",{}});
+    car.prepareVehicle();
+    return parts[3].color == Color{255,255,255,192} &&
+           parts[0].color == Color{42,77,111,240} && parts[0].texture == "paint" &&
+           parts[1].color == Color{225,176,82,255} && parts[2].color == Color{80,80,80,255};
+}
+
 int main(int argc, char** argv) {
-    if (argc != 6) {
-        std::cerr << "usage: probe directory x y z street-texture-directory\n";
+    if (argc == 2 && std::string(argv[1]) == "--check-models") return checkModels() ? 0 : 1;
+    if (argc != 6 && argc != 7) {
+        std::cerr << "usage: probe directory x y z street-texture-directory [interior]\n";
         return 2;
     }
     try {
         Catalog catalog(argv[1]);
-        auto nearby=catalog.near(std::stof(argv[2]),std::stof(argv[3]),std::stof(argv[4]),150);
-        std::set<std::string> bundled, materials, matched;
+        const auto interior=argc==7 ? std::stoi(argv[6]) : 0;
+        if (interior<0 || interior>255) return 2;
+        auto nearby=catalog.near(std::stof(argv[2]),std::stof(argv[3]),std::stof(argv[4]),150,
+                                 static_cast<std::uint8_t>(interior));
+        std::set<std::string> bundled, materials, matched, substitutes;
         for (auto& f:std::filesystem::directory_iterator(argv[5])) {
             auto n=f.path().stem().string();
             std::transform(n.begin(),n.end(),n.begin(),[](unsigned char c){return char(std::tolower(c));});
@@ -50,8 +81,12 @@ int main(int argc, char** argv) {
                         if(bundled.count(mat.texture) || catalog.texture(p->dictionary,mat.texture))
                             matched.insert(texture);
                         else if (!matched.count(texture)) {
-                            if (auto asset=catalog.texture("texdb",mat.texture)) {
-                                try { databaseImage(asset->read(32*1024*1024)); matched.insert(texture); }
+                            if (auto asset=catalog.databaseTexture(p->dictionary,mat.texture)) {
+                                try {
+                                    databaseImage(asset->read(32*1024*1024));
+                                    matched.insert(texture);
+                                    if(!catalog.texture("texdb",mat.texture)) substitutes.insert(texture);
+                                }
                                 catch(const std::runtime_error&) { /* Count as unresolved. */ }
                             }
                         }
@@ -67,7 +102,7 @@ int main(int argc, char** argv) {
         }
         std::cout << "VISUAL area_placements=" << nearby.size() << " decoded_placements=" << placed
             << " triangles_in_models=" << triangles << " textured_materials=" << materials.size()
-            << " resolved_materials=" << matched.size() << "\n";
+            << " resolved_materials=" << matched.size() << " substitutes=" << substitutes.size() << "\n";
         for (const auto& rejection : rejections)
             std::cout << "VISUAL rejected_unique_models=" << rejection.second << " reason=" << rejection.first << "\n";
         return placed && triangles && !matched.empty() ? 0 : 1;

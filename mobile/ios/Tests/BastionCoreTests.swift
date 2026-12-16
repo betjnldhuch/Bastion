@@ -322,11 +322,67 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertNil(BastionMapProjection.normalized(x:.nan,y:0))
         let base = #"{"nick":"Ivan_Petrov","spawned":true,"x":1800,"y":-1500,"z":10,"sequence":0,"nearby":[],"messages":[],"dialog":null"#
         for (fields, allowed) in [(",\"virtualWorld\":0,\"interior\":0",true),
-            (",\"virtualWorld\":1,\"interior\":0",false),
+            (",\"virtualWorld\":1,\"interior\":0",true),
             (",\"virtualWorld\":0,\"interior\":1",false),("",false)] {
             let world = try JSONDecoder().decode(WorldSnapshot.self, from:Data((base+fields+"}").utf8))
             XCTAssertEqual(world.usesOutdoorMap,allowed)
         }
+    }
+
+    func testCacheReadinessAndChatInput() {
+        XCTAssertTrue(GameAssets(placements: 1, skins: 1, vehicles: 1, textureDatabase: true).ready)
+        let partial = GameAssets(placements: 5, skins: 0, vehicles: 3, textureDatabase: false)
+        XCTAssertFalse(partial.ready)
+        XCTAssertEqual(partial.missing, ["скины", "текстуры GTA3"])
+        XCTAssertEqual(ChatRequest.message("  /gps "), "/gps")
+        XCTAssertNil(ChatRequest.message(" \n "))
+        XCTAssertNil(ChatRequest.message("да\nнет"))
+        let limit = String(repeating: "я", count: 128)
+        XCTAssertEqual(ChatRequest.message(limit), limit)
+        XCTAssertNil(ChatRequest.message(limit + "я"))
+    }
+
+    func testOrbitAndStickShareAnOrientation() throws {
+        let camera = CameraOrbit(heading: 62).dragged(right: 100, down: 1000)
+        XCTAssertEqual(camera.heading, 90, accuracy: 0.001)
+        XCTAssertEqual(camera.elevation, 65)
+        let forward = try XCTUnwrap(WalkIntent(x: 0, down: -1, cameraHeading: camera.heading))
+        XCTAssertEqual(forward.dx, -1, accuracy: 0.001)
+        XCTAssertEqual(forward.dy, 0, accuracy: 0.001)
+        XCTAssertEqual(camera.dragged(right: 0, down: -1000).elevation, 2)
+        XCTAssertEqual(CameraOrbit(heading: .nan).heading, 0)
+    }
+
+    func testWallStopsAndSlowsEvenDiagonalMovement() throws {
+        let walk = try XCTUnwrap(WalkIntent(x: 1, down: -1))
+        XCTAssertNil(walk.approachingWall(at: 0.25))
+        XCTAssertNil(walk.approachingWall(at: .nan))
+        let near = try XCTUnwrap(walk.approachingWall(at: 0.7))
+        XCTAssertEqual(near.dx, near.dy, accuracy: 1e-6)
+        XCTAssertEqual(near.probeLength, 0.7, accuracy: 1e-6)
+        XCTAssertLessThan(near.dx, walk.dx)
+        let slow = try XCTUnwrap(WalkIntent(x: 0.3, down: 0))
+        XCTAssertEqual(slow.approachingWall(at: 1.6), slow)
+    }
+
+    func testInteriorAndWorldChangesDiscardPreviousMapRegion() throws {
+        func key(_ instance: Int, _ area: Int, _ x: Int = 2549) throws -> MapRegionKey? {
+            let json = """
+            {"nick":"Tester","spawned":true,"x":\(x),"y":-1287,"z":1060,"sequence":0,
+             "nearby":[],"messages":[],"virtualWorld":\(instance),"interior":\(area)}
+            """
+            return MapRegionKey(try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8)))
+        }
+        let room = try XCTUnwrap(key(51, 2))
+        XCTAssertEqual(room.interior, 2)
+        XCTAssertEqual(room.y, -21)
+        XCTAssertTrue(room.overlaps(try XCTUnwrap(key(51, 2, 2562))))
+        XCTAssertFalse(room.overlaps(try XCTUnwrap(key(51, 2, 2750))))
+        XCTAssertFalse(room.overlaps(try XCTUnwrap(key(0, 2))))
+        XCTAssertFalse(room.overlaps(try XCTUnwrap(key(51, 0))))
+        XCTAssertNil(try key(0, 256))
+        XCTAssertNil(try key(0, -1))
+        XCTAssertNil(MapRegionKey(nil))
     }
 
     func testGPSWaypointAndLegacySnapshot() throws {

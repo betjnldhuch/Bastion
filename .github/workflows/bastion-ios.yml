@@ -8,6 +8,7 @@ on:
       - 'client-mods/map/preview.png'
       - 'client-mods/streets/src/**'
       - 'launcher/source/logo-shield.png'
+      - 'mobile/launcher/app/src/main/res/drawable-nodpi/logo_banner.png'
       - 'launcher/source/loadscreens/pier_sunset.jpg'
       - 'mobile/launcher/app/src/main/assets/ui/**'
       - 'mobile/launcher/app/src/main/assets/fonts/**'
@@ -34,6 +35,8 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Test Swift core independently of the macOS simulator queue
         run: swift test --package-path mobile/ios
+      - name: Parse app and UI test sources while waiting for Xcode
+        run: swiftc -frontend -parse mobile/ios/Bastion/*.swift mobile/ios/UITests/*.swift
 
   build:
     runs-on: macos-15-intel
@@ -47,6 +50,7 @@ jobs:
             launcher/remote
             client-mods/map/preview.png
             launcher/source/logo-shield.png
+            mobile/launcher/app/src/main/res/drawable-nodpi/logo_banner.png
             launcher/source/loadscreens/pier_sunset.jpg
             mobile/launcher/app/src/main/assets/ui
             mobile/launcher/app/src/main/assets/fonts
@@ -93,6 +97,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
           ditto -c -k --keepParent "$RUNNER_TEMP/Bastion.xcarchive" "$RUNNER_TEMP/Bastion-iOS-unsigned.xcarchive.zip"
           test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/preview.png"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/logo_banner.png"
           test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/src/lasunion1.png"
           test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/index.html"
           test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/items/burger.png"

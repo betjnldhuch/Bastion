@@ -15,7 +15,9 @@ def probe(archive, config, executable, textures):
     with tempfile.TemporaryDirectory(dir=archive.parent) as tmp, ZipFile(archive) as package:
         for info in package.infolist():
             name = PurePosixPath(info.filename.replace("\\", "/"))
-            world_db = tuple(p.lower() for p in name.parts[-3:-1]) == ("texdb", "gta3") and name.name.lower() in {"gta3.txt", "gta3.dxt.dat", "gta3.dxt.toc"}
+            group = name.parent.name.lower()
+            world_db = (name.parent.parent.name.lower() == "texdb" and group in {"gta3", "gta_int", "txd", "samp"}
+                        and name.name.lower() in {group+".txt", group+".dxt.dat", group+".dxt.toc"})
             if info.is_dir() or not world_db and name.suffix.lower() not in {".ide", ".ipl", ".img", ".dir", ".dff", ".btx", ".png"}:
                 continue
             if name.is_absolute() or any(p in {"..", "."} or ":" in p for p in name.parts):

@@ -1,4 +1,23 @@
 import SwiftUI
+import CoreText
+import UniformTypeIdentifiers
+
+private enum Brand {
+    static let orange = Color(red: 1, green: 122/255, blue: 26/255)
+    static let panel = Color(red: 20/255, green: 22/255, blue: 26/255)
+    static let typeface: String? = {
+        guard let url = Bundle.main.url(forResource: "RussoOne-Regular", withExtension: "ttf", subdirectory: "fonts"),
+              let provider = CGDataProvider(url: url as CFURL), let font = CGFont(provider),
+              let name = font.postScriptName else { return nil }
+        CTFontManagerRegisterGraphicsFont(font, nil)
+        return name as String
+    }()
+
+    static func title(_ size: CGFloat) -> Font {
+        if let typeface { return .custom(typeface, size: size, relativeTo: .headline) }
+        return .system(size: size, weight: .heavy)
+    }
+}
 
 @main
 struct BastionApp: App {
@@ -6,11 +25,17 @@ struct BastionApp: App {
 
     var body: some Scene {
         WindowGroup {
-            LauncherView(store: store)
-                .preferredColorScheme(.dark)
-                .tint(Color(red: 0.91, green: 0.68, blue: 0.32))
+            LauncherView(store: store).preferredColorScheme(.dark).tint(Brand.orange)
         }
     }
+}
+
+private struct LaunchRequest: Identifiable {
+    let id = UUID()
+    let server: GameServer
+    let nick: String
+    let endpoint: RoleplayEndpoint?
+    let map: LocalMapSession
 }
 
 struct LauncherView: View {
@@ -18,161 +43,203 @@ struct LauncherView: View {
     @AppStorage("nickname") private var nickname = ""
     @State private var showingServers = false
     @State private var playing = false
-    @State private var onlineServer: GameServer?
+    @State private var launch: LaunchRequest?
     @FocusState private var editingNick: Bool
-    @Environment(\.verticalSizeClass) private var heightClass
-    @Environment(\.dynamicTypeSize) private var typeSize
-    private var compact: Bool { heightClass == .compact && !typeSize.isAccessibilitySize }
-    private let gold = Color(red: 0.91, green: 0.68, blue: 0.32)
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 21) {
-                    if compact {
-                        HStack(alignment: .top, spacing: 16) {
-                            serverCard.frame(maxWidth: .infinity)
-                            signIn.frame(maxWidth: .infinity)
-                        }
+            GeometryReader { bounds in
+                let wide = bounds.size.width >= 580 && !typeSize.isAccessibilitySize
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [Brand.orange, .white.opacity(0.18), .clear],
+                                   startPoint: .leading, endPoint: .trailing).frame(height: 1)
+                    if wide && bounds.size.height >= 220 {
+                        HStack(alignment: .top, spacing: 24) {
+                            ScrollView { newsPanel(height: min(112, bounds.size.height * 0.26)) }
+                            ScrollView { servers }
+                        }.padding(.vertical, 10)
                     } else {
-                        hero
-                        serverCard
-                        signIn
-                    }
-                    if !store.news.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Новости").font(.title2.bold())
-                            ForEach(Array(store.news.prefix(5).enumerated()), id: \.offset) { _, item in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.date).font(.caption.monospacedDigit()).foregroundStyle(gold)
-                                    Text(item.title).font(.headline)
-                                    Text(item.body).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                if !wide { banner(height: 106) }
+                                servers
+                                news
+                            }.padding(.vertical, 12)
                         }
                     }
-                    if let notice = store.catalogNotice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+                    footer(wide: wide)
                 }
-                .frame(maxWidth: compact ? 940 : 620, alignment: .leading)
-                .padding(.horizontal, 20).padding(.bottom, 30).frame(maxWidth: .infinity)
+                .frame(maxWidth: 1050)
+                .padding(.horizontal, wide ? 22 : 16)
+                .frame(maxWidth: .infinity)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollDismissesKeyboard(.interactively)
             .background {
-                Color(red: 0.071, green: 0.078, blue: 0.094).ignoresSafeArea()
-                if compact {
-                    GeometryReader { geometry in
-                        Image("pier_sunset.jpg").resizable().scaledToFill()
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .clipped().opacity(0.26)
-                    }.ignoresSafeArea()
-                }
+                Color(red: 11/255, green: 12/255, blue: 15/255).ignoresSafeArea()
+                GeometryReader { proxy in
+                    Image("pier_sunset.jpg").resizable().scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height).clipped().opacity(0.18)
+                }.ignoresSafeArea()
+                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
             }
             .navigationTitle("Bastion RP").navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    HStack(spacing: 8) {
+                        Image("logo-shield.png").resizable().scaledToFit().frame(width: 24, height: 28)
+                        Text("BASTION ONLINE").font(Brand.title(12)).tracking(1.7)
+                    }.accessibilityElement(children: .combine)
+                }
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                ToolbarItem(placement: .navigationBarTrailing) {
                     NavigationLink {
-                        TrainingSettings(nickname: nickname) {
+                        LauncherSettings(nickname: nickname, map: store.map) {
                             editingNick = false
                             playing = true
                         }
                     } label: {
-                        Text("Настройки")
-                    }
-                    .accessibilityIdentifier("openSettings")
+                        Label("Настройки", systemImage: "gearshape").labelStyle(.iconOnly)
+                    }.accessibilityIdentifier("openSettings")
                 }
             }
             .task { await store.refresh() }
-            .task(id: store.current?.id) { await store.probe() }
             .refreshable { await store.refresh(); await store.probe() }
+            .task(id: store.current?.id) { await store.probe() }
+            .task(id: store.selection) { await store.map.restore() }
             .sheet(isPresented: $showingServers) { ServerPicker(store: store) }
             .fullScreenCover(isPresented: $playing) { PortView(nickname: nickname) }
-            .fullScreenCover(item: $onlineServer) { server in
-                RoleplayView(server: server, nick: nickname, published: store.roleplayEndpoint(for: server))
+            .fullScreenCover(item: $launch) { request in
+                RoleplayView(server: request.server, nick: request.nick,
+                             published: request.endpoint, map: request.map)
             }
         }
     }
 
-    private var signIn: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 9) {
-                Text("Ник персонажа").font(.headline)
-                TextField("Имя_Фамилия латиницей", text: $nickname)
-                    .accessibilityIdentifier("nickname")
-                    .keyboardType(.asciiCapable)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .textContentType(.nickname).focused($editingNick)
-                    .submitLabel(.done).onSubmit { editingNick = false }
-                    .padding(13).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
-                if !Catalog.validNickname(nickname) {
-                    Text("Пример — Ivan_Petrov. Латиница, 6–24 символа.")
-                        .font(.footnote).foregroundStyle(gold)
-                }
+    private func banner(height: CGFloat) -> some View {
+        Image("logo_banner.png").resizable().scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: height, alignment: .leading)
+            .accessibilityLabel("Bastion Online")
+    }
+
+    private func newsPanel(height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            banner(height: height)
+            news
+        }
+    }
+
+    private var news: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("НОВОСТИ").font(Brand.title(12)).tracking(1.5).foregroundStyle(.secondary)
+            if let notice = store.catalogNotice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+            if store.news.isEmpty { Text("Пока новостей нет").font(.callout) }
+            ForEach(Array(store.news.prefix(10).enumerated()), id: \.offset) { _, item in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.date).font(.caption.monospacedDigit()).foregroundStyle(Brand.orange)
+                    Text(item.title).font(.subheadline.bold())
+                    Text(item.body).font(.footnote).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let server = store.current {
+        }
+    }
+
+    private var servers: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("ВЫБЕРИ СЕРВЕР").font(Brand.title(12)).tracking(1.4).foregroundStyle(.secondary)
+                Spacer()
+                Button { showingServers = true } label: {
+                    Image(systemName: "plus").frame(width: 36, height: 36)
+                }.accessibilityLabel("Свой сервер").accessibilityIdentifier("chooseServer")
                 Button {
-                    editingNick = false
-                    onlineServer = server
+                    Task { await store.refresh(); await store.probe() }
                 } label: {
-                    Label("ИГРАТЬ", systemImage: "play.fill")
-                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
-                }
-                .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                .accessibilityIdentifier("enterOnline")
-                .disabled(!Catalog.validNickname(nickname))
+                    Image(systemName: "arrow.clockwise").frame(width: 36, height: 36)
+                }.disabled(store.updating).accessibilityLabel("Обновить серверы и новости")
             }
-        }
-        .padding(16)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(gold.opacity(0.28)))
-    }
-
-    private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            GeometryReader { geometry in
-                Image("pier_sunset.jpg").resizable().scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+            if store.choices.isEmpty {
+                Text("Нет доступных серверов. Обнови список или добавь свой адрес.").font(.callout)
             }
-            LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
-            HStack(spacing: 10) {
-                Image("logo-shield.png").resizable().scaledToFit().frame(width: 43, height: 51)
-                Text("Bastion Online").font(.system(.largeTitle, design: .rounded).weight(.heavy))
-            }.padding(15)
-        }.frame(height: 130).clipShape(RoundedRectangle(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
-    }
-
-    private var serverCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button { showingServers = true } label: {
-                HStack {
-                    Text(store.current?.name ?? "Выбрать сервер").font(.title2.bold())
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold)).foregroundStyle(gold)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if let server = store.current {
-                Text(server.endpoint.address).font(.subheadline.monospaced()).textSelection(.enabled)
-                    .foregroundStyle(.secondary)
-                if !server.detail.isEmpty { Text(server.detail).font(.subheadline).foregroundStyle(.secondary) }
-                Divider()
-                HStack {
-                    Group {
-                        switch store.status {
-                        case .checking: Label("Проверка сервера…", systemImage: "clock")
-                        case .idle: Label("Статус неизвестен", systemImage: "circle.dotted")
-                        case .noReply: Label("Нет ответа", systemImage: "wifi.slash")
-                        case let .received(info):
-                            Label("\(info.players) / \(info.capacity) игроков · \(info.latencyMS) мс", systemImage: "person.2.fill")
+            ForEach(store.choices) { server in
+                let selected = store.selection == server.id
+                Button { store.select(server) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(server.name).font(Brand.title(18)).foregroundStyle(.white)
+                            Spacer()
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(selected ? Brand.orange : Color.secondary)
                         }
-                    }.font(.subheadline)
-                    Spacer()
-                    if case .checking = store.status { ProgressView().controlSize(.small) } else {
-                        Button { Task { await store.probe() } } label: { Image(systemName: "arrow.clockwise") }
-                            .accessibilityLabel("Проверить онлайн")
+                        if !server.detail.isEmpty {
+                            Text(server.detail).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if selected { serverStatus }
                     }
+                    .padding(12)
+                    .background(Brand.panel.opacity(0.93), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .stroke(selected ? Brand.orange : Color.white.opacity(0.14), lineWidth: 1.5))
+                }.buttonStyle(.plain)
+                 .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            if store.current != nil { MapFilesButton(map: store.map, details: false) }
+        }
+    }
+
+    @ViewBuilder private var serverStatus: some View {
+        switch store.status {
+        case .checking: Label("Проверка сервера…", systemImage: "clock").font(.caption)
+        case .idle: Text("Статус неизвестен").font(.caption)
+        case .noReply: Label("Нет ответа на запрос онлайна", systemImage: "wifi.slash").font(.caption)
+        case let .received(info):
+            HStack(spacing: 6) {
+                Circle().fill(.green).frame(width: 7, height: 7)
+                Text("\(info.players) / \(info.capacity) игроков")
+                Spacer()
+                Text("\(info.latencyMS) мс").foregroundStyle(Brand.orange)
+            }.font(.caption.monospacedDigit())
+            ProgressView(value: Double(info.players), total: Double(max(1, info.capacity)))
+        }
+    }
+
+    private func footer(wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.fill").foregroundStyle(Brand.orange)
+                    TextField("Имя_Фамилия", text: $nickname)
+                        .accessibilityLabel("Твой ник")
+                        .accessibilityIdentifier("nickname")
+                        .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .textContentType(.nickname).focused($editingNick)
+                        .submitLabel(.done).onSubmit { editingNick = false }
+                }.padding(.horizontal, 12).frame(minHeight: 48)
+                    .background(Brand.panel, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .stroke(editingNick ? Brand.orange : Color.white.opacity(0.15)))
+                if let server = store.current {
+                    Button {
+                        editingNick = false
+                        launch = LaunchRequest(server: server, nick: nickname,
+                                               endpoint: store.roleplayEndpoint(for: server), map: store.map)
+                    } label: {
+                        Label("ИГРАТЬ", systemImage: "play.fill").font(Brand.title(16))
+                            .frame(minWidth: wide ? 190 : 100, minHeight: 34)
+                    }
+                    .buttonStyle(.borderedProminent).foregroundStyle(.black)
+                    .accessibilityIdentifier("enterOnline")
+                    .disabled(!Catalog.validNickname(nickname))
                 }
             }
-        }.padding(16).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            if !Catalog.validNickname(nickname) {
+                Text("Например, Ivan_Petrov. Латиница, 6–24 символа.").font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(.vertical, 8)
     }
 }
 
@@ -225,25 +292,103 @@ private struct ServerPicker: View {
     }
 }
 
-private struct TrainingSettings: View {
+struct MapFilesButton: View {
+    @ObservedObject var map: LocalMapSession
+    let details: Bool
+    @State private var choosing = false
+    @State private var errorText = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                errorText = ""
+                choosing = true
+            } label: {
+                HStack {
+                    if map.opening { ProgressView().controlSize(.small) }
+                    else { Image(systemName: map.assets?.ready == true ? "checkmark.circle.fill" : "folder.badge.plus") }
+                    Text(map.opening ? "Проверка файлов…" : title)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption)
+                }.font(.subheadline.weight(.semibold)).frame(minHeight: 40).contentShape(Rectangle())
+            }.buttonStyle(.borderless).disabled(map.opening).accessibilityIdentifier("selectGameMap")
+            if !errorText.isEmpty { Text(errorText).font(.footnote).foregroundStyle(.orange) }
+            if let assets = map.assets, !assets.ready {
+                Text("Не найдены \(assets.missing.joined(separator: ", ")).").font(.footnote).foregroundStyle(.orange)
+            }
+            if details || map.assets == nil || map.hasError {
+                if !map.message.isEmpty { Text(map.message).font(.footnote).foregroundStyle(.secondary) }
+                if let assets = map.assets, !assets.interiorTextures || !assets.vehicleTextures {
+                    let folders: [String?] = [assets.interiorTextures ? nil : "gta_int", assets.vehicleTextures ? nil : "txd"]
+                    Text("Для полных текстур помещений и транспорта добавь в texdb папки \(folders.compactMap { $0 }.joined(separator: ", ")) из своего кэша.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if map.assets == nil && !map.opening {
+                    Text("Для 3D-мира распакуй кэш в «Файлах» и выбери папку с data и texdb.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let url): Task { await map.open(url) }
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError { errorText = error.localizedDescription }
+            }
+        }
+    }
+
+    private var title: String {
+        guard let assets = map.assets else { return "Подключить папку карты" }
+        return assets.ready ? "Карта подключена" : "Выбрать полную папку игры"
+    }
+}
+
+private struct LauncherSettings: View {
     let nickname: String
+    @ObservedObject var map: LocalMapSession
     let openPort: () -> Void
+    @AppStorage("ios.followCamera") private var followCamera = true
+    @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
+    @AppStorage("ios.frameRate") private var frameRate = 30
+    @AppStorage("ios.smoothing") private var smoothing = true
+    @AppStorage("ios.chatLines") private var chatLines = 15
+    @AppStorage("ios.controls") private var controls = 1
 
     var body: some View {
         Form {
+            Section("Файлы игры") {
+                MapFilesButton(map: map, details: true)
+                Button("Проверить папку заново") { Task { await map.restore(recheck: true) } }
+                    .disabled(map.opening || map.assets == nil)
+            }
+            Section("Графика и управление") {
+                Picker("Лимит FPS", selection: $frameRate) {
+                    ForEach([30, 60], id: \.self) { Text(String($0)) }
+                }
+                Toggle("Сглаживание 2×", isOn: $smoothing)
+                Toggle("Камера за персонажем", isOn: $followCamera)
+                Picker("Размер управления", selection: $controls) {
+                    Text("S").tag(0)
+                    Text("M").tag(1)
+                    Text("L").tag(2)
+                }
+                Picker("Строк в чате", selection: $chatLines) {
+                    ForEach([10, 15, 20], id: \.self) { Text(String($0)) }
+                }
+                Toggle("Окна Android / ПК", isOn: $sharedDialogs)
+            }
             Section {
                 Button(action: openPort) {
                     Label("Войти в учебный порт", systemImage: "gamecontroller.fill")
-                }
-                .accessibilityIdentifier("enterPort")
-                .disabled(!Catalog.validNickname(nickname))
+                }.accessibilityIdentifier("enterPort")
+                 .disabled(!Catalog.validNickname(nickname))
             } header: {
                 Text("Тренировка")
             } footer: {
                 Text("Одиночная тренировка на этом iPhone. Прогресс отдельный от RP-сервера.")
             }
         }
-        .navigationTitle("Настройки")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Настройки").navigationBarTitleDisplayMode(.inline)
     }
 }

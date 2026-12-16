@@ -123,6 +123,11 @@ simd_float4x4 frameMatrix(const Axes& axes) {
 }
 
 - (NSUInteger)placementCount { return _catalog->count(); }
+- (NSUInteger)pedestrianCount { return _catalog->pedestrianCount(); }
+- (NSUInteger)vehicleCount { return _catalog->vehicleCount(); }
+- (BOOL)hasTextureDatabase { return _catalog->hasTextureDatabase(); }
+- (BOOL)hasInteriorTextures { return _catalog->hasInteriors(); }
+- (BOOL)hasVehicleTextures { return _catalog->hasVehicleTextures(); }
 
 - (UIImage *)texture:(const std::string&)name dictionary:(const std::string&)dictionary {
     NSString *key=[NSString stringWithUTF8String:name.c_str()];
@@ -143,7 +148,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     if (!image && _streetTextures[key])
         image=thumbnail(CGImageSourceCreateWithURL((__bridge CFURLRef)_streetTextures[key],nullptr));
     if (!image) {
-        if (auto asset=_catalog->texture("texdb",name); asset && asset->file.extension()==".dat") {
+        if (auto asset=_catalog->databaseTexture(dictionary,name); asset && asset->file.extension()==".dat") {
             try {
                 auto pixels=databaseImage(asset->read(32*1024*1024));
                 NSData *rgba=copied(pixels.pixels.data(),pixels.pixels.size()*sizeof(Color));
@@ -192,7 +197,14 @@ simd_float4x4 frameMatrix(const Axes& axes) {
         UIImage *image=nil;
         if(!part.texture.empty()) {
             image=[self texture:part.texture dictionary:dictionary];
-            if(!image) missing.insert(dictionary+"/"+part.texture);
+            if(!image) {
+                missing.insert(dictionary+"/"+part.texture);
+                // Older caches omit the shared vehicle atlas. Avoid white tyres and trim.
+                if(part.texture=="vehicletyres128" || part.texture=="vehiclesteering128")
+                    tint=[UIColor colorWithWhite:0.14 alpha:1];
+                else if(part.texture=="vehiclegeneric256" || part.texture=="vehicledash32")
+                    tint=[UIColor colorWithWhite:0.39 alpha:1];
+            }
         }
         if(image) {
             m.diffuse.contents=image;
@@ -237,18 +249,8 @@ simd_float4x4 frameMatrix(const Axes& axes) {
         auto model = Model::decode(asset->read(24*1024*1024));
         std::set<std::string> missing;
         if (vehicle) model.prepareVehicle();
+        else model.preparePedestrian();
         auto node = [self prototype:model dictionary:definition->dictionary missing:missing];
-        // The bind frame can already rotate a pedestrian into SceneKit's Y-up space.
-        // Measure the assembled hierarchy, including the atomic's parent transforms.
-        SCNVector3 lo, hi;
-        if (!vehicle && [node getBoundingBoxMin:&lo max:&hi]) {
-            float x=hi.x-lo.x, y=hi.y-lo.y, z=hi.z-lo.z;
-            if (y > x && y > z) return node;
-            if (x > z) {
-                node.eulerAngles = SCNVector3Make(0,0,M_PI_2);
-                return node;
-            }
-        }
         node.eulerAngles = SCNVector3Make(-M_PI_2,0,0);
         return node;
     } catch (const std::exception&) { return nil; }
@@ -262,8 +264,8 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     return [self nodeForDefinition:_catalog->pedestrian(modelID) vehicle:NO];
 }
 
-- (BastionMapRegion *)regionAtX:(float)x y:(float)y z:(float)z {
-    auto objects=_catalog->near(x,y,z,240);
+- (BastionMapRegion *)regionAtX:(float)x y:(float)y z:(float)z interior:(uint8_t)interior {
+    auto objects=_catalog->near(x,y,z,240,interior);
     auto root=[SCNNode node];
     root.eulerAngles=SCNVector3Make(-M_PI_2,0,0);
     NSMutableDictionary<NSString*,SCNNode*> *prototypes=[NSMutableDictionary dictionary];

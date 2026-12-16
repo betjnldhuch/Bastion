@@ -10,6 +10,7 @@ final class LauncherStore: ObservableObject {
     @Published private(set) var news: [NewsItem] = []
     @Published private(set) var custom: GameServer?
     @Published private(set) var selection = ""
+    @Published private(set) var map = LocalMapSession(server: "")
     @Published private(set) var status = QueryState.idle
     @Published private(set) var updating = false
     @Published private(set) var catalogNotice: String?
@@ -30,8 +31,10 @@ final class LauncherStore: ObservableObject {
            let endpoint = ServerEndpoint(host: host, port: port) {
             custom = GameServer(name: "Свой адрес", endpoint: endpoint, detail: "")
         }
-        selection = defaults.string(forKey: "serverID") ?? ""
-        reconcileSelection()
+        if let saved = defaults.string(forKey: "serverID"),
+           let server = choices.first(where: { $0.id == saved }) {
+            select(server)
+        } else { reconcileSelection() }
     }
 
     var choices: [GameServer] {
@@ -45,6 +48,7 @@ final class LauncherStore: ObservableObject {
         if selection != server.id {
             queryID = UUID()
             status = .idle
+            map = LocalMapSession(server: server.id)
         }
         selection = server.id
         defaults.set(selection, forKey: "serverID")

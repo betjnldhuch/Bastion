@@ -22,8 +22,9 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 6))
         settings.tap()
         let enter = app.buttons["enterPort"]
+        XCTAssertTrue(app.navigationBars["Настройки"].waitForExistence(timeout: 6))
+        for _ in 0..<3 where !enter.exists || !enter.isHittable { app.swipeUp() }
         XCTAssertTrue(enter.waitForExistence(timeout: 6))
-        if !enter.isHittable { app.swipeUp() }
         XCTAssertTrue(enter.isEnabled)
         enter.tap()
         XCTAssertTrue(app.staticTexts["portTitle"].waitForExistence(timeout: 8))
@@ -65,8 +66,18 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         let stick = app.descendants(matching: .any)["onlineStick"]
         XCTAssertTrue(stick.isHittable)
-        app.staticTexts["Привет"].tap()
+        let line = app.staticTexts["lastMessage"]
+        XCTAssertTrue(line.waitForExistence(timeout: 4))
+        line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(menu.isHittable)
+        app.buttons["onlineChat"].tap()
+        let input = app.textFields["chatInput"]
+        XCTAssertTrue(input.waitForExistence(timeout: 6))
+        input.tap()
+        input.typeText("/gps")
+        XCTAssertTrue(app.buttons["Отправить"].isEnabled)
+        app.buttons["resumeOnline"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 6))
         app.buttons["openWorldMap"].tap()
         let overview = app.buttons["Весь мир"]
         XCTAssertTrue(overview.waitForExistence(timeout: 6))
@@ -81,5 +92,26 @@ final class LauncherUITests: XCTestCase {
         app.buttons["resumeOnline"].tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
         XCTAssertTrue(stick.isHittable)
+    }
+
+    func testLandscapeLauncherAndInteriorOverview() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let snapshot = #"""
+        {"nick":"Ivan_Petrov","x":2549,"y":-1287,"z":1060,"spawned":true,
+         "virtualWorld":51,"interior":2,"sequence":5,"messages":[],"nearby":[]}
+        """#
+        let app = openLauncherWithNickname(world: snapshot)
+        let online = app.buttons["enterOnline"]
+        XCTAssertTrue(online.waitForExistence(timeout: 6))
+        XCTAssertTrue(online.isHittable)
+        online.tap()
+        let map = app.buttons["openWorldMap"]
+        XCTAssertTrue(map.waitForExistence(timeout: 6))
+        map.tap()
+        XCTAssertTrue(app.buttons["Весь мир"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["К персонажу"].exists)
+        app.buttons["resumeOnline"].tap()
+        XCTAssertTrue(map.waitForExistence(timeout: 6))
     }
 }

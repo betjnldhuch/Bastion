@@ -292,6 +292,31 @@ enum StreamedModel: Hashable {
     case pedestrian(Int)
 }
 
+// A virtual world is a server instance. Its static geometry is chosen by
+// interior, but a change of either dimension must invalidate the old scene.
+struct MapRegionKey: Hashable {
+    let x, y, z: Int
+    let virtualWorld: Int
+    let interior: UInt8
+
+    init?(_ world: WorldSnapshot?) {
+        guard let world, world.spawned,
+              let instance = world.virtualWorld, instance >= 0,
+              let area = world.interior, let layer = UInt8(exactly: area),
+              [world.x, world.y, world.z].allSatisfy({ $0.isFinite && abs($0) <= 100_000 }) else { return nil }
+        x = Int(floor(world.x / 64))
+        y = Int(floor(world.y / 64))
+        z = Int(floor(world.z / 32))
+        virtualWorld = instance
+        interior = layer
+    }
+
+    func overlaps(_ other: Self) -> Bool {
+        virtualWorld == other.virtualWorld && interior == other.interior &&
+        abs(x - other.x) <= 1 && abs(y - other.y) <= 1 && abs(z - other.z) <= 1
+    }
+}
+
 struct WorldSnapshot: Decodable {
     let nick: String
     let spawned: Bool
@@ -322,7 +347,8 @@ struct WorldSnapshot: Decodable {
     let skin: Int?
 
     var usesOutdoorMap: Bool {
-        virtualWorld == 0 && interior == 0 && BastionMapProjection.normalized(x: x, y: y) != nil
+        // Outdoor copies use the same geography. Peer visibility comes from the server.
+        (virtualWorld ?? -1) >= 0 && interior == 0 && BastionMapProjection.normalized(x: x, y: y) != nil
     }
 
     var visibleModels: [StreamedModel] {
@@ -404,9 +430,29 @@ struct DialogRequest: Encodable {
 }
 enum InteractionKey: String, Encodable, CaseIterable {
     case alt = "Alt", horn = "H", secondary = "F", yes = "Y", no = "N"
+
+    var title: String {
+        switch self {
+        case .alt: return "Действие · Alt"
+        case .horn: return "Сигнал · H"
+        case .secondary: return "Взаимодействие · F"
+        case .yes: return "Да · Y"
+        case .no: return "Нет · N"
+        }
+    }
 }
 struct KeyRequest: Encodable { let key: InteractionKey; let sequence: Int }
-struct ChatRequest: Encodable { let text: String; let sequence: Int }
+struct ChatRequest: Encodable {
+    let text: String
+    let sequence: Int
+
+    static func message(_ input: String) -> String? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.unicodeScalars.count <= 128,
+              text.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return text
+    }
+}
 // Screen stick uses x right / z down; open.mp uses x east / y north.
 struct WalkIntent: Equatable {
     let dx, dy: Double
@@ -419,6 +465,32 @@ struct WalkIntent: Equatable {
         let forward = -down / divisor
         dx = right * cos(yaw) - forward * sin(yaw)
         dy = right * sin(yaw) + forward * cos(yaw)
+    }
+
+    // At 3 m/s the server can keep a direction for 380 ms, plus a final
+    // 50 ms tick. Reserve the player's radius even if the stop packet is late.
+    private static let travel = 3.0 * (0.38 + 0.05)
+    private static let clearance = 0.25
+    var probeLength: Double { Self.clearance + Self.travel * hypot(dx, dy) }
+
+    func approachingWall(at distance: Double) -> Self? {
+        guard distance.isFinite, distance > Self.clearance else { return nil }
+        let fraction = min(1, (distance - Self.clearance) / (probeLength - Self.clearance))
+        return Self(x: dx * fraction, down: -dy * fraction)
+    }
+}
+
+struct CameraOrbit: Equatable {
+    let heading: Double
+    let elevation: Double
+
+    init(heading: Double, elevation: Double = 16) {
+        self.heading = heading.isFinite ? heading.truncatingRemainder(dividingBy: 360) : 0
+        self.elevation = elevation.isFinite ? min(65, max(2, elevation)) : 16
+    }
+
+    func dragged(right: Double, down: Double) -> Self {
+        Self(heading: heading + right * 0.28, elevation: elevation + down * 0.18)
     }
 }
 

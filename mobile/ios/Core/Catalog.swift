@@ -36,6 +36,25 @@ struct NewsItem: Equatable {
     let body: String
 }
 
+// Counts describe the index, not the integrity of every texture or model.
+struct GameAssets: Equatable {
+    let placements, skins, vehicles: Int
+    let textureDatabase: Bool
+    var interiorTextures = false
+    var vehicleTextures = false
+
+    var missing: [String] {
+        var result = [String]()
+        if placements == 0 { result.append("карта") }
+        if skins == 0 { result.append("скины") }
+        if vehicles == 0 { result.append("транспорт") }
+        if !textureDatabase { result.append("текстуры GTA3") }
+        return result
+    }
+
+    var ready: Bool { missing.isEmpty }
+}
+
 enum Catalog {
     static func lines(_ text: String) -> [String] {
         text.trimmingCharacters(in: CharacterSet(charactersIn: "\u{feff}"))

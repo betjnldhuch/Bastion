@@ -316,12 +316,58 @@ Model decodeModel(const Bytes& data) {
 }
 } // namespace
 
+void Model::preparePedestrian() {
+    // Measure the largest visible mesh in clump space. The same skin geometry
+    // can be attached at the root or at a rotated pelvis in mobile exports.
+    if (atomics.empty()) return;
+    const auto& body = *std::max_element(atomics.begin(), atomics.end(), [&](const Atomic& a, const Atomic& b) {
+        return meshes[a.mesh].positions.size() < meshes[b.mesh].positions.size();
+    });
+    const auto& points = meshes[body.mesh].positions;
+    if (points.empty()) return;
+    Vec3 lo = points.front(), hi = lo;
+    for (const auto& p : points) for (int i=0; i<3; ++i) {
+        lo[i] = std::min(lo[i],p[i]);
+        hi[i] = std::max(hi[i],p[i]);
+    }
+    Vec3 extent{};
+    for (int corner=0; corner<8; ++corner) {
+        Vec3 v{};
+        for (int i=0; i<3; ++i) v[i] = (corner & (1<<i) ? 1.f : -1.f) * (hi[i]-lo[i]);
+        for (int f=int(body.frame); f>=0; f=frames[f].parent) {
+            const auto& a = frames[f].axes;
+            Vec3 rotated{};
+            for (int i=0; i<3; ++i) rotated[i] = a[i]*v[0]+a[3+i]*v[1]+a[6+i]*v[2];
+            v = rotated;
+        }
+        for (int i=0; i<3; ++i) extent[i] = std::max(extent[i],std::abs(v[i]));
+    }
+    // Convert standing bind poses to +Z up, +Y forward before the common
+    // world-to-SceneKit transform. Rotate only roots, keeping child joints local.
+    const bool xUp = extent[0] > extent[1];
+    if (std::max(extent[0],extent[1]) <= extent[2]) return;
+    for (auto& frame : frames) if (frame.parent < 0) {
+        auto& a = frame.axes;
+        for (int i=0; i<12; i+=3) {
+            const float x=a[i], y=a[i+1], z=a[i+2];
+            a[i]   = xUp ? -z : -x;
+            a[i+1] = xUp ?  y :  z;
+            a[i+2] = xUp ?  x :  y;
+        }
+    }
+}
+
 void Model::prepareVehicle() {
     // Vehicle paint slots are markers, not literal diffuse colors. Keep the
     // material alpha and textures until per-instance paint is in the snapshot.
     for (auto& mesh : meshes) for (auto& part : mesh.materials) {
         auto& c = part.color;
         const auto rgb = (unsigned(c[0]) << 16) | (unsigned(c[1]) << 8) | c[2];
+        if (part.texture == "vehiclelights128" &&
+            (rgb == 0x00ffc8 || rgb == 0xb9ff00 || rgb == 0xffaf00 || rgb == 0xff3c00)) {
+            // These colors select a light, while its visible color is in the atlas.
+            c = {255,255,255,c[3]};
+        }
         switch (rgb) {
             case 0x3cff00: c = {42, 77, 111, c[3]}; break;
             case 0xff00af: c = {225, 176, 82, c[3]}; break;
