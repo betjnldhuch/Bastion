@@ -90,6 +90,7 @@ static void BastionLoadTextures()
         if (tex) { s_bastionTex[key] = tex; ok++; } else bad++;
     }
     closedir(d);
+    BastionBindWorldVariants();
     Log("Bastion textures: %d loaded, %d failed", ok, bad);
 }
 

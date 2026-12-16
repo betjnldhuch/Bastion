@@ -37,6 +37,7 @@ void (*CObject_Render)(CObjectGta* thiz);
 void CObject_Render_hook(CObjectGta* thiz)
 {
 	if (!thiz) return;
+	BastionWorldDraw world(thiz);
 	BastionMatCtx ctx;
 	ctx.count = 0;
 	if (!g_BastionMaterialObjects.empty())

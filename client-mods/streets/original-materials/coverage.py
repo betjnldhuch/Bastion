@@ -15,18 +15,20 @@ def main():
     parser.add_argument("--queue", type=Path, help="Group outstanding work by texture dictionary in a TSV file.")
     args = parser.parse_args()
     inventory = json.loads((root / "inventory.json").read_bytes())
+    variants = json.loads((root / "variants.json").read_bytes())["slots"]
     with ZipFile(args.archive) as archive:
         files = set(archive.namelist())
     missing = {}
     partial = 0
     for key, slots in inventory.items():
         pc = {f"PC/pack/models/gta3.img/{dictionary}.txd/{name}.tex" for name,dictionary,*_ in slots}
-        mobile = f"Android/SAMP/bastion/tex/{key}.btx"
-        if mobile in files and pc <= files:
+        ids = {variants[key][d]["id"] for _, d, *_ in slots} if key in variants else {key}
+        mobile = {f"Android/SAMP/bastion/tex/{token}.btx" for token in ids}
+        if mobile <= files and pc <= files:
             continue
-        missing[key] = {"android_missing": mobile not in files, "pc_missing": sorted(pc-files),
+        missing[key] = {"android_missing": not mobile <= files, "pc_missing": sorted(pc-files),
                         "uses_alpha": any(slot[4] for slot in slots)}
-        partial += int(mobile in files or bool(pc & files))
+        partial += int(bool(mobile & files) or bool(pc & files))
     print(f"Map materials on both platforms: {len(inventory)-len(missing)} / {len(inventory)}")
     print(f"Remaining: {len(missing)} (partial: {partial})")
     if args.remaining:

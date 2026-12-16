@@ -662,6 +662,8 @@ with ExitStack() as stack:
                                 variant.putalpha(channel.point([min(255,round(value*limit/peak)) for value in range(256)]))
                                 native = native_rgba(n,mask.decode('ascii'),variant,0x1106,encoder.RW_VERSION)
                     z.writestr('PC/pack/models/gta3.img/'+d+'.txd/'+n+'.tex',native);entries.append([key,d])
+    import variant_materials
+    variant_materials.package(root,inventory,z,encoder,native_rgba,entries)
     count=len(set(d for k,d in entries))
     z.write(repo.parent/'streets/Install-PC.ps1','PC/Install-PC.ps1')
     z.writestr('PC/Install.cmd',('@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-PC.ps1" -ModName Bastion-Original -DictionaryCount '+str(count)+' %*\r\npause\r\n').encode())
