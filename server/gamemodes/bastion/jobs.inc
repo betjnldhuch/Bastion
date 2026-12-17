@@ -121,7 +121,8 @@ enum
 	WS_TAXI_CALLER,     // едет к игроку, вызвавшему такси
 	WS_BUS,             // едет к остановке
 	WS_TRUCK,           // везёт груз
-	WS_MECH_CALL        // едет на вызов
+	WS_MECH_CALL,       // заказ диспетчера
+	WS_MECH_PLAYER      // реальный клиент, оплата только за оказанную услугу
 }
 
 // Адреса доставки пиццы
@@ -177,6 +178,10 @@ static gTaxiPaidBy[MAX_PLAYERS] = { INVALID_PLAYER_ID, ... };   // пассажир уже 
 static gTaxiCaller[MAX_PLAYERS] = { INVALID_PLAYER_ID, ... };   // к кому едет таксист
 
 // Предложение механика (окно у игрока)
+static gMechTicket[MAX_PLAYERS], gNextTicket, gMechCooldown[MAX_PLAYERS];
+static gAssignedMech[MAX_PLAYERS] = { INVALID_PLAYER_ID, ... };
+static gAssignedClient[MAX_PLAYERS] = { INVALID_PLAYER_ID, ... };
+static gCallVehicle[MAX_PLAYERS], gOfferVehicle[MAX_PLAYERS];
 static gMechOfferFrom[MAX_PLAYERS] = { INVALID_PLAYER_ID, ... };
 static gMechOfferFromDb[MAX_PLAYERS];
 static gHireJob[MAX_PLAYERS];                   // какую работу предложили в окне устройства
@@ -191,6 +196,16 @@ static Jobs_AddVehicle(job, model, Float:x, Float:y, Float:z, Float:a, c1, c2)
 	if (v != INVALID_VEHICLE_ID && v < MAX_VEHICLES) gVehJob[v] = job;
 }
 
+// Отдельные ref для /markers. Работа и стаж общие с Idlewood.
+enum E_MECH_DEPOT { mdName[24], Float:mdX, Float:mdY, Float:mdZ, Float:mdTruckX, Float:mdTruckY, Float:mdAngle }
+static const gMechDepots[][E_MECH_DEPOT] =
+{
+	{ "Механик SF", -1894.0, 266.0, 41.05, -1898.0, 259.0, 180.0 },
+	{ "Механик LV", 1956.0, 2172.0, 10.82, 1956.0, 2154.0, 90.0 },
+	{ "Механик Fort Carson", -111.0, 1104.0, 19.74, -105.0, 1097.0, 180.0 },
+	{ "Механик Dillimore", 710.5, -469.0, 16.0, 714.0, -475.0, 180.0 }
+};
+static gDepotMarker[sizeof gMechDepots];
 static gJobMk[JOB_MECHANIC + 1] = { -1, ... };
 
 // Записать машину за работой (worklife.inc ставит машины новых работ)
@@ -226,6 +241,13 @@ stock Jobs_Init()
 	for (new i = 0; i < 4; i++) Jobs_AddVehicle(JOB_TAXI, TAXI_MODEL, TAXI_CARS_X + float(i) * 4.0, TAXI_CARS_Y, TAXI_CARS_Z, TAXI_CARS_A, 6, 1);
 	for (new i = 0; i < 3; i++) Jobs_AddVehicle(JOB_BUS, BUS_MODEL, BUS_CARS_X + float(i) * 6.0, BUS_CARS_Y, BUS_CARS_Z, BUS_CARS_A, 1, 1);
 	for (new i = 0; i < 3; i++) Jobs_AddVehicle(JOB_TRUCKER, TRUCK_MODEL, TRUCK_CARS_X + float(i) * 6.0, TRUCK_CARS_Y, TRUCK_CARS_Z, TRUCK_CARS_A, 1, 1);
+	for (new i; i < sizeof gMechDepots; i++)
+	{
+		new Float:x = gMechDepots[i][mdX], Float:y = gMechDepots[i][mdY], Float:z = gMechDepots[i][mdZ];
+		gDepotMarker[i] = Marker_Create(MK_JOB, 100+i, gMechDepots[i][mdName], 1275, x,y,z, 0,0,GPS_JOBS);
+		Marker_SetLabel(gDepotMarker[i], "{FF9900}Работа: механик\n{FFFFFF}ALT — устроиться\nСядь в эвакуатор и введи /work");
+		Jobs_AddVehicle(JOB_MECHANIC, MECH_MODEL, gMechDepots[i][mdTruckX], gMechDepots[i][mdTruckY], gMechDepots[i][mdZ], gMechDepots[i][mdAngle], 1,1);
+	}
 	for (new i = 0; i < 2; i++) Jobs_AddVehicle(JOB_MECHANIC, MECH_MODEL, MECH_CARS_X + float(i) * 5.0, MECH_CARS_Y, MECH_CARS_Z, MECH_CARS_A, 1, 1);
 }
 
@@ -259,6 +281,8 @@ stock Jobs_GetNearbyHQ(playerid)
 	{
 		if (Marker_InRange(playerid, gJobMk[j], 3.0)) return j;
 	}
+	for (new i; i < sizeof gMechDepots; i++)
+		if (Marker_InRange(playerid, gDepotMarker[i], 3.0)) return JOB_MECHANIC;
 	return WorkLife_GetNearbyHQ(playerid);
 }
 
@@ -409,6 +433,8 @@ stock Jobs_Checkpoint(playerid, Float:x, Float:y, Float:z, Float:size)
 // Закончить смену (по команде, при смерти, при выходе)
 stock Job_Stop(playerid)
 {
+	if (gAssignedClient[playerid] != INVALID_PLAYER_ID)
+		Mech_Close(gAssignedClient[playerid], false, "Механик закончил смену. Вызов отменён.");
 	if (!Player[playerid][pWorking]) return;
 	Player[playerid][pWorking] = 0;
 	Player[playerid][pWorkStep] = 0;
@@ -487,10 +513,35 @@ static Job_TruckNextOrder(playerid)
 
 static Job_MechNextCall(playerid)
 {
-	new p = Jobs_RandomCityPoint(playerid);
-	gJobTarget[playerid] = p;
+	// Ближайшие заказы в пределах района. Если игрок далеко, берём ближайший адрес.
+	static const Float:regional[][3] = {
+		{ -1985.7,137.8,27.7 }, { -1676.0,414.0,7.2 }, { -1605.5,715.7,13.87 },
+		{ -2655.4,638.1,14.45 }, { -2410.8,976.2,45.3 }, { -2711.0,217.5,4.45 },
+		{ 1685.7,1447.7,10.77 }, { 2114.9,920.0,10.8 }, { 2640.0,1106.0,10.8 },
+		{ 2202.2,2474.3,10.8 }, { 1607.2,1818.4,10.82 }, { 2393.8,1478.0,10.82 },
+		{ -1328.0,2677.5,50.0 }, { 70.4,1218.6,18.8 }, { 611.6,1694.9,7.0 },
+		{ -100.0,1106.0,19.74 }, { 655.7,-565.2,16.3 }, { 1381.9,459.1,20.0 },
+		{ 720.0,-468.0,16.0 }, { -2244.0,-2560.6,32.0 }, { -90.5,-1169.4,2.4 }
+	};
+	new Float:x, Float:y, Float:z, Float:best = 10000.0, count;
+	for (new i; i < sizeof gCityPoints + sizeof regional; i++)
+	{
+		new Float:pt[3];
+		if (i < sizeof gCityPoints) pt = gCityPoints[i];
+		else pt = regional[i - sizeof gCityPoints];
+		new Float:dist = GetPlayerDistanceFromPoint(playerid, pt[0], pt[1], pt[2]);
+		if (dist < 300.0) continue;
+		if (dist <= 1500.0)
+		{
+			count++;
+			if (random(count)) continue;
+		}
+		else if (count || dist >= best) continue;
+		best = dist;
+		x = pt[0]; y = pt[1]; z = pt[2];
+	}
 	Player[playerid][pWorkStep] = WS_MECH_CALL;
-	Jobs_SetTarget(playerid, gCityPoints[p][0], gCityPoints[p][1], gCityPoints[p][2], 6.0);
+	Jobs_SetTarget(playerid, x,y,z, 6.0);
 	SendClientMessage(playerid, COLOR_YELLOW, "Диспетчер: у клиента сломалась машина (красный маркер). Игрокам рядом — /repair [id].");
 }
 
@@ -692,7 +743,112 @@ stock bool:Cmd_GoTaxi(playerid, const params[])
 	return true;
 }
 
+// На игрока допускается один вызов. Старый таймер не затрагивает новую сессию.
+static Mech_Arm(client, seconds)
+{
+	gNextTicket++;
+	if (!gNextTicket) gNextTicket++;
+	gMechTicket[client] = gNextTicket;
+	SetTimerEx("Mech_Expire", seconds * 1000, false, "ii", client, gNextTicket);
+}
+
+stock Mech_LeftDriverSeat(playerid)
+{
+	if (gMechTicket[playerid]) Mech_Close(playerid, true, "Водитель покинул машину. Вызов снят.");
+	gMechOfferFrom[playerid] = INVALID_PLAYER_ID;
+}
+
+static Mech_Close(client, bool:resume, const reason[])
+{
+	if (!gMechTicket[client]) return;
+	new mech = gAssignedMech[client];
+	gMechTicket[client] = 0;
+	gAssignedMech[client] = INVALID_PLAYER_ID;
+	if (reason[0] && IsPlayerConnected(client)) SendClientMessage(client, COLOR_GREY, "%s", reason);
+	if (mech == INVALID_PLAYER_ID) return;
+	gAssignedClient[mech] = INVALID_PLAYER_ID;
+	if (gMechOfferFrom[client] == mech) gMechOfferFrom[client] = INVALID_PLAYER_ID;
+	if (!IsPlayerConnected(mech)) return;
+	if (reason[0]) SendClientMessage(mech, COLOR_GREY, "%s", reason);
+	if (resume && Player[mech][pWorking] && Player[mech][pWorkStep] == WS_MECH_PLAYER) Job_MechNextCall(mech);
+}
+
+forward Mech_Expire(client, ticket);
+public Mech_Expire(client, ticket)
+{
+	if (gMechTicket[client] == ticket) Mech_Close(client, true, "Время вызова механика истекло.");
+	return 1;
+}
+
+stock bool:Cmd_CancelMech(playerid)
+{
+	new client = gMechTicket[playerid] ? playerid : gAssignedClient[playerid];
+	if (client == INVALID_PLAYER_ID) return SendClientMessage(playerid, COLOR_GREY, "Активного вызова нет.");
+	Mech_Close(client, true, "Вызов механика отменён.");
+	return true;
+}
+
+stock bool:Cmd_Mechanic(playerid)
+{
+	if (GetPlayerState(playerid) != PLAYER_STATE_DRIVER || GetPlayerInterior(playerid) || GetPlayerVirtualWorld(playerid))
+		return SendClientMessage(playerid, COLOR_GREY, "Вызвать механика можно за рулём на улице.");
+	if (gMechTicket[playerid] || gAssignedClient[playerid] != INVALID_PLAYER_ID)
+		return SendClientMessage(playerid, COLOR_GREY, "У тебя уже есть вызов. Отменить: /cancelmech");
+	if (gettime() < gMechCooldown[playerid]) return SendClientMessage(playerid, COLOR_GREY, "Подожди немного перед повторным вызовом.");
+	gMechCooldown[playerid] = gettime() + 30;
+	new count;
+	for (new i; i < MAX_PLAYERS; i++)
+	{
+		if (i == playerid || !IsPlayerConnected(i) || !Player[i][pWorking] || Player[i][pJob] != JOB_MECHANIC) continue;
+		if (gAssignedClient[i] != INVALID_PLAYER_ID || gMechTicket[i]) continue;
+		SendClientMessage(i, COLOR_YELLOW, "Техпомощь: %s [%d] вызывает механика. Принять: /gomech %d", GetRPName(playerid), playerid, playerid);
+		count++;
+	}
+	if (!count) return SendClientMessage(playerid, COLOR_GREY, "Свободных механиков нет. Ближайшая мастерская: /sto");
+	gCallVehicle[playerid] = GetPlayerVehicleID(playerid);
+	Mech_Arm(playerid, 180);
+	SendClientMessage(playerid, COLOR_GREEN, "Вызов на 3 минуты. Жди в машине. Ремонт $%d, бензин $%d. Отменить: /cancelmech", MECH_REPAIR_PRICE, MECH_FUEL_PRICE);
+	return true;
+}
+
+stock bool:Cmd_GoMech(playerid, const params[])
+{
+	if (!Player[playerid][pWorking] || Player[playerid][pJob] != JOB_MECHANIC || !Jobs_InOwnVehicle(playerid)
+		|| GetPlayerVehicleID(playerid) != Player[playerid][pWorkVehicle] || GetPlayerInterior(playerid) || GetPlayerVirtualWorld(playerid))
+		return SendClientMessage(playerid, COLOR_GREY, "Начни смену и сядь за руль своего эвакуатора на улице.");
+	if (gAssignedClient[playerid] != INVALID_PLAYER_ID || gMechTicket[playerid])
+		return SendClientMessage(playerid, COLOR_GREY, "Сначала заверши текущий вызов. Отменить: /cancelmech");
+	new pos, client = NextPlayerParam(params, pos);
+	if (client == INVALID_PLAYER_ID || client == playerid || !gMechTicket[client] || gAssignedMech[client] != INVALID_PLAYER_ID)
+		return SendClientMessage(playerid, COLOR_GREY, "Нет свободного вызова. Использование: /gomech [id]");
+	if (GetPlayerState(client) != PLAYER_STATE_DRIVER || GetPlayerVehicleID(client) != gCallVehicle[client] || GetPlayerInterior(client) || GetPlayerVirtualWorld(client))
+	{
+		Mech_Close(client, true, "Клиент покинул машину. Вызов отменён.");
+		return SendClientMessage(playerid, COLOR_GREY, "Клиент покинул машину.");
+	}
+	Mech_Arm(client, 300);
+	gAssignedMech[client] = playerid;
+	gAssignedClient[playerid] = client;
+	new Float:x, Float:y, Float:z;
+	GetPlayerPos(client, x,y,z);
+	Player[playerid][pWorkStep] = WS_MECH_PLAYER;
+	Jobs_SetTarget(playerid, x,y,z, 6.0);
+	SendClientMessage(client, COLOR_GREEN, "Механик %s принял вызов. Жди на месте до 5 минут.", GetRPName(playerid));
+	SendClientMessage(playerid, COLOR_GREEN, "Клиент отмечен на карте. На месте предложи /repair %d или /refill %d.", client, client);
+	return true;
+}
+
 // Механик: /repair [id] и /refill [id]
+static bool:Mech_NeedsService(v, type)
+{
+	if (type == 2) return Fuel_VehicleUsesFuel(v) && Fuel_Get(v) < float(FUEL_TANK);
+	new Float:health;
+	if (!GetVehicleHealth(v, health)) return false;
+	new VEHICLE_PANEL_STATUS:panels, VEHICLE_DOOR_STATUS:doors, VEHICLE_LIGHT_STATUS:lights, VEHICLE_TYRE_STATUS:tires;
+	GetVehicleDamageStatus(v, panels, doors, lights, tires);
+	return health < 1000.0 || _:panels != 0 || _:doors != 0 || _:lights != 0 || _:tires != 0;
+}
+
 static bool:Jobs_MechOffer(playerid, const params[], type)
 {
 	if (!Player[playerid][pWorking] || Player[playerid][pJob] != JOB_MECHANIC) return SendClientMessage(playerid, COLOR_GREY, "Ты не на смене механика.");
@@ -703,14 +859,17 @@ static bool:Jobs_MechOffer(playerid, const params[], type)
 		if (type == 1) return SendClientMessage(playerid, COLOR_GREY, "Использование: /repair [id]");
 		return SendClientMessage(playerid, COLOR_GREY, "Использование: /refill [id]");
 	}
-	if (!IsPlayerInAnyVehicle(target) || !IsPlayerNearPlayer(playerid, target, 8.0))
-		return SendClientMessage(playerid, COLOR_GREY, "Игрок должен сидеть в машине рядом с тобой.");
+	if (GetPlayerState(target) != PLAYER_STATE_DRIVER || !IsPlayerNearPlayer(playerid, target, 8.0))
+		return SendClientMessage(playerid, COLOR_GREY, "Игрок должен сидеть за рулём рядом с тобой.");
 	new Float:x, Float:y, Float:z;
 	GetVehiclePos(Player[playerid][pWorkVehicle], x, y, z);
 	if (!IsPlayerInRangeOfPoint(playerid, 25.0, x, y, z))
 		return SendClientMessage(playerid, COLOR_GREY, "Твой эвакуатор с инструментами слишком далеко.");
 	if (gMechOfferFrom[target] != INVALID_PLAYER_ID) return SendClientMessage(playerid, COLOR_GREY, "Игроку уже что-то предложили.");
 
+	if (!Mech_NeedsService(GetPlayerVehicleID(target), type))
+		return SendClientMessage(playerid, COLOR_GREY, "Этой машине услуга не нужна.");
+	gOfferVehicle[target] = GetPlayerVehicleID(target);
 	gMechOfferFrom[target] = playerid;
 	gMechOfferFromDb[target] = Player[playerid][pDbId];
 	gMechOfferType[target] = type;
@@ -719,7 +878,7 @@ static bool:Jobs_MechOffer(playerid, const params[], type)
 			"{FFFFFF}Механик %s предлагает починить машину.\nЦена: {FFFF00}$%d\n\n{FFFFFF}Согласен?", "Да", "Нет", GetRPName(playerid), MECH_REPAIR_PRICE);
 	else
 		ShowPlayerDialog(target, DIALOG_JOB_OFFER, DIALOG_STYLE_MSGBOX, Job_IconCaption(JOB_MECHANIC, "Механик"),
-			"{FFFFFF}Механик %s предлагает залить %d л бензина.\nЦена: {FFFF00}$%d\n\n{FFFFFF}Согласен?", "Да", "Нет", GetRPName(playerid), FUEL_CANISTER, MECH_FUEL_PRICE);
+			"{FFFFFF}Механик %s предлагает залить до %d л бензина.\nЦена: {FFFF00}$%d\n\n{FFFFFF}Согласен?", "Да", "Нет", GetRPName(playerid), FUEL_CANISTER, MECH_FUEL_PRICE);
 	SendClientMessage(playerid, COLOR_WHITE, "Предложение отправлено %s.", GetRPName(target));
 	return true;
 }
@@ -753,9 +912,18 @@ stock Jobs_OnDialog(playerid, dialogid, response)
 		return 1;
 	}
 	new v = GetPlayerVehicleID(playerid);
-	if (v == 0 || !IsPlayerNearPlayer(playerid, mech, 10.0))
+	new Float:truckX, Float:truckY, Float:truckZ;
+	if (!Player[mech][pWorking] || Player[mech][pJob] != JOB_MECHANIC || GetPlayerState(playerid) != PLAYER_STATE_DRIVER ||
+		v == 0 || v != gOfferVehicle[playerid] || !IsPlayerNearPlayer(playerid, mech, 10.0) ||
+		!GetVehiclePos(Player[mech][pWorkVehicle], truckX,truckY,truckZ) || !IsPlayerInRangeOfPoint(mech, 25.0, truckX,truckY,truckZ))
 	{
 		SendClientMessage(playerid, COLOR_GREY, "Механик ушёл или ты вышел из машины.");
+		return 1;
+	}
+	if (!Mech_NeedsService(v, type))
+	{
+		SendClientMessage(playerid, COLOR_GREY, "Услуга уже не нужна. Деньги не списаны.");
+		SendClientMessage(mech, COLOR_GREY, "Услуга уже не нужна.");
 		return 1;
 	}
 	new price = (type == 1) ? MECH_REPAIR_PRICE : MECH_FUEL_PRICE;
@@ -784,6 +952,7 @@ stock Jobs_OnDialog(playerid, dialogid, response)
 		format(msg, sizeof msg, "%s заливает бензин в машину %s.", GetRPName(mech), GetRPName(playerid));
 	}
 	SendNearbyMessage(mech, CHAT_RADIUS, COLOR_PURPLE, msg);
+	if (gMechTicket[playerid]) Mech_Close(playerid, true, "Техпомощь оказана. Вызов закрыт.");
 	new pay = Job_Pay(mech, price);
 	Account_Save(mech);
 	SendClientMessage(mech, COLOR_GREEN, "Работа выполнена, +$%d.", pay);
@@ -969,6 +1138,11 @@ static Jobs_OnVehicleCheckpoint(playerid)
 			SendClientMessage(playerid, COLOR_GREEN, "Бензин доставлен (%d м): +$%d.", dist, pay);
 			Job_TruckNextOrder(playerid);
 		}
+		case WS_MECH_PLAYER:
+		{
+			DisablePlayerCheckpoint(playerid);
+			SendClientMessage(playerid, COLOR_YELLOW, "Ты на месте. Предложи клиенту ремонт или бензин.");
+		}
 		case WS_MECH_CALL:
 		{
 			new pay = Job_Pay(playerid, MECH_CALL_PAY);
@@ -981,6 +1155,8 @@ static Jobs_OnVehicleCheckpoint(playerid)
 // Из OnPlayerDisconnect: сбросить ссылки других игроков на этого
 stock Jobs_OnDisconnect(playerid)
 {
+	Mech_Close(playerid, true, "Клиент вышел из игры.");
+	gMechCooldown[playerid] = 0;
 	gMechOfferFrom[playerid] = INVALID_PLAYER_ID;
 	for (new i = 0; i < MAX_PLAYERS; i++)
 	{

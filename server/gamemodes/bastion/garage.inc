@@ -41,6 +41,65 @@ enum E_GARAGE
 static Garage[MAX_GARAGES][E_GARAGE];
 static gGarageCount = 0;
 
+// Въезды перед воротами Pay 'n' Spray из секций GRGE и объектов IPL.
+// Ключи сохраняются и после /delgarage, чтобы не возвращать удалённые точки.
+enum E_SERVICE_SITE { siteKey[20], siteKind, Float:siteX, Float:siteY, Float:siteZ }
+static const gServiceSites[][E_SERVICE_SITE] =
+{
+	{ "Idlewood", GARAGE_TUNE, 2077.00, -1831.40, 13.55 },
+	{ "Santa Maria", GARAGE_TUNE, 488.50, -1729.50, 10.75 },
+	{ "Ocean Flats", GARAGE_TUNE, -2711.00, 217.50, 4.45 },
+	{ "Doherty", GARAGE_TUNE, -1904.50, 272.30, 41.05 },
+	{ "Juniper", GARAGE_TUNE, -2425.70, 1033.50, 50.35 },
+	{ "Royal Casino", GARAGE_TUNE, 2393.80, 1478.00, 10.82 },
+	{ "Redsands", GARAGE_TUNE, 1963.00, 2162.50, 10.82 },
+	{ "Fort Carson", GARAGE_TUNE, -100.00, 1106.00, 19.74 },
+	{ "Dillimore", GARAGE_TUNE, 720.00, -468.00, 16.00 },
+	{ "El Quebrados", GARAGE_TUNE, -1420.50, 2596.70, 55.82 },
+	{ "SFPD", GARAGE_IMPOUND, -1594.7, 724.5, 13.87 },
+	{ "LVPD", GARAGE_IMPOUND, 2297.2, 2420.3, 10.82 }
+};
+
+static Garage_SeedSites()
+{
+	if (!CityProperty_Exec("CREATE TABLE IF NOT EXISTS city_property_seeds (seed TEXT PRIMARY KEY)")) return;
+	if (!CityProperty_Exec("BEGIN IMMEDIATE")) return;
+	new query[400];
+	for (new i; i < sizeof gServiceSites; i++)
+	{
+		new DBResult:r = DB_ExecuteQuery(gDB, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM city_property_seeds WHERE seed='garage-%q') AND (SELECT COUNT(*) FROM garages)<%d", gServiceSites[i][siteKey], MAX_GARAGES);
+		if (r == DBResult:0) { CityProperty_Exec("ROLLBACK"); return; }
+		new pending = DB_GetRowCount(r);
+		DB_FreeResultSet(r);
+		if (!pending) continue;
+		new Float:x = gServiceSites[i][siteX], Float:y = gServiceSites[i][siteY], Float:z = gServiceSites[i][siteZ];
+		format(query, sizeof query, "INSERT INTO garages(type,x,y,z) SELECT %d,%f,%f,%f WHERE NOT EXISTS (SELECT 1 FROM garages WHERE abs(x-(%f))<12 AND abs(y-(%f))<12 AND abs(z-(%f))<5)", gServiceSites[i][siteKind], x,y,z,x,y,z);
+		if (!CityProperty_Exec(query)) { CityProperty_Exec("ROLLBACK"); return; }
+		format(query, sizeof query, "INSERT INTO city_property_seeds(seed) VALUES('garage-%s')", gServiceSites[i][siteKey]);
+		if (!CityProperty_Exec(query)) { CityProperty_Exec("ROLLBACK"); return; }
+	}
+	if (!CityProperty_Exec("COMMIT")) CityProperty_Exec("ROLLBACK");
+}
+
+stock bool:Cmd_GarageGps(playerid, type)
+{
+	if (GetPlayerInterior(playerid) || GetPlayerVirtualWorld(playerid))
+		return SendClientMessage(playerid, COLOR_GREY, "Для поиска выйди на улицу.");
+	new Float:x, Float:y, Float:z, Float:best = 10000.0, found = -1;
+	for (new g; g < gGarageCount; g++)
+	{
+		new m = Garage[g][gaMarker];
+		if (Garage[g][gaType] != type || !Marker_VisibleTo(playerid, m) || Marker_GetWorld(m) || Marker_GetInterior(m)) continue;
+		if (!Marker_GetPos(m, x,y,z)) continue;
+		new Float:dist = GetPlayerDistanceFromPoint(playerid, x,y,z);
+		if (dist < best) { found = m; best = dist; }
+	}
+	if (found == -1) return SendClientMessage(playerid, COLOR_GREY, "Доступных точек нет.");
+	Marker_GetPos(found, x,y,z);
+	Gps_SetPoint(playerid, x,y,z, type == GARAGE_TUNE ? ("Ближайшая СТО") : ("Штрафстоянка"));
+	return true;
+}
+
 // Тюнинг каждой машины (чтобы вернуть его после респавна)
 static gModNitro[MAX_VEHICLES];
 static gModHydra[MAX_VEHICLES];
@@ -84,6 +143,7 @@ stock Garage_Init()
 		print("[Garage] Default garages created.");
 	}
 
+	Garage_SeedSites();
 	r = DB_ExecuteQuery(gDB, "SELECT id, type, x, y, z FROM garages ORDER BY id");
 	if (r == DBResult:0) return;
 	new rows = DB_GetRowCount(r);
@@ -137,7 +197,7 @@ static Garage_GetNearby(playerid, type, Float:range)
 	if (GetPlayerVirtualWorld(playerid) != 0) return -1;
 	for (new g = 0; g < gGarageCount; g++)
 	{
-		if (Garage[g][gaType] == type && IsPlayerInRangeOfPoint(playerid, range, Garage[g][gaX], Garage[g][gaY], Garage[g][gaZ])) return g;
+		if (Garage[g][gaType] == type && Marker_InRange(playerid, Garage[g][gaMarker], range)) return g;
 	}
 	return -1;
 }
@@ -202,7 +262,7 @@ stock Garage_TryOpen(playerid)
 stock bool:Cmd_Tune(playerid)
 {
 	if (GetPlayerState(playerid) != PLAYER_STATE_DRIVER) return SendClientMessage(playerid, COLOR_GREY, "Сядь за руль и заедь на СТО.");
-	if (Garage_GetNearby(playerid, GARAGE_TUNE, GARAGE_RANGE) == -1) return SendClientMessage(playerid, COLOR_GREY, "Ты не на СТО.");
+	if (Garage_GetNearby(playerid, GARAGE_TUNE, GARAGE_RANGE) == -1) return SendClientMessage(playerid, COLOR_GREY, "Ты не на СТО. Ближайшая мастерская: /sto");
 	Garage_ShowTune(playerid);
 	return true;
 }

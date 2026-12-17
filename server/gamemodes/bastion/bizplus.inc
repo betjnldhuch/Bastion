@@ -260,6 +260,17 @@ stock BizX_OnBought(b)
 // ---------------------------------------------------------------------
 //  «апуск: новые колонки, новые бизнесы (один раз), загрузка склада и цен
 // ---------------------------------------------------------------------
+// CityProperties_Load уже мог создать вход у той же двери.
+static bool:BizX_EntranceTaken(Float:x, Float:y, Float:z)
+{
+	for (new b; b < gBizCount; b++)
+	{
+		if (Biz[b][bOInt] || Biz[b][bOWorld]) continue;
+		if (floatabs(Biz[b][bX]-x) < 6.0 && floatabs(Biz[b][bY]-y) < 6.0 && floatabs(Biz[b][bZ]-z) < 4.0) return true;
+	}
+	return false;
+}
+
 stock BizX_Init()
 {
 	DB_AddColumn("businesses", "markup", "INTEGER DEFAULT 100");
@@ -287,6 +298,8 @@ stock BizX_Init()
 	{
 		for (new i = 0; i < sizeof (gBizXDefaults); i++)
 		{
+			if (gBizCount >= MAX_BUSINESSES) break;
+			if (BizX_EntranceTaken(gBizXDefaults[i][xdX], gBizXDefaults[i][xdY], gBizXDefaults[i][xdZ])) continue;
 			new price = BizX_DefaultPrice(gBizXDefaults[i][xdType]);
 			DB_FreeResultSet(DB_ExecuteQuery(gDB, "INSERT INTO businesses (name, type, price, x, y, z) VALUES ('%q', %d, %d, %f, %f, %f)",
 				gBizXDefaults[i][xdName], gBizXDefaults[i][xdType], price,
@@ -304,7 +317,7 @@ stock BizX_Init()
 		seeded = (DB_GetRowCount(r) > 0);
 		DB_FreeResultSet(r);
 	}
-	if (!seeded)
+	if (!seeded && gBizCount < MAX_BUSINESSES)
 	{
 		new price = BizX_DefaultPrice(BIZ_SHOOTRANGE);
 		DB_FreeResultSet(DB_ExecuteQuery(gDB, "INSERT INTO businesses (name, type, price, x, y, z) VALUES ('%q', %d, %d, %f, %f, %f)",
