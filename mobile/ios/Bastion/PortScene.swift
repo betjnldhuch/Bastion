@@ -42,11 +42,16 @@ final class PortScene: NSObject, ObservableObject {
         refreshWorld()
     }
 
-    func start() {
-        guard displayLink == nil else { return }
+    func start(fps: Int) {
+        let rate = Float(fps)
+        let range = CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
+        if let displayLink {
+            displayLink.preferredFrameRateRange = range
+            return
+        }
         previous = 0
         let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
-        link.preferredFramesPerSecond = 30
+        link.preferredFrameRateRange = range
         link.add(to: .main, forMode: .common)
         displayLink = link
     }

@@ -1,22 +1,79 @@
+import Metal
 import SceneKit
 import SwiftUI
+import UIKit
+
+struct RenderSettings: DynamicProperty {
+    // Run before AppStorage reads the new key, once per process.
+    private static let initialQuality: Int = {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "ios.graphicsQuality") == nil,
+           let smoothing = defaults.object(forKey: "ios.smoothing") as? Bool {
+            defaults.set(smoothing ? 1 : 0, forKey: "ios.graphicsQuality")
+        }
+        return 1
+    }()
+
+    @AppStorage("ios.graphicsQuality") private var savedQuality = RenderSettings.initialQuality
+    @AppStorage("ios.frameRate") private var savedFrameRate = 30
+
+    var quality: Int { (0...2).contains(savedQuality) ? savedQuality : 1 }
+    var qualitySelection: Binding<Int> {
+        Binding(get: { quality }, set: { savedQuality = $0 })
+    }
+
+    @MainActor private var activeScreen: UIScreen? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.screen
+    }
+
+    @MainActor private func rates(on screen: UIScreen?) -> [Int] {
+        let maximum = screen?.maximumFramesPerSecond ?? 60
+        return [30, 60, 90, 120].filter { $0 <= maximum }
+    }
+
+    @MainActor var frameRates: [Int] { rates(on: activeScreen) }
+    @MainActor var frameRate: Int { frameRates.last { $0 <= savedFrameRate } ?? 30 }
+    @MainActor var frameRateSelection: Binding<Int> {
+        Binding(get: { frameRate }, set: { savedFrameRate = $0 })
+    }
+
+    @MainActor func apply(to view: SCNView) {
+        let screen = view.window?.windowScene?.screen ?? activeScreen
+        let fps = rates(on: screen).last { $0 <= savedFrameRate } ?? 30
+        if view.preferredFramesPerSecond != fps { view.preferredFramesPerSecond = fps }
+
+        let mode: SCNAntialiasingMode
+        if quality == 2, view.device?.supportsTextureSampleCount(4) == true {
+            mode = .multisampling4X
+        } else if quality > 0, view.device?.supportsTextureSampleCount(2) != false {
+            mode = .multisampling2X
+        } else {
+            mode = .none
+        }
+        if view.antialiasingMode != mode { view.antialiasingMode = mode }
+    }
+}
 
 private struct PortViewport: UIViewRepresentable {
     let port: PortScene
+    var rendering: RenderSettings
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
         view.scene = port.scene
         view.pointOfView = port.camera
         view.backgroundColor = .black
-        view.antialiasingMode = .multisampling2X
-        view.preferredFramesPerSecond = 30
+        rendering.apply(to: view)
         return view
     }
-    func updateUIView(_ uiView: SCNView, context: Context) { }
+    func updateUIView(_ uiView: SCNView, context: Context) {
+        rendering.apply(to: uiView)
+    }
 }
 
 struct PortView: View {
     let nickname: String
+    var rendering = RenderSettings()
     @StateObject private var port = PortScene()
     @GestureState private var orbitDrag: CGFloat = 0
     @GestureState private var zoomGesture: CGFloat = 1
@@ -27,7 +84,7 @@ struct PortView: View {
 
     var body: some View {
         ZStack {
-            PortViewport(port: port)
+            PortViewport(port: port, rendering: rendering)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 8)
@@ -94,9 +151,13 @@ struct PortView: View {
             }.padding(.horizontal, 18).padding(.vertical, 10)
         }
         .foregroundStyle(.white)
-        .onAppear { if scenePhase == .active { port.start() } }
+        .onAppear { if scenePhase == .active { port.start(fps: rendering.frameRate) } }
+        .onChange(of: rendering.frameRate) { fps in
+            if scenePhase == .active { port.start(fps: fps) }
+        }
         .onChange(of: scenePhase) { state in
-            if state == .active { port.start() } else { port.stop(); previousOrbit = 0; previousZoom = 1 }
+            if state == .active { port.start(fps: rendering.frameRate) }
+            else { port.stop(); previousOrbit = 0; previousZoom = 1 }
         }
         .onDisappear { port.stop() }
     }

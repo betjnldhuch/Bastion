@@ -1,9 +1,5 @@
 import SwiftUI
 
-enum QueryState {
-    case idle, checking, noReply, received(ServerInfo)
-}
-
 @MainActor
 final class LauncherStore: ObservableObject {
     @Published private(set) var servers: [GameServer] = []
@@ -11,11 +7,12 @@ final class LauncherStore: ObservableObject {
     @Published private(set) var custom: GameServer?
     @Published private(set) var selection = ""
     @Published private(set) var map = LocalMapSession(server: "")
-    @Published private(set) var status = QueryState.idle
-    @Published private(set) var requiresPassword = false
+    @Published private var overrides = ServerOverrides()
+    @Published private var results: [ServerEndpoint: ServerQueryStatus] = [:]
+    @Published private var activeProbe: Task<Void, Never>?
     @Published private(set) var updating = false
     @Published private(set) var catalogNotice: String?
-    private var queryID = UUID()
+    private let overridesKey = "launcher.udpOverrides"
     private var packages: [String: GameCachePackage] = [:]
     private var endpoints: [String: RoleplayEndpoint] = [:]
     // Rejoining a server during an import must reuse its single in-flight installer.
@@ -31,23 +28,54 @@ final class LauncherStore: ObservableObject {
 
     init() {
         servers = cached("servers.ini", parser: readServers)
+        overrides = ServerOverrides(saved: defaults.dictionary(forKey: overridesKey) as? [String: String] ?? [:],
+                                    servers: servers)
         news = cached("news.txt", parser: Catalog.news)
         if let host = defaults.string(forKey: "localHost"), let port = defaults.string(forKey: "localPort"),
            let endpoint = ServerEndpoint(host: host, port: port) {
             custom = GameServer(name: "Свой адрес", endpoint: endpoint, detail: "")
         }
-        if let saved = defaults.string(forKey: "serverID"),
-           let server = choices.first(where: { $0.id == saved }) {
-            select(server)
-        } else { reconcileSelection() }
+        reconcileSelection(saved: defaults.string(forKey: "serverID"))
     }
 
     var choices: [GameServer] {
-        guard let custom, !servers.contains(where: { $0.id == custom.id }) else { return servers }
-        return servers + [custom]
+        overrides.choices(servers, custom: custom)
     }
 
     var current: GameServer? { choices.first { $0.id == selection } }
+    var hasEndpointOverrides: Bool { !overrides.entries.isEmpty }
+    var isProbing: Bool { activeProbe != nil }
+    var requiresPassword: Bool {
+        guard let current else { return false }
+        return results[effectiveEndpoint(for: current)]?.requiresPassword ?? false
+    }
+
+    func status(for server: GameServer) -> QueryState {
+        results[effectiveEndpoint(for: server)]?.state ?? .idle
+    }
+
+    func effectiveEndpoint(for server: GameServer) -> ServerEndpoint {
+        overrides.endpoint(for: server)
+    }
+
+    func connectionServer(for server: GameServer) -> GameServer {
+        overrides.connectionServer(for: server)
+    }
+
+    func applyEndpoints(_ entries: [String: ServerEndpoint]) -> Bool {
+        var next = overrides
+        guard next.apply(entries, servers: servers) else { return false }
+        overrides = next
+        defaults.set(next.saved, forKey: overridesKey)
+        reconcileSelection()
+        return true
+    }
+
+    func resetEndpoints() {
+        overrides = ServerOverrides()
+        defaults.removeObject(forKey: overridesKey)
+        reconcileSelection()
+    }
 
     private func readServers(_ text: String) -> [GameServer] {
         let parsed = Catalog.servers(text)
@@ -68,9 +96,6 @@ final class LauncherStore: ObservableObject {
 
     func select(_ server: GameServer) {
         if selection != server.id {
-            queryID = UUID()
-            status = .idle
-            requiresPassword = false
             let key = server.id as NSString
             map = mapSessions.object(forKey: key) ?? LocalMapSession(server: server.id)
             mapSessions.setObject(map, forKey: key)
@@ -80,16 +105,29 @@ final class LauncherStore: ObservableObject {
         defaults.set(selection, forKey: "serverID")
     }
 
-    func setCustom(_ endpoint: ServerEndpoint) {
+    @discardableResult
+    func setCustom(_ endpoint: ServerEndpoint) -> Bool {
+        if let existing = servers.first(where: { effectiveEndpoint(for: $0) == endpoint }) {
+            select(existing)
+            return true
+        }
+        guard !servers.contains(where: { $0.id == endpoint.address }) else { return false }
         let server = GameServer(name: "Свой адрес", endpoint: endpoint, detail: "")
         custom = server
         defaults.set(endpoint.host, forKey: "localHost")
         defaults.set(String(endpoint.port), forKey: "localPort")
-        select(server)
+        reconcileSelection(saved: server.id)
+        return true
     }
 
-    private func reconcileSelection() {
-        if current == nil, let first = choices.first { select(first) }
+    private func reconcileSelection(saved: String? = nil) {
+        let rows = choices
+        let desired = saved ?? selection
+        let available = Set(rows.map { effectiveEndpoint(for: $0) })
+        results = results.filter { available.contains($0.key) }
+        if let server = overrides.selection(desired, in: rows) {
+            select(server)
+        }
     }
 
     private func cacheURL(_ name: String) -> URL {
@@ -97,7 +135,10 @@ final class LauncherStore: ObservableObject {
     }
 
     func roleplayEndpoint(for server: GameServer) -> RoleplayEndpoint? {
-        endpoints[server.id]
+        // A UDP override is never permission to redirect an HTTPS login or
+        // to use the original server's published API for a different host.
+        guard overrides.allowsPublishedEndpoint(for: server, servers: servers) else { return nil }
+        return endpoints[server.id]
     }
 
     private func cached<T>(_ name: String, parser: (String) -> [T]) -> [T] {
@@ -135,8 +176,10 @@ final class LauncherStore: ObservableObject {
         guard let items = try? await fetch("servers.ini", parser: readServers),
               !Task.isCancelled else { return false }
         servers = items
+        overrides = ServerOverrides(saved: defaults.dictionary(forKey: overridesKey) as? [String: String] ?? [:],
+                                    servers: items)
+        defaults.set(overrides.saved, forKey: overridesKey)
         reconcileSelection()
-        updateDownload()
         return true
     }
 
@@ -159,13 +202,25 @@ final class LauncherStore: ObservableObject {
     }
 
     func probe() async {
-        guard let server = current else { status = .idle; return }
-        let id = UUID()
-        queryID = id
-        status = .checking
-        let info = await Task.detached(priority: .utility) { try? ServerQuery.read(server.endpoint) }.value
-        guard queryID == id, current?.endpoint == server.endpoint else { return }
-        if let info { requiresPassword = info.hasPassword }
-        status = info.map(QueryState.received) ?? .noReply
+        if let activeProbe { await activeProbe.value; return }
+        let task = Task {
+            defer { activeProbe = nil }
+            var queried = Set<ServerEndpoint>()
+            while true {
+                // Edits can arrive while a probe is running. Recheck only new
+                // targets, and ignore replies for addresses removed meanwhile.
+                let pending = choices.map { effectiveEndpoint(for: $0) }
+                    .filter { queried.insert($0).inserted || results[$0] == nil }
+                guard !pending.isEmpty else { return }
+                var next = results
+                for endpoint in pending { next[endpoint, default: ServerQueryStatus()].state = .checking }
+                results = next
+                await ServerProbe.run(pending) { endpoint, info in
+                    self.results[endpoint]?.receive(info)
+                }
+            }
+        }
+        activeProbe = task
+        await task.value
     }
 }

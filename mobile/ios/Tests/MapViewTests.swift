@@ -1,0 +1,76 @@
+import Foundation
+import XCTest
+@testable import BastionCore
+
+final class MapViewTests: XCTestCase {
+    private let landscape = CGSize(width: 720, height: 300)
+    private let portrait = CGSize(width: 300, height: 720)
+
+    private func snapshot(interior: Int = 0, gps: CGPoint? = nil) throws -> WorldSnapshot {
+        let target = gps.map { #"{"x":\#($0.x),"y":\#($0.y),"z":0}"# } ?? "null"
+        let json = """
+        {"nick":"Ivan_Petrov","x":100,"y":200,"z":13.58,"spawned":true,
+         "virtualWorld":0,"interior":\(interior),"sequence":5,"messages":[],"nearby":[],"gps":\(target)}
+        """
+        return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+    }
+
+    func testEnteringAndLeavingInteriorsUsesSeparateInitialViews() throws {
+        let outside = MapViewport.initial(for: try snapshot())
+        XCTAssertEqual(outside.center, CGPoint(x: 100, y: 200))
+        XCTAssertEqual(outside.scaleTitle, "400 м")
+        let inside = MapViewport.initial(for: try snapshot(interior: 4))
+        XCTAssertEqual(inside, .overview)
+        XCTAssertEqual(inside.scaleTitle, "6 км")
+        XCTAssertEqual(MapViewport.initial(for: try snapshot()), outside)
+    }
+
+    func testMovingPinchKeepsTheWorldPointUnderTheFingers() {
+        let map = MapViewport(center: CGPoint(x: 100, y: 200), span: 300)
+        // The midpoint starts 90 pt right and 60 pt above centre at 1 m/pt.
+        let result = map.moved(in: landscape, from: CGPoint(x: 450, y: 90),
+                               to: CGPoint(x: 420, y: 130), zoom: 2)
+        XCTAssertEqual(result.span, 150)
+        XCTAssertEqual(result.center.x + 60 * 0.5, 190, accuracy: 0.001)
+        XCTAssertEqual(result.center.y + 20 * 0.5, 260, accuracy: 0.001)
+        let dragged = result.moved(in: landscape, from: .zero, to: CGPoint(x: 80, y: -20))
+        XCTAssertEqual(dragged.center, CGPoint(x: 120, y: 240))
+    }
+
+    func testMapBoundsAndZoomLimitsRespectTheShorterSide() {
+        let corner = MapViewport(center: CGPoint(x: 3000, y: -3000), span: 300)
+        XCTAssertEqual(corner.bounded(in: landscape).center, CGPoint(x: 2640, y: -2850))
+        XCTAssertEqual(corner.bounded(in: portrait).center, CGPoint(x: 2850, y: -2640))
+        let point = CGPoint(x: 240, y: 50)
+        let closest = corner.moved(in: landscape, from: point, to: point, zoom: 100)
+        XCTAssertEqual(closest.span, 80)
+        XCTAssertEqual(closest.moved(in: landscape, from: point, to: point, zoom: 3), closest)
+        XCTAssertEqual(closest.moved(in: portrait, from: point, to: point, zoom: 0.001), .overview)
+        XCTAssertEqual(corner.moved(in: .zero, from: point, to: .zero), corner)
+        XCTAssertEqual(corner.moved(in: portrait, from: point, to: .zero, zoom: .nan), corner)
+    }
+
+    func testGPSFitIncludesPlayerAndDistantGoalInEachOrientation() throws {
+        let target = CGPoint(x: -2020, y: 1680)
+        let world = try snapshot(gps: target)
+        for size in [portrait, landscape] {
+            let map = try XCTUnwrap(MapViewport.route(for: world, in: size))
+            let scale = min(size.width, size.height) / CGFloat(map.span)
+            for point in [CGPoint(x: world.x, y: world.y), target] {
+                XCTAssertLessThanOrEqual(abs(point.x - map.center.x) * scale, size.width / 2 - 23.99)
+                XCTAssertLessThanOrEqual(abs(point.y - map.center.y) * scale, size.height / 2 - 23.99)
+            }
+        }
+        let here = try snapshot(gps: CGPoint(x: 100, y: 200))
+        XCTAssertEqual(MapViewport.route(for: here, in: landscape)?.span, 80)
+    }
+
+    func testGPSFitRequiresOutdoorPositionAndValidGoal() throws {
+        let inside = try snapshot(interior: 1, gps: .zero)
+        let invalid = try snapshot(gps: CGPoint(x: 3001, y: 40))
+        XCTAssertNil(MapViewport.route(for: inside, in: landscape))
+        XCTAssertNil(MapViewport.route(for: invalid, in: landscape))
+        XCTAssertNil(MapViewport.route(for: try snapshot(), in: landscape))
+        XCTAssertNil(MapViewport.route(for: try snapshot(gps: .zero), in: .zero))
+    }
+}

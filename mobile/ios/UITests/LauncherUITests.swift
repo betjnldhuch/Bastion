@@ -1,6 +1,13 @@
 import XCTest
 
 final class LauncherUITests: XCTestCase {
+    private func capture(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "bastion-" + name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     private func openLauncherWithNickname(world: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         if let world { app.launchEnvironment["BASTION_UI_WORLD"] = world }
@@ -21,7 +28,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 6))
         settings.tap()
         let enter = app.buttons["enterPort"]
-        XCTAssertTrue(app.navigationBars["Настройки"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["closeSettings"].waitForExistence(timeout: 8))
         for _ in 0..<3 where !enter.exists || !enter.isHittable { app.swipeUp() }
         XCTAssertTrue(enter.waitForExistence(timeout: 6))
         XCTAssertTrue(enter.isEnabled)
@@ -32,7 +39,7 @@ final class LauncherUITests: XCTestCase {
         reset.tap()
         XCTAssertTrue(app.staticTexts["portTitle"].exists)
         app.buttons["exitPort"].tap()
-        let back = app.navigationBars.buttons["Bastion RP"]
+        let back = app.buttons["closeSettings"]
         XCTAssertTrue(back.waitForExistence(timeout: 6))
         back.tap()
         XCTAssertTrue(app.buttons["enterOnline"].waitForExistence(timeout: 6))
@@ -46,6 +53,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertEqual(download.label, "УСТАНОВИТЬ")
         XCTAssertTrue(app.staticTexts["launcher.cacheSize"].label.contains("440"))
         XCTAssertTrue(app.staticTexts["Полный кэш Peace с текстурами интерьеров и транспорта."].exists)
+        capture("portrait")
         download.tap()
         let confirmation = app.alerts["Установить кэш игры?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
@@ -71,6 +79,8 @@ final class LauncherUITests: XCTestCase {
         let snapshot = #"""
         {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,
          "virtualWorld":0,"interior":0,"sequence":5,"health":92,"armour":50,"money":150,
+         "gps":{"x":2000,"y":-1680,"z":15},
+         "drive":{"canEnter":true,"canControl":false,"canEnterPassenger":true},
          "messages":["Привет"],"canMove":true,"canKey":true,"nearby":[
            {"id":5,"name":"Mobile_Player","x":1745,"y":-1859,"z":13.58,"skin":11}]}
         """#
@@ -82,6 +92,8 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         let stick = app.descendants(matching: .any)["onlineStick"]
         XCTAssertTrue(stick.isHittable)
+        XCTAssertTrue(app.buttons["За руль"].exists)
+        XCTAssertTrue(app.buttons["Пассажиром · G"].exists)
         let line = app.staticTexts["lastMessage"]
         guard line.waitForExistence(timeout: 10) else {
             return XCTFail("Сообщение из тестового мира не появилось на экране")
@@ -100,13 +112,28 @@ final class LauncherUITests: XCTestCase {
         app.buttons["openWorldMap"].tap()
         let overview = app.buttons["Весь мир"]
         XCTAssertTrue(overview.waitForExistence(timeout: 6))
+        let span = app.staticTexts["mapSpan"]
+        XCTAssertEqual(span.label, "400 м")
+        app.buttons["Приблизить"].tap()
+        XCTAssertEqual(span.label, "200 м")
+        app.buttons["Отдалить"].tap()
+        XCTAssertEqual(span.label, "400 м")
         overview.tap()
+        XCTAssertEqual(span.label, "6 км")
+        app.buttons["Показать цель GPS"].tap()
+        XCTAssertNotEqual(span.label, "6 км")
+        capture("gps")
         app.buttons["К персонажу"].tap()
+        XCTAssertEqual(span.label, "400 м")
         app.buttons["resumeOnline"].tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
         XCTAssertTrue(stick.isHittable)
+        XCTAssertTrue(menu.isHittable)
         menu.tap()
-        XCTAssertTrue(app.buttons["resumeOnline"].waitForExistence(timeout: 6))
+        guard app.buttons["resumeOnline"].waitForExistence(timeout: 10) else {
+            capture("menu-missed")
+            return XCTFail("Меню после возврата с карты не открылось")
+        }
         XCTAssertTrue(app.buttons["rpShortcut_gps"].exists)
         app.buttons["resumeOnline"].tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
@@ -124,12 +151,30 @@ final class LauncherUITests: XCTestCase {
         let online = app.buttons["enterOnline"]
         XCTAssertTrue(online.waitForExistence(timeout: 6))
         XCTAssertTrue(online.isHittable)
+        capture("landscape")
+        app.buttons["openSettings"].tap()
+        let done = app.buttons["closeSettings"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Лимит FPS"].exists)
+        XCTAssertTrue(app.buttons["launcher.downloadGameCache"].isHittable)
+        capture("settings")
+        let files = app.buttons["settings.files"]
+        for _ in 0..<3 where !files.exists || !files.isHittable { app.swipeUp() }
+        XCTAssertTrue(files.isHittable)
+        XCTAssertTrue(app.buttons["resetServers"].exists)
+        XCTAssertTrue(app.textFields["nickname"].isHittable)
+        XCTAssertTrue(online.isHittable)
+        capture("settings-scroll")
+        done.tap()
+        XCTAssertTrue(app.buttons["openSettings"].waitForExistence(timeout: 6))
         online.tap()
         let map = app.buttons["openWorldMap"]
         XCTAssertTrue(map.waitForExistence(timeout: 6))
         map.tap()
         XCTAssertTrue(app.buttons["Весь мир"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["К персонажу"].exists)
+        XCTAssertFalse(app.buttons["Показать цель GPS"].exists)
+        XCTAssertEqual(app.staticTexts["mapSpan"].label, "6 км")
         app.buttons["resumeOnline"].tap()
         XCTAssertTrue(map.waitForExistence(timeout: 6))
     }

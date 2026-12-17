@@ -441,14 +441,79 @@ enum InteractionKey: String, Encodable, CaseIterable {
 
     var title: String {
         switch self {
-        case .alt: return "Действие · Alt"
+        case .alt: return "Взаимодействие · Alt"
         case .horn: return "Сигнал · H"
-        case .secondary: return "Взаимодействие · F"
+        case .secondary: return "Клавиша F"
         case .yes: return "Да · Y"
         case .no: return "Нет · N"
         }
     }
 }
+
+enum WorldAction: Equatable {
+    case key(InteractionKey), enter, passenger, exit, engine
+
+    var driveCommand: String? {
+        switch self {
+        case .enter: return "enter"
+        case .passenger: return "enter_passenger"
+        case .exit: return "exit"
+        case .key, .engine: return nil
+        }
+    }
+
+    func available(in world: WorldSnapshot) -> Bool {
+        guard world.spawned, world.dialog == nil else { return false }
+        let car = world.vehicleControl
+        let onFoot = car?.vehicleID == nil
+        let driver = !onFoot && car?.canControl == true && (car?.seat ?? 0) == 0
+        switch self {
+        case .key(let key):
+            guard world.canKey == true else { return false }
+            switch key {
+            case .alt: return onFoot
+            case .horn: return driver
+            default: return true
+            }
+        case .enter: return onFoot && car?.canEnter == true
+        case .passenger: return onFoot && car?.canEnterPassenger == true
+        case .exit: return !onFoot
+        case .engine: return driver
+        }
+    }
+}
+
+// Keep at most one tap while a movement request is in flight. Consume it
+// before sending so a lost response never causes an automatic retry.
+struct WorldActionQueue {
+    private struct Tap {
+        let action: WorldAction
+        let world, interior, vehicle, seat: Int?
+        let expires: TimeInterval
+    }
+    private var tap: Tap?
+    var pending: Bool { tap != nil }
+
+    mutating func enqueue(_ action: WorldAction, in world: WorldSnapshot,
+                          now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard tap == nil, action.available(in: world) else { return }
+        tap = Tap(action: action, world: world.virtualWorld, interior: world.interior,
+                  vehicle: world.vehicleControl?.vehicleID, seat: world.vehicleControl?.seat,
+                  expires: now + 0.9)
+    }
+
+    mutating func take(in world: WorldSnapshot,
+                       now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> WorldAction? {
+        defer { cancel() }
+        guard let tap, now < tap.expires, tap.world == world.virtualWorld, tap.interior == world.interior,
+              tap.vehicle == world.vehicleControl?.vehicleID, tap.seat == world.vehicleControl?.seat,
+              tap.action.available(in: world) else { return nil }
+        return tap.action
+    }
+
+    mutating func cancel() { tap = nil }
+}
+
 struct KeyRequest: Encodable { let key: InteractionKey; let sequence: Int }
 struct ChatRequest: Encodable {
     let text: String
@@ -657,5 +722,71 @@ actor RoleplayAPI {
                               reason: result?["reason"])
         }
         return try JSONDecoder().decode(Output.self, from: data)
+    }
+}
+
+// The map and radar share a north-up projection. Span is the number of
+// world metres visible along the shorter edge of the drawing area.
+struct MapViewport: Equatable {
+    static let minimumSpan = 80.0
+    static let overview = Self(center: .zero, span: BastionMapProjection.extent)
+
+    let center: CGPoint
+    let span: Double
+
+    init(center: CGPoint, span: Double) {
+        self.center = center.x.isFinite && center.y.isFinite ? center : .zero
+        self.span = span.isFinite ? min(BastionMapProjection.extent, max(Self.minimumSpan, span))
+                                  : BastionMapProjection.extent
+    }
+
+    var scaleTitle: String {
+        let metres = Int(span.rounded())
+        return metres % 1000 == 0 ? "\(metres / 1000) км" : "\(metres) м"
+    }
+
+    static func initial(for world: WorldSnapshot) -> Self {
+        guard world.usesOutdoorMap else { return .overview }
+        return Self(center: CGPoint(x: world.x, y: world.y), span: 400)
+    }
+
+    static func route(for world: WorldSnapshot, in size: CGSize) -> Self? {
+        guard world.usesOutdoorMap, let goal = world.gps,
+              BastionMapProjection.normalized(x: goal.x, y: goal.y) != nil,
+              let delta = goal.offset(from: world), size.width > 0, size.height > 0 else { return nil }
+        let edge = min(size.width, size.height)
+        let inset = min(24, edge / 8)
+        let scale = max(abs(delta.east) / Double(size.width - 2 * inset),
+                        abs(delta.north) / Double(size.height - 2 * inset))
+        let midpoint = CGPoint(x: world.x + delta.east / 2, y: world.y + delta.north / 2)
+        return Self(center: midpoint, span: scale * Double(edge)).bounded(in: size)
+    }
+
+    func bounded(in size: CGSize) -> Self {
+        let edge = min(size.width, size.height)
+        guard edge.isFinite, edge > 0 else { return self }
+        let scale = CGFloat(span) / edge
+        func clamp(_ coordinate: CGFloat, _ length: CGFloat) -> CGFloat {
+            let limit = max(0, CGFloat(BastionMapProjection.maximum) - length * scale / 2)
+            return min(limit, max(-limit, coordinate))
+        }
+        let point = CGPoint(x: clamp(center.x, size.width), y: clamp(center.y, size.height))
+        return Self(center: point, span: span)
+    }
+
+    // Keep the original world point under the moving midpoint of both fingers.
+    // Use the effective zoom so reaching a limit does not cause a jump.
+    func moved(in size: CGSize, from start: CGPoint, to end: CGPoint, zoom: CGFloat = 1) -> Self {
+        let edge = min(size.width, size.height)
+        guard edge.isFinite, edge > 0, zoom.isFinite, zoom > 0,
+              start.x.isFinite, start.y.isFinite, end.x.isFinite, end.y.isFinite else { return self }
+        let current = bounded(in: size)
+        let next = min(BastionMapProjection.extent, max(Self.minimumSpan, span / Double(zoom)))
+        let oldScale = CGFloat(span) / edge
+        let scale = CGFloat(next) / edge
+        let dx = (start.x - size.width / 2) * oldScale - (end.x - size.width / 2) * scale
+        let dy = (start.y - size.height / 2) * oldScale - (end.y - size.height / 2) * scale
+        return Self(center: CGPoint(x: current.center.x + dx, y: current.center.y - dy),
+                    span: next).bounded(in: size)
     }
 }

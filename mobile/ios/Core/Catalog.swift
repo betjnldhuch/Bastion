@@ -30,6 +30,114 @@ struct GameServer: Identifiable, Hashable {
     var id: String { endpoint.address }
 }
 
+// Keep the catalog id for selection and cache ownership. Only UDP and the
+// manual connection screen use the local address.
+struct ServerOverrides {
+    private(set) var entries: [String: ServerEndpoint] = [:]
+    var saved: [String: String] { entries.mapValues(\.address) }
+
+    init(saved: [String: String] = [:], servers: [GameServer] = []) {
+        let originals = Set(servers.map(\.id))
+        var seen = Set<ServerEndpoint>()
+        var duplicates = Set<ServerEndpoint>()
+        for (id, value) in saved where originals.contains(id) {
+            guard let split = value.lastIndex(of: ":"),
+                  let endpoint = ServerEndpoint(host: String(value[..<split]),
+                                                port: String(value[value.index(after: split)...])),
+                  !originals.contains(endpoint.address) else { continue }
+            if !seen.insert(endpoint).inserted { duplicates.insert(endpoint) }
+            entries[id] = endpoint
+        }
+        entries = entries.filter { !duplicates.contains($0.value) }
+    }
+
+    mutating func apply(_ changes: [String: ServerEndpoint], servers: [GameServer]) -> Bool {
+        let originals = Set(servers.map(\.id))
+        var next = entries
+        for (id, endpoint) in changes {
+            guard originals.contains(id) else { return false }
+            if endpoint.address == id {
+                next.removeValue(forKey: id)
+            } else {
+                // Reserve all original ids, even if a different row is also edited.
+                guard !originals.contains(endpoint.address) else { return false }
+                next[id] = endpoint
+            }
+        }
+        guard Set(next.values).count == next.count else { return false }
+        entries = next
+        return true
+    }
+
+    func endpoint(for server: GameServer) -> ServerEndpoint {
+        entries[server.id] ?? server.endpoint
+    }
+
+    func connectionServer(for server: GameServer) -> GameServer {
+        GameServer(name: server.name, endpoint: endpoint(for: server), detail: server.detail)
+    }
+
+    func allowsPublishedEndpoint(for server: GameServer, servers: [GameServer]) -> Bool {
+        entries[server.id] == nil && servers.contains(server)
+    }
+
+    func choices(_ servers: [GameServer], custom: GameServer?) -> [GameServer] {
+        guard let custom, !servers.contains(where: {
+            $0.id == custom.id || endpoint(for: $0) == custom.endpoint
+        }) else { return servers }
+        return servers + [custom]
+    }
+
+    func selection(_ id: String, in choices: [GameServer]) -> GameServer? {
+        choices.first { $0.id == id }
+            ?? choices.first { endpoint(for: $0).address == id }
+            ?? choices.first
+    }
+}
+
+enum QueryState: Equatable {
+    case idle, checking, noReply, received(ServerInfo)
+}
+
+struct ServerQueryStatus {
+    var state = QueryState.idle
+    private(set) var requiresPassword = false
+
+    mutating func receive(_ info: ServerInfo?) {
+        // A timeout must not make a known locked server eligible for auto-join.
+        if let info { requiresPassword = info.hasPassword }
+        state = info.map(QueryState.received) ?? .noReply
+    }
+}
+
+enum ServerProbe {
+    static let concurrency = 4
+
+    @MainActor static func run(
+        _ endpoints: [ServerEndpoint],
+        read: @escaping @Sendable (ServerEndpoint) -> ServerInfo? = { try? ServerQuery.read($0) },
+        receive: (ServerEndpoint, ServerInfo?) -> Void
+    ) async {
+        await withTaskGroup(of: (ServerEndpoint, ServerInfo?).self) { group in
+            var seen = Set<ServerEndpoint>()
+            for endpoint in endpoints where seen.insert(endpoint).inserted {
+                if seen.count > concurrency, let result = await group.next() {
+                    receive(result.0, result.1)
+                }
+                group.addTask(priority: .utility) {
+                    // getaddrinfo and poll are blocking. Leave the cooperative pool available.
+                    await withCheckedContinuation { continuation in
+                        DispatchQueue.global(qos: .utility).async {
+                            continuation.resume(returning: (endpoint, read(endpoint)))
+                        }
+                    }
+                }
+            }
+            for await (endpoint, info) in group { receive(endpoint, info) }
+        }
+    }
+}
+
 struct NewsItem: Equatable {
     let date: String
     let title: String

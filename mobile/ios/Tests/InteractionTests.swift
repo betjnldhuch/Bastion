@@ -1,0 +1,77 @@
+import Foundation
+import XCTest
+@testable import BastionCore
+
+final class InteractionTests: XCTestCase {
+    private func snapshot(world: Int = 0, interior: Int = 0, spawned: Bool = true, canKey: Bool = true,
+                          car: Int? = nil, seat: Int = 0, canEnter: Bool = true) throws -> WorldSnapshot {
+        let vehicle = car.map { String($0) } ?? "null"
+        let json = """
+        {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":\(spawned),
+         "virtualWorld":\(world),"interior":\(interior),"sequence":5,"messages":[],"nearby":[],
+         "canKey":\(canKey),"drive":{"canEnter":\(canEnter),"canEnterPassenger":true,
+         "vehicleID":\(vehicle),"seat":\(seat),"canControl":\(car != nil && seat == 0)}}
+        """
+        return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+    }
+
+    func testOneTapSurvivesMovementAndIsConsumedBeforeSending() throws {
+        let world = try snapshot()
+        var actions = WorldActionQueue()
+        actions.enqueue(.key(.alt), in: world, now: 0)
+        actions.enqueue(.passenger, in: world, now: 0.1)
+        XCTAssertTrue(actions.pending)
+        XCTAssertEqual(actions.take(in: world, now: 0.2), .key(.alt))
+        XCTAssertFalse(actions.pending)
+        XCTAssertNil(actions.take(in: world, now: 0.3))
+        actions.enqueue(.key(.secondary), in: world, now: 1)
+        XCTAssertEqual(actions.take(in: world, now: 1), .key(.secondary))
+    }
+
+    func testNoReplayAfterDelayPauseOrChangeOfScene() throws {
+        let world = try snapshot()
+        var actions = WorldActionQueue()
+        actions.enqueue(.key(.yes), in: world, now: 1)
+        XCTAssertNil(actions.take(in: world, now: 2))
+        actions.enqueue(.key(.no), in: world, now: 2)
+        actions.cancel()
+        XCTAssertNil(actions.take(in: world, now: 2.1))
+        for stale in try [snapshot(world: 2), snapshot(interior: 4), snapshot(spawned: false),
+                          snapshot(canKey: false), snapshot(car: 44)] {
+            actions.enqueue(.key(.secondary), in: world, now: 3)
+            XCTAssertNil(actions.take(in: stale, now: 3.1))
+            XCTAssertFalse(actions.pending)
+        }
+    }
+
+    func testDriverAndPassengerHaveDifferentActions() throws {
+        let walking = try snapshot(), driver = try snapshot(car: 5), rider = try snapshot(car: 5, seat: 1)
+        XCTAssertTrue(WorldAction.key(.alt).available(in: walking))
+        XCTAssertFalse(WorldAction.key(.horn).available(in: walking))
+        XCTAssertFalse(WorldAction.exit.available(in: walking))
+        XCTAssertFalse(WorldAction.key(.alt).available(in: driver))
+        XCTAssertTrue(WorldAction.key(.horn).available(in: driver))
+        XCTAssertTrue(WorldAction.engine.available(in: driver))
+        XCTAssertFalse(WorldAction.engine.available(in: rider))
+        XCTAssertFalse(WorldAction.key(.horn).available(in: rider))
+        XCTAssertTrue(WorldAction.exit.available(in: rider))
+        XCTAssertFalse(WorldAction.enter.available(in: rider))
+        XCTAssertFalse(WorldAction.passenger.available(in: driver))
+        XCTAssertEqual(WorldAction.enter.driveCommand, "enter")
+        XCTAssertEqual(WorldAction.passenger.driveCommand, "enter_passenger")
+        XCTAssertEqual(WorldAction.exit.driveCommand, "exit")
+        XCTAssertNil(WorldAction.key(.secondary).driveCommand)
+        XCTAssertEqual(InteractionKey.secondary.rawValue, "F")
+    }
+
+    func testVehicleChoicesRevalidateAvailabilityIdentityAndSeat() throws {
+        let walking = try snapshot(), driver = try snapshot(car: 5)
+        var actions = WorldActionQueue()
+        actions.enqueue(.enter, in: walking, now: 0)
+        XCTAssertNil(actions.take(in: try snapshot(canEnter: false), now: 0.1))
+        actions.enqueue(.exit, in: driver, now: 1)
+        XCTAssertNil(actions.take(in: try snapshot(car: 8), now: 1.1))
+        actions.enqueue(.exit, in: driver, now: 2)
+        XCTAssertNil(actions.take(in: try snapshot(car: 5, seat: 1), now: 2.1))
+    }
+}

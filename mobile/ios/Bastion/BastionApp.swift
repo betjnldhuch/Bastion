@@ -39,82 +39,158 @@ private struct LaunchRequest: Identifiable {
     let map: LocalMapSession
 }
 
+private struct SectionCaption: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(Brand.orange).frame(width: 3, height: 13)
+            Text(title).font(Brand.title(12)).tracking(1.6).foregroundStyle(Color(white: 0.68))
+        }
+    }
+}
+
+private struct OutlineButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Brand.title(12)).tracking(1.1).foregroundStyle(.white)
+            .padding(.horizontal, 15).frame(minHeight: 36)
+            .background(.black.opacity(configuration.isPressed ? 0.6 : 0.19))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.17)))
+            .contentShape(Rectangle())
+    }
+}
+
+private struct OrangeButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .lineLimit(1).minimumScaleFactor(0.66)
+            .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+            .background(LinearGradient(colors: [Color(red: 1, green: 0.6, blue: 0.28), Brand.orange,
+                                               Color(red: 0.77, green: 0.32, blue: 0.05)],
+                                       startPoint: .top, endPoint: .bottom),
+                        in: RoundedRectangle(cornerRadius: 6))
+            .opacity(configuration.isPressed ? 0.7 : (enabled ? 1 : 0.55))
+    }
+}
+
 struct LauncherView: View {
     @ObservedObject var store: LauncherStore
     @AppStorage("nickname") private var nickname = ""
     @State private var showingServers = false
+    @State private var showingFiles = false
+    @State private var settings = false
     @State private var playing = false
     @State private var launch: LaunchRequest?
-    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var hosts: [String: String] = [:]
+    @State private var ports: [String: String] = [:]
+    @State private var addressError = false
+    @FocusState private var addressFocus: String?
 
     var body: some View {
-        NavigationStack {
-            GeometryReader { bounds in
-                let wide = bounds.size.width >= 580 && !typeSize.isAccessibilitySize
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [Brand.orange, .white.opacity(0.18), .clear],
-                                   startPoint: .leading, endPoint: .trailing).frame(height: 1)
-                    if wide && bounds.size.height >= 220 {
-                        HStack(alignment: .top, spacing: 24) {
-                            ScrollView { newsPanel(height: min(112, bounds.size.height * 0.26)) }
-                            ScrollView { servers }
-                        }.padding(.vertical, 10)
-                    } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 18) {
-                                if !wide { banner(height: 106) }
-                                servers
-                                news
-                            }.padding(.vertical, 12)
-                        }
+        GeometryReader { bounds in
+            let wide = bounds.size.width >= 580 && !typeSize.isAccessibilitySize
+            let width = min(1120, max(1, bounds.size.width - (wide ? 40 : 32)))
+            let compact = bounds.size.height < 230
+            VStack(spacing: 0) {
+                if !compact || addressFocus != nil { header(compact: compact) }
+                if !compact || addressFocus != nil {
+                    ScrollView {
+                        content(width: width, wide: wide, height: bounds.size.height)
+                            .padding(.vertical, wide ? 13 : 16)
                     }
-                    LauncherFooter(store: store, map: store.map, nickname: $nickname, launch: $launch, wide: wide)
+                    .id(settings)
+                    .scrollDismissesKeyboard(.interactively)
+                    .refreshable { await reload() }
+                } else { Spacer(minLength: 0) }
+                if !compact || addressFocus == nil {
+                    LauncherFooter(store: store, map: store.map, nickname: $nickname,
+                                   launch: $launch, wide: wide, prepare: saveAddresses)
                         .id(store.selection)
                 }
-                .frame(maxWidth: 1050)
-                .padding(.horizontal, wide ? 22 : 16)
-                .frame(maxWidth: .infinity)
-                .scrollDismissesKeyboard(.interactively)
             }
-            .background {
-                Color(red: 11/255, green: 12/255, blue: 15/255).ignoresSafeArea()
-                GeometryReader { proxy in
-                    Image("pier_sunset.jpg").resizable().scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height).clipped().opacity(0.18)
-                }.ignoresSafeArea()
-                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
+            .frame(width: width)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .background { backdrop }
+        .task { await reload() }
+        .task(id: store.selection) { await store.map.restore() }
+        .sheet(isPresented: $showingServers) { ServerPicker(store: store) }
+        .sheet(isPresented: $showingFiles) { files }
+        .fullScreenCover(isPresented: $playing) { PortView(nickname: nickname) }
+        .fullScreenCover(item: $launch) { request in
+            RoleplayView(server: request.server, nick: request.nick,
+                         published: request.endpoint, requiresPassword: request.requiresPassword, map: request.map)
+        }
+        .alert("Проверь адреса серверов", isPresented: $addressError) {
+            Button("Закрыть", role: .cancel) {}
+        } message: { Text("Укажи разные адреса серверов и порт от 1 до 65535. Можно вернуть адреса по умолчанию.") }
+    }
+
+    private var backdrop: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color(red: 11/255, green: 12/255, blue: 15/255)
+                Image("pier_sunset.jpg").resizable().scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                    .clipped().opacity(0.47)
+                LinearGradient(stops: [.init(color: .black.opacity(0.18), location: 0),
+                                       .init(color: .black.opacity(0.20), location: 0.44),
+                                       .init(color: Color(red: 0.043, green: 0.047, blue: 0.06), location: 0.79)],
+                               startPoint: .top, endPoint: .bottom)
             }
-            .navigationTitle("Bastion RP").navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    HStack(spacing: 8) {
-                        Image("logo-shield.png").resizable().scaledToFit().frame(width: 24, height: 28)
-                        Text("BASTION ONLINE").font(Brand.title(12)).tracking(1.7)
-                    }.accessibilityElement(children: .combine)
+        }.ignoresSafeArea()
+    }
+
+    private func header(compact: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                if settings {
+                    Text("НАСТРОЙКИ").font(Brand.title(18)).tracking(2.6)
+                        .accessibilityIdentifier("settingsTitle")
+                } else {
+                    Image("logo-shield.png").resizable().scaledToFit().frame(width: 21, height: 24)
+                    Text("BASTION ONLINE").font(Brand.title(12)).tracking(1.8)
                 }
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    NavigationLink {
-                        LauncherSettings(nickname: nickname, map: store.map) {
-                            playing = true
-                        }
-                    } label: {
-                        Label("Настройки", systemImage: "gearshape").labelStyle(.iconOnly)
-                    }.accessibilityIdentifier("openSettings")
-                }
+                Spacer(minLength: 2)
+                Button {
+                    if settings {
+                        guard saveAddresses() else { return }
+                    } else { loadAddresses() }
+                    settings.toggle()
+                } label: { Text(settings ? "ГОТОВО" : "НАСТРОЙКИ") }
+                .buttonStyle(OutlineButton())
+                .accessibilityIdentifier(settings ? "closeSettings" : "openSettings")
             }
-            .task { await store.refresh() }
-            .refreshable { await store.refresh(); await store.probe() }
-            .task(id: store.current?.id) { await store.probe() }
-            .task(id: store.selection) { await store.map.restore() }
-            .sheet(isPresented: $showingServers) { ServerPicker(store: store) }
-            .fullScreenCover(isPresented: $playing) { PortView(nickname: nickname) }
-            .fullScreenCover(item: $launch) { request in
-                RoleplayView(server: request.server, nick: request.nick,
-                             published: request.endpoint, requiresPassword: request.requiresPassword, map: request.map)
+            .lineLimit(1).minimumScaleFactor(0.68).foregroundStyle(Color(white: 0.68))
+            .frame(minHeight: compact ? 40 : 54)
+            LinearGradient(colors: [Brand.orange, .white.opacity(0.18), .clear],
+                           startPoint: .leading, endPoint: .trailing).frame(height: 1)
+        }
+    }
+
+    @ViewBuilder private func content(width: CGFloat, wide: Bool, height: CGFloat) -> some View {
+        if wide {
+            let gap = max(16, width * 0.022)
+            let right = width * (settings ? 0.45 : 0.425)
+            HStack(alignment: .top, spacing: gap) {
+                Group {
+                    if settings { options }
+                    else { newsPanel(height: min(154, max(72, height * 0.29))) }
+                }.frame(width: width - gap - right, alignment: .leading)
+                servers.frame(width: right, alignment: .leading)
             }
+        } else {
+            VStack(alignment: .leading, spacing: 18) {
+                if settings { options }
+                else { banner(height: 102) }
+                servers
+                if !settings { news }
+            }.frame(width: width, alignment: .leading)
         }
     }
 
@@ -125,7 +201,7 @@ struct LauncherView: View {
     }
 
     private func newsPanel(height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 18) {
             banner(height: height)
             news
         }
@@ -133,81 +209,202 @@ struct LauncherView: View {
 
     private var news: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("НОВОСТИ").font(Brand.title(12)).tracking(1.5).foregroundStyle(.secondary)
-            if let notice = store.catalogNotice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+            SectionCaption("НОВОСТИ")
             if store.news.isEmpty { Text("Пока новостей нет").font(.callout) }
             ForEach(Array(store.news.prefix(10).enumerated()), id: \.offset) { _, item in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.date).font(.caption.monospacedDigit()).foregroundStyle(Brand.orange)
-                    Text(item.title).font(.subheadline.bold())
-                    Text(item.body).font(.footnote).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text(item.date).font(Brand.title(10)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title).font(.body)
+                        Text(item.body).font(.footnote).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+            if let notice = store.catalogNotice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
         }
     }
 
     private var servers: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("ВЫБЕРИ СЕРВЕР").font(Brand.title(12)).tracking(1.4).foregroundStyle(.secondary)
-                Spacer()
-                Button { showingServers = true } label: {
-                    Image(systemName: "plus").frame(width: 36, height: 36)
-                }.accessibilityLabel("Свой сервер").accessibilityIdentifier("chooseServer")
-                Button {
-                    Task { await store.refresh(); await store.probe() }
-                } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 36, height: 36)
-                }.disabled(store.updating).accessibilityLabel("Обновить серверы и новости")
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            SectionCaption("ВЫБЕРИ СЕРВЕР").padding(.bottom, settings ? 0 : 6)
             if store.choices.isEmpty {
                 Text("Нет доступных серверов. Обнови список или добавь свой адрес.").font(.callout)
             }
             ForEach(store.choices) { server in
-                let selected = store.selection == server.id
-                Button { store.select(server) } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(server.name).font(Brand.title(18)).foregroundStyle(.white)
-                            Spacer()
-                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selected ? Brand.orange : Color.secondary)
-                        }
-                        if !server.detail.isEmpty {
-                            Text(server.detail).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if selected { serverStatus }
-                    }
-                    .padding(12)
-                    .background(Brand.panel.opacity(0.93), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12)
-                        .stroke(selected ? Brand.orange : Color.white.opacity(0.14), lineWidth: 1.5))
-                }.buttonStyle(.plain)
-                 .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-            if store.current != nil { MapFilesButton(map: store.map, location: .launcher) }
-        }
-    }
-
-    @ViewBuilder private var serverStatus: some View {
-        switch store.status {
-        case .checking: Label("Проверка сервера…", systemImage: "clock").font(.caption)
-        case .idle: Text("Статус неизвестен").font(.caption)
-        case .noReply: Label("Нет ответа на запрос онлайна", systemImage: "wifi.slash").font(.caption)
-        case let .received(info):
-            HStack(spacing: 6) {
-                Circle().fill(.green).frame(width: 7, height: 7)
-                if info.hasPassword {
-                    Image(systemName: "lock.fill").accessibilityLabel("Закрытый сервер")
+                ServerCard(server: server, selected: store.selection == server.id, status: store.status(for: server)) {
+                    store.select(server)
                 }
-                Text("\(info.players) / \(info.capacity) игроков")
-                Spacer()
-                Text("\(info.latencyMS) мс").foregroundStyle(Brand.orange)
-            }.font(.caption.monospacedDigit())
-            ProgressView(value: Double(info.players), total: Double(max(1, info.capacity)))
+            }
+            if settings || store.choices.isEmpty {
+                addressPanel
+            } else if store.current != nil {
+                MapFilesButton(map: store.map, location: .launcher).id(store.selection)
+            }
         }
     }
 
+    private var options: some View {
+        LauncherSettings(nickname: nickname, map: store.map, openPort: { playing = true },
+                         openFiles: { showingFiles = true })
+    }
+
+    private var files: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let server = store.current { Text(server.name).font(Brand.title(18)) }
+                    MapFilesButton(map: store.map, location: .settings).id(store.selection)
+                    RecheckButton(map: store.map)
+                }.padding().frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle("Файлы игры").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { showingFiles = false } } }
+        }
+    }
+
+    private func reload() async {
+        await store.refresh()
+        await store.probe()
+    }
+
+    private func loadAddresses() {
+        hosts = [:]
+        ports = [:]
+        for server in store.servers {
+            let endpoint = store.effectiveEndpoint(for: server)
+            hosts[server.id] = endpoint.host
+            ports[server.id] = String(endpoint.port)
+        }
+    }
+
+    private func saveAddresses() -> Bool {
+        guard settings else { return true }
+        addressFocus = nil
+        var entries = [String: ServerEndpoint]()
+        for server in store.servers {
+            let prior = store.effectiveEndpoint(for: server)
+            guard let endpoint = ServerEndpoint(host: hosts[server.id] ?? prior.host,
+                                                port: ports[server.id] ?? String(prior.port)) else {
+                addressError = true
+                return false
+            }
+            entries[server.id] = endpoint
+        }
+        guard store.servers.contains(where: { entries[$0.id] != store.effectiveEndpoint(for: $0) }) else { return true }
+        guard store.applyEndpoints(entries) else { addressError = true; return false }
+        Task { await store.probe() }
+        return true
+    }
+
+    private var addressPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionCaption("АДРЕСА СЕРВЕРОВ").padding(.top, 6)
+            ForEach(store.servers) { server in
+                let endpoint = store.effectiveEndpoint(for: server)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(server.name.uppercased()).font(Brand.title(11))
+                    HStack(spacing: 6) {
+                        TextField("IP или хост", text: Binding(get: { hosts[server.id] ?? endpoint.host },
+                                                             set: { hosts[server.id] = $0 }))
+                            .keyboardType(.URL).focused($addressFocus, equals: "host-" + server.id)
+                            .accessibilityLabel("Адрес " + server.name)
+                            .submitLabel(.next).onSubmit { addressFocus = "port-" + server.id }
+                        TextField("Порт", text: Binding(get: { ports[server.id] ?? String(endpoint.port) },
+                                                       set: { ports[server.id] = $0 }))
+                            .keyboardType(.numberPad).focused($addressFocus, equals: "port-" + server.id)
+                            .accessibilityLabel("Порт " + server.name).frame(width: 84)
+                    }.textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
+                }
+            }
+            if !store.servers.isEmpty {
+                Text("Для проверки по Wi-Fi укажи IP и игровой порт ПК. При входе с изменённым адресом укажи HTTPS-адрес модуля iOS.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("ВЕРНУТЬ АДРЕСА ПО УМОЛЧАНИЮ") {
+                    addressFocus = nil
+                    store.resetEndpoints()
+                    loadAddresses()
+                    Task { await store.probe() }
+                }.buttonStyle(OutlineButton()).accessibilityIdentifier("resetServers")
+            }
+            HStack {
+                Button("Свой сервер") { showingServers = true }.accessibilityIdentifier("chooseServer")
+                Spacer()
+                Button { Task { await reload() } } label: {
+                    Label("Обновить", systemImage: "arrow.clockwise")
+                }.disabled(store.updating || store.isProbing)
+            }.font(.subheadline).frame(minHeight: 40)
+        }
+    }
+}
+
+private struct ServerCard: View {
+    let server: GameServer
+    let selected: Bool
+    let status: QueryState
+    let select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 5) {
+                    Text(server.name.uppercased()).font(Brand.title(18))
+                        .lineLimit(1).minimumScaleFactor(0.64)
+                    Spacer(minLength: 0)
+                    info
+                }
+                if !server.detail.isEmpty {
+                    Text(server.detail).font(.footnote).foregroundStyle(Color(white: 0.7))
+                }
+                GeometryReader { bar in
+                    ZStack(alignment: .leading) {
+                        Color.white.opacity(0.11)
+                        if case let .received(value) = status {
+                            Brand.orange.frame(width: bar.size.width * min(1, CGFloat(value.players) / CGFloat(max(1, value.capacity))))
+                        }
+                    }
+                }.frame(height: 2)
+            }
+            .padding(.leading, 18).padding(.trailing, 14).padding(.vertical, 11)
+            .background(selected ? Color(red: 0.11, green: 0.125, blue: 0.15).opacity(0.98) : Brand.panel.opacity(0.76))
+            .overlay(alignment: .leading) { if selected { Brand.orange.frame(width: 4) } }
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3)
+                .strokeBorder(selected ? Brand.orange : Color.white.opacity(0.15), lineWidth: selected ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("server." + server.id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var info: some View {
+        switch status {
+        case .checking, .idle:
+            Text("…").font(Brand.title(16)).foregroundStyle(.secondary).accessibilityLabel("Проверка сервера")
+        case .noReply:
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("OFF").font(Brand.title(16))
+                Text("НЕ ОТВЕЧАЕТ").font(Brand.title(9)).tracking(0.5)
+            }.foregroundStyle(Color(white: 0.54))
+        case let .received(info):
+            VStack(alignment: .trailing, spacing: 1) {
+                HStack(spacing: 3) {
+                    if info.hasPassword { Image(systemName: "lock.fill").accessibilityLabel("Закрытый сервер") }
+                    Text("\(info.players)/\(info.capacity)").font(Brand.title(15))
+                }.foregroundStyle(.green)
+                Text("\(info.latencyMS) мс").font(Brand.title(10)).foregroundStyle(Brand.orange)
+            }
+        }
+    }
+}
+
+private struct RecheckButton: View {
+    @ObservedObject var map: LocalMapSession
+    var body: some View {
+        Button("Проверить файлы заново") { Task { await map.restore(recheck: true) } }
+            .disabled(map.opening || map.assets == nil)
+    }
 }
 
 private struct LauncherFooter: View {
@@ -216,6 +413,7 @@ private struct LauncherFooter: View {
     @Binding var nickname: String
     @Binding var launch: LaunchRequest?
     let wide: Bool
+    let prepare: () -> Bool
     @FocusState private var editingNick: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmingInstall = false
@@ -226,16 +424,18 @@ private struct LauncherFooter: View {
 
     private func enter() {
         guard let server = store.current, store.map === map, !map.opening,
-              Catalog.validNickname(name) else { return }
+              Catalog.validNickname(name), prepare() else { return }
         editingNick = false
         nickname = name
-        launch = LaunchRequest(server: server, nick: name, endpoint: store.roleplayEndpoint(for: server),
+        launch = LaunchRequest(server: store.connectionServer(for: server), nick: name, endpoint: store.roleplayEndpoint(for: server),
                                requiresPassword: store.requiresPassword, map: map)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Divider()
+            Rectangle().fill(.white.opacity(0.16)).frame(height: 1)
+                .overlay(alignment: .leading) { Brand.orange.frame(width: wide ? 112 : 68, height: 2) }
+                .padding(.bottom, wide ? 6 : 2)
             if map.opening {
                 MapInstallStatus(map: map, cancelID: "launcher.cancelGameInstall")
             } else {
@@ -255,60 +455,74 @@ private struct LauncherFooter: View {
     }
 
     private var actions: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
+        VStack(alignment: .leading, spacing: 4) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: wide ? 18 : 10))
             layout {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.fill").foregroundStyle(Brand.orange)
-                    TextField("Имя_Фамилия", text: $nickname)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text("ТВОЙ НИК").font(Brand.title(10)).tracking(2.2)
+                            .foregroundStyle(Color(white: 0.66))
+                        if wide, case .install(let package) = primary {
+                            Spacer()
+                            cacheSize(package)
+                            manualEntry
+                        }
+                    }
+                    TextField("Ivan_Petrov", text: $nickname)
                         .accessibilityLabel("Твой ник")
                         .accessibilityIdentifier("nickname")
                         .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .textContentType(.nickname).focused($editingNick)
                         .submitLabel(.done).onSubmit { editingNick = false }
-                }.padding(.horizontal, 12).frame(minHeight: 48)
-                    .background(Brand.panel, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10)
-                        .stroke(editingNick ? Brand.orange : Color.white.opacity(0.15)))
+                        .font(.body).frame(minHeight: 26)
+                    Rectangle().fill(editingNick ? Brand.orange : Color.white.opacity(0.18)).frame(height: 1)
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 if store.current != nil {
-                    switch primary {
-                    case .install(let package):
-                        Button {
-                            editingNick = false
-                            pending = package
-                            confirmingInstall = true
-                        } label: {
-                            Text("УСТАНОВИТЬ").font(Brand.title(15))
-                                .frame(minWidth: wide ? 190 : 105, minHeight: 34)
+                    Group {
+                        switch primary {
+                        case .install(let package):
+                            Button {
+                                guard prepare() else { return }
+                                editingNick = false
+                                pending = package
+                                confirmingInstall = true
+                            } label: { actionTitle("УСТАНОВИТЬ") }
+                            .accessibilityIdentifier("launcher.downloadGameCache")
+                        case .play, .connect:
+                            Button(action: enter) { actionTitle(primary == .play ? "ИГРАТЬ" : "ВОЙТИ") }
+                                .accessibilityIdentifier("enterOnline")
+                                .disabled(!Catalog.validNickname(name))
                         }
-                        .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                        .accessibilityIdentifier("launcher.downloadGameCache")
-                    case .play, .connect:
-                        Button(action: enter) {
-                            Label(primary == .play ? "ИГРАТЬ" : "ВОЙТИ", systemImage: "play.fill")
-                                .font(Brand.title(16)).frame(minWidth: wide ? 190 : 100, minHeight: 34)
-                        }
-                        .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                        .accessibilityIdentifier("enterOnline")
-                        .disabled(!Catalog.validNickname(name))
-                    }
+                    }.buttonStyle(OrangeButton())
                 }
             }
-            if case .install(let package) = primary {
-                HStack {
-                    Text("Кэш игры · \(package.bytes / 1_000_000) МБ").foregroundStyle(.secondary)
-                        .accessibilityIdentifier("launcher.cacheSize")
-                    Spacer()
-                    Button("Ручной вход", action: enter)
-                        .accessibilityIdentifier("enterOnline")
-                        .frame(minHeight: 34)
-                        .disabled(!Catalog.validNickname(name))
-                }.font(.subheadline)
+            if !wide, case .install(let package) = primary {
+                HStack { cacheSize(package); Spacer(); manualEntry }
             }
-            if !Catalog.validNickname(name) {
+            if !Catalog.validNickname(name) && !name.isEmpty {
                 Text("Например, Ivan_Petrov. Латиница, 6–24 символа.").font(.caption).foregroundStyle(.secondary)
             }
         }
+        .padding(.horizontal, wide ? 14 : 0)
+    }
+
+    private func actionTitle(_ title: String) -> some View {
+        Text(title).font(Brand.title(wide ? 22 : 17)).foregroundStyle(.black)
+            .padding(.horizontal, 6).frame(width: wide ? 218 : 136, height: wide ? 60 : 52)
+    }
+
+    private func cacheSize(_ package: GameCachePackage) -> some View {
+        Text("Кэш игры · \(package.bytes / 1_000_000) МБ").foregroundStyle(.secondary)
+            .font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+            .accessibilityIdentifier("launcher.cacheSize")
+    }
+
+    private var manualEntry: some View {
+        Button("Ручной вход", action: enter)
+            .font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            .accessibilityIdentifier("enterOnline")
+            .frame(minHeight: wide ? 30 : 36)
+            .disabled(!Catalog.validNickname(name))
     }
 }
 
@@ -317,6 +531,7 @@ private struct ServerPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var host = ""
     @State private var port = "7777"
+    @State private var duplicate = false
 
     var body: some View {
         NavigationStack {
@@ -330,7 +545,7 @@ private struct ServerPicker: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(server.name).foregroundStyle(.primary)
-                                    Text(server.endpoint.address).font(.footnote.monospaced()).foregroundStyle(.secondary)
+                                    Text(store.effectiveEndpoint(for: server).address).font(.footnote.monospaced()).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if server.id == store.selection { Image(systemName: "checkmark") }
@@ -344,10 +559,12 @@ private struct ServerPicker: View {
                     TextField("Порт", text: $port).keyboardType(.numberPad)
                     Button("Проверить этот сервер") {
                         if let endpoint = ServerEndpoint(host: host, port: port) {
-                            store.setCustom(endpoint)
+                            guard store.setCustom(endpoint) else { duplicate = true; return }
+                            Task { await store.probe() }
                             dismiss()
                         }
                     }.disabled(ServerEndpoint(host: host, port: port) == nil)
+                    if duplicate { Text("Сначала сбрось адрес этого сервера в настройках.").foregroundStyle(.orange) }
                 } header: { Text("Свой адрес") } footer: {
                     Text("Для проверки по Wi-Fi укажи доступный локальный адрес компьютера с сервером.")
                 }
@@ -450,9 +667,11 @@ struct MapFilesButton: View {
                          : "Полный кэш Peace с текстурами интерьеров и транспорта.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { importButtons }.fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading) { importButtons }
+                if details || map.package == nil {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { importButtons }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading) { importButtons }
+                    }
                 }
             }
             if !errorText.isEmpty { Text(errorText).font(.footnote).foregroundStyle(.orange) }
@@ -509,47 +728,98 @@ private struct LauncherSettings: View {
     let nickname: String
     @ObservedObject var map: LocalMapSession
     let openPort: () -> Void
+    let openFiles: () -> Void
+    var rendering = RenderSettings()
     @AppStorage("ios.followCamera") private var followCamera = true
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
-    @AppStorage("ios.frameRate") private var frameRate = 30
-    @AppStorage("ios.smoothing") private var smoothing = true
     @AppStorage("ios.chatLines") private var chatLines = 15
     @AppStorage("ios.controls") private var controls = 1
+    @AppStorage("ios.chatKeyboard") private var keyboard = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var diagnostic = false
 
     var body: some View {
-        Form {
-            Section("Файлы игры") {
-                MapFilesButton(map: map, location: .settings)
-                Button("Проверить файлы заново") { Task { await map.restore(recheck: true) } }
-                    .disabled(map.opening || map.assets == nil)
-            }
-            Section("Графика и управление") {
-                Picker("Лимит FPS", selection: $frameRate) {
-                    ForEach([30, 60], id: \.self) { Text(String($0)) }
+        VStack(alignment: .leading, spacing: 10) {
+            SectionCaption("ИГРА")
+            choices("Лимит FPS", rendering.frameRateSelection, rendering.frameRates.map { ($0, String($0)) })
+            choices("Качество графики", rendering.qualitySelection, [(0, "Низкое"), (1, "Среднее"), (2, "Высокое")])
+            Text("Частота кадров зависит от экрана и нагрузки. Качество меняет сглаживание краёв.")
+                .font(.caption).foregroundStyle(.secondary)
+            SectionCaption("ИНТЕРФЕЙС").padding(.top, 3)
+            choices("Строк в чате", $chatLines, [(10, "10"), (15, "15"), (20, "20")])
+            choices("Размер кнопок", $controls, [(0, "S"), (1, "M"), (2, "L")])
+            choices("Клавиатура в чате", $keyboard, [(0, "Bastion"), (1, "Телефона")])
+            Button("ДИАГНОСТИКА") { diagnostic = true }
+                .buttonStyle(OutlineButton()).accessibilityIdentifier("openDiagnostics")
+            Button(action: openFiles) {
+                Text("УСТАНОВИТЬ / ОБНОВИТЬ ИГРУ")
+                    .font(Brand.title(12)).tracking(0.7).foregroundStyle(.white)
+                    .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 44)
+            }.buttonStyle(OrangeButton()).accessibilityIdentifier("settings.files")
+            Toggle("Камера за персонажем", isOn: $followCamera)
+            Toggle("Окна Android / ПК", isOn: $sharedDialogs)
+            Button(action: openPort) {
+                Label("Войти в учебный порт", systemImage: "gamecontroller.fill")
+                    .frame(maxWidth: .infinity, minHeight: 36)
+            }.accessibilityIdentifier("enterPort")
+             .disabled(!Catalog.validNickname(nickname.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        .font(.subheadline)
+        .padding(14).background(Brand.panel, in: RoundedRectangle(cornerRadius: 3))
+        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.white.opacity(0.14)))
+        .sheet(isPresented: $diagnostic) {
+            NavigationStack {
+                Form {
+                    Section("Графика") {
+                        LabeledContent("Целевой FPS", value: String(rendering.frameRate))
+                        LabeledContent("Сглаживание", value: ["Выкл.", "До 2×", "До 4×"][rendering.quality])
+                    }
+                    Section("Файлы игры") {
+                        if let assets = map.assets {
+                            LabeledContent("Объекты карты", value: String(assets.placements))
+                            LabeledContent("Скины", value: String(assets.skins))
+                            LabeledContent("Транспорт", value: String(assets.vehicles))
+                            LabeledContent("Текстуры интерьеров", value: assets.interiorTextures ? "Есть" : "Нет")
+                            LabeledContent("Текстуры транспорта", value: assets.vehicleTextures ? "Есть" : "Нет")
+                        } else { Text("Карта ещё не подключена") }
+                        if !map.message.isEmpty { Text(map.message) }
+                        RecheckButton(map: map)
+                    }
                 }
-                Toggle("Сглаживание 2×", isOn: $smoothing)
-                Toggle("Камера за персонажем", isOn: $followCamera)
-                Picker("Размер управления", selection: $controls) {
-                    Text("S").tag(0)
-                    Text("M").tag(1)
-                    Text("L").tag(2)
-                }
-                Picker("Строк в чате", selection: $chatLines) {
-                    ForEach([10, 15, 20], id: \.self) { Text(String($0)) }
-                }
-                Toggle("Окна Android / ПК", isOn: $sharedDialogs)
-            }
-            Section {
-                Button(action: openPort) {
-                    Label("Войти в учебный порт", systemImage: "gamecontroller.fill")
-                }.accessibilityIdentifier("enterPort")
-                 .disabled(!Catalog.validNickname(nickname))
-            } header: {
-                Text("Тренировка")
-            } footer: {
-                Text("Одиночная тренировка на этом iPhone. Прогресс отдельный от RP-сервера.")
+                .navigationTitle("Диагностика").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { diagnostic = false } } }
             }
         }
-        .navigationTitle("Настройки").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func choices(_ title: String, _ value: Binding<Int>, _ items: [(Int, String)]) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 5))
+        return layout {
+            Text(title).font(.subheadline).frame(minWidth: 75, maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 1) {
+                ForEach(items, id: \.0) { item in
+                    let selected = item.0 == value.wrappedValue
+                    Button { value.wrappedValue = item.0 } label: {
+                        Text(item.1).font(Brand.title(12))
+                            .lineLimit(1).minimumScaleFactor(0.67)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 32, maxWidth: .infinity, minHeight: 34)
+                            .foregroundStyle(selected ? .white : Color(white: 0.6))
+                            .background(selected ? Brand.orange : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(title + ", " + item.1)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(3).background(.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.14)))
+            .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : (title == "Качество графики" ? 246 : 194))
+            .layoutPriority(1)
+        }
     }
 }

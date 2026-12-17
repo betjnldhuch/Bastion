@@ -132,6 +132,36 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/BastionTests.xcresult"
           ditto -c -k --keepParent "$RUNNER_TEMP/BastionDerived/Build/Products/Debug-iphonesimulator/Bastion.app" "$RUNNER_TEMP/Bastion-iOS-simulator.zip"
 
+      - name: Export launcher screenshots
+        if: always()
+        continue-on-error: true
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/BastionTests.xcresult" --output-path "$RUNNER_TEMP/UITestAttachments"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, pathlib, shutil, sys
+          root = pathlib.Path(sys.argv[1])
+          source = root / "UITestAttachments"
+          output = root / "LauncherScreens"
+          output.mkdir(exist_ok=True)
+          for test in json.loads((source / "manifest.json").read_text()):
+              for item in test.get("attachments", []):
+                  name = item.get("suggestedHumanReadableName", "")
+                  if not name.startswith("bastion-") or not name.lower().endswith((".png", ".jpg", ".jpeg")):
+                      continue
+                  file = source / pathlib.Path(item["exportedFileName"]).name
+                  if file.is_file() and not file.is_symlink():
+                      shutil.copyfile(file, output / pathlib.Path(name).name)
+          PY
+
+      - name: Save iPhone screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bastion-iOS-screens
+          path: ${{ runner.temp }}/LauncherScreens
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Save simulator build
         uses: actions/upload-artifact@v4
         with:
