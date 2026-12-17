@@ -83,6 +83,7 @@ public:
     void OnBeforeClose(CefRefPtr<CefBrowser>) override {
         std::lock_guard<std::mutex> lk(g_mx);
         g_browser = nullptr;
+        g_loaded = false;
     }
 
     void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int status) override {
@@ -106,9 +107,11 @@ public:
     // --- ответ окна: BastionNative.respond(button, listitem, text) из bastion_cef.exe ---
     bool OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId,
                                   CefRefPtr<CefProcessMessage> msg) override {
-        if (msg->GetName() != "bastion_respond") return false;
+        bool local = msg->GetName() == "bastion_local";
+        if (!local && msg->GetName() != "bastion_respond") return false;
         CefRefPtr<CefListValue> a = msg->GetArgumentList();
         Response r;
+        r.local = local;
         r.button = a->GetInt(0);
         r.listItem = a->GetInt(1);
         r.text = a->GetString(2).ToString();
@@ -181,7 +184,7 @@ bool Init(HWND gameWindow, const std::wstring& dir) {
     CefWindowInfo wi;
     wi.SetAsWindowless(gameWindow);
     CefBrowserSettings bs;
-    bs.windowless_frame_rate = 60;
+    bs.windowless_frame_rate = 30; // CEF updates independently of game rendering
     bs.background_color = CefColorSetARGB(0, 0, 0, 0);
     g_client = new Client();
     std::string url = FileUrl(dir + L"\\ui\\index.html");

@@ -5,11 +5,15 @@ on:
   push:
     paths:
       - "client-mods/bastion-ui/**"
+      - "client-mods/map/preview.png"
+      - "launcher/source/loadscreens/vinewood_sunset.jpg"
       - "mobile/launcher/app/src/main/assets/ui/**"
       - ".github/workflows/bastion-ui-pc.yml"
   pull_request:
     paths:
       - "client-mods/bastion-ui/**"
+      - "client-mods/map/preview.png"
+      - "launcher/source/loadscreens/vinewood_sunset.jpg"
       - "mobile/launcher/app/src/main/assets/ui/**"
       - ".github/workflows/bastion-ui-pc.yml"
 
@@ -83,8 +87,7 @@ jobs:
           Copy-Item "$cef\Resources\*.pak", "$cef\Resources\icudtl.dat" $ui
           Copy-Item "$cef\Resources\locales\ru.pak", "$cef\Resources\locales\en-US.pak" "$ui\locales"
           # вся папка окон: index.html и картинки (items, doc, donate, phone, vip, quest и т.д.)
-          Copy-Item mobile\launcher\app\src\main\assets\ui\* "$ui\ui" -Recurse -Force
-          Copy-Item launcher\fonts\RussoOne-Regular.ttf "$ui\fonts"
+          & .\client-mods\bastion-ui\package-ui.ps1 -Destination $ui
           Copy-Item client-mods\bastion-ui\README.txt $root
           # ASI Loader (ThirteenAG, MIT) — грузит bastion_ui.asi в игру
           try {
@@ -92,7 +95,8 @@ jobs:
             Expand-Archive asi.zip asi -Force
             $d = Get-ChildItem asi -Recurse -Filter dinput8.dll | Select-Object -First 1
             if ($d) { Copy-Item $d.FullName $root }
-          } catch { Write-Warning "ASI Loader не скачан: $_" }
+          } catch { throw "ASI Loader не скачан: $_" }
+          if (!(Test-Path "$root\dinput8.dll")) { throw "В архиве отсутствует ASI Loader" }
           Get-ChildItem $root -Recurse | Select-Object FullName, Length | Format-Table -AutoSize
 
       - name: Upload

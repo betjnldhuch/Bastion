@@ -9,6 +9,7 @@
 namespace browser {
 
 struct Response {
+    bool local = false;
     int button = 0;
     int listItem = -1;
     std::string text;  // UTF-8

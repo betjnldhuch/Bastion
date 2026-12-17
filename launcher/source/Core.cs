@@ -392,6 +392,7 @@ namespace BastionLauncher
                 {
                     string n = Path.GetFileName(f).ToLowerInvariant();
                     if (Array.IndexOf(Keep, n) >= 0) continue;
+                    if (UiPack.IsInstalledFile(f)) continue;
                     if (FpsPack.IsPackFile(f)) continue;   // наш пакет FPS (сверяется по содержимому)
                     if (!list.Contains(f)) list.Add(f);
                 }

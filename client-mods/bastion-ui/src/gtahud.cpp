@@ -1,174 +1,174 @@
-// Прячет полоски здоровья/брони/кислорода и деньги стандартного HUD GTA SA 1.0 US.
-// Кислород отдаём странице (BastionUI.breath).
-// Адреса — gta-reversed / plugin-sdk (CHud, CFont). Перед перехватом проверяем,
-// что перед адресом конец предыдущей функции (ret / int3 / nop): если exe
-// другой версии, ничего не трогаем и стандартный HUD остаётся.
+// GTA SA 1.0 US. Layouts: plugin-sdk/game_sa and gta-reversed/source/game_sa.
+// Keep radar, route, crosshair, mission text and other non-player elements intact.
 #include "gtahud.h"
-
 #include <windows.h>
-
+#include <cmath>
 #include <cstdint>
-
 #include "MinHook.h"
 #include "log.h"
 
 namespace gtahud {
+profile::Settings settings;
 namespace {
-
-constexpr uintptr_t kDrawPlayerInfo = 0x58EAF0;   // CHud::DrawPlayerInfo()
-constexpr uintptr_t kRenderHealthBar = 0x589270;  // CHud::RenderHealthBar(int, int, int)
-constexpr uintptr_t kRenderArmorBar = 0x5890A0;   // CHud::RenderArmorBar(int, int, int)
-constexpr uintptr_t kRenderBreathBar = 0x589190;  // CHud::RenderBreathBar(int, int, int)
-constexpr uintptr_t kPlayers = 0xB7CD98;          // CWorld::Players[], CPlayerInfo 0x190, m_pPed в начале
-constexpr uintptr_t kPedPlayerData = 0x480;       // CPed::m_pPlayerData
-constexpr uintptr_t kPlayerDataBreath = 0x44;     // CPlayerData::m_fBreath
-constexpr uintptr_t kPrintString = 0x71A700;      // CFont::PrintString(float, float, const char*)
-constexpr uintptr_t kDrawWeaponIcon = 0x58D7D0;   // CHud::DrawWeaponIcon(CPed*, int, int, float)
-constexpr uintptr_t kDrawAmmo = 0x5893B0;         // CHud::DrawAmmo(CPed*, int, int, float)
-constexpr uintptr_t kPedWeapons = 0x5A0;          // CPed::m_aWeapons[13], CWeapon 0x1C: тип, состояние, в обойме, всего
-constexpr uintptr_t kPedActiveSlot = 0x718;       // CPed::m_nActiveWeaponSlot (uint8)
-
+constexpr uintptr_t kPlayers = 0xB7CD98;
+constexpr uintptr_t kPedPlayerData = 0x480;
+constexpr uintptr_t kPedWeapons = 0x5A0;
+constexpr uintptr_t kPedActiveSlot = 0x718;
 using VoidFn = void(__cdecl*)();
-using BarFn = void(__cdecl*)(int, int, int);
-using PrintFn = void(__cdecl*)(float, float, const char*);
+VoidFn originalInfo = nullptr, originalWanted = nullptr, originalPads = nullptr;
+bool installed = false, replaced = false, controls = false, stars = false;
+DWORD lastInfo = 0;
+float breathMax = 0.f;
 
-VoidFn g_origInfo = nullptr;
-BarFn g_origHealth = nullptr;
-BarFn g_origArmor = nullptr;
-BarFn g_origBreath = nullptr;
-PrintFn g_origPrint = nullptr;
-using PedDrawFn = void(__cdecl*)(void*, int, int, float);
-PedDrawFn g_origIcon = nullptr;
-PedDrawFn g_origAmmo = nullptr;
-bool g_weaponHooks = false;   // оба перехвата стоят — значок и патроны рисует страница
-volatile DWORD g_lastWeapon = 0;
-
-volatile bool g_replaced = false;
-bool g_inInfo = false;
-volatile DWORD g_lastInfo = 0;
-bool g_installed = false;
-volatile DWORD g_lastBreath = 0;
-volatile int g_breathPct = -1;
-float g_breathMax = 0.0f;   // запас воздуха растёт со статой лёгких: берём наибольший виденный
-
-bool LooksLikeFunction(uintptr_t addr) {
+bool Hook(uintptr_t addr, void* detour, VoidFn& orig) {
     MEMORY_BASIC_INFORMATION mbi;
     if (!VirtualQuery(reinterpret_cast<void*>(addr - 3), &mbi, sizeof mbi) || !(mbi.Protect & 0xF0)) return false;
-    const uint8_t* p = reinterpret_cast<const uint8_t*>(addr);
-    uint8_t prev = p[-1];
-    return prev == 0xC3 || prev == 0xCC || prev == 0x90 || p[-3] == 0xC2;
+    const auto* p = reinterpret_cast<const uint8_t*>(addr);
+    if (p[-1] != 0xC3 && p[-1] != 0xCC && p[-1] != 0x90 && p[-3] != 0xC2) return false;
+    auto target = reinterpret_cast<void*>(addr);
+    return MH_CreateHook(target, detour, reinterpret_cast<void**>(&orig)) == MH_OK &&
+           MH_EnableHook(target) == MH_OK;
 }
 
-void __cdecl HookInfo() {
-    g_lastInfo = GetTickCount();
-    g_inInfo = true;
-    g_origInfo();
-    g_inInfo = false;
+void __cdecl Info() {
+    lastInfo = GetTickCount();
+    if (!replaced) originalInfo();
 }
 
-void __cdecl HookHealth(int id, int x, int y) {
-    if (!g_replaced) g_origHealth(id, x, y);
+void __cdecl Stars() {
+    if (!replaced || Wanted() < 0) originalWanted();
 }
 
-void __cdecl HookArmor(int id, int x, int y) {
-    if (!g_replaced) g_origArmor(id, x, y);
+struct Binding { int code, priority; };
+struct Action { Binding keys[4]; };
+static_assert(sizeof(Action) == 0x20);
+Action& Entry(size_t idx) {
+    return reinterpret_cast<Action*>(0xB70198 + 0xB70)[profile::actions[idx]];
 }
 
-// Полоску рисуют, пока игрок под водой или воздух не восстановился
-void __cdecl HookBreath(int id, int x, int y) {
-    float breath = -1.0f;
-    __try {
-        uintptr_t ped = *reinterpret_cast<uintptr_t*>(kPlayers + 0x190 * id);
-        uintptr_t data = ped ? *reinterpret_cast<uintptr_t*>(ped + kPedPlayerData) : 0;
-        if (data) breath = *reinterpret_cast<float*>(data + kPlayerDataBreath);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        breath = -1.0f;
+// WASD is typically the second slot after the arrow keys.
+Binding& Keyboard(Action& a) {
+    int k = a.keys[1].code;
+    return a.keys[1].priority && ((k >= 'A' && k <= 'Z') || !a.keys[0].priority) ? a.keys[1] : a.keys[0];
+}
+
+void __cdecl UpdatePads() {
+    if (!replaced || !InputFree()) {
+        originalPads();
+        return;
     }
-    if (breath >= 0.0f && breath < 100000.0f) {
-        if (breath > g_breathMax) g_breathMax = breath;
-        int pct = g_breathMax > 0.0f ? static_cast<int>(breath * 100.0f / g_breathMax + 0.5f) : 100;
-        g_breathPct = pct > 100 ? 100 : pct;
-        g_lastBreath = GetTickCount();
-        if (g_replaced) return;
+    // Override keyboard only while GTA polls input. Never write into gta_sa.set.
+    Binding saved[profile::count][2];
+    for (size_t i = 0; i < profile::count; ++i) {
+        if (!settings.keys[i]) continue;
+        auto& a = Entry(i);
+        saved[i][0] = a.keys[0];
+        saved[i][1] = a.keys[1];
+        auto& key = Keyboard(a);
+        key.code = settings.keys[i];
+        if (!key.priority) key.priority = 1;
     }
-    g_origBreath(id, x, y);
-}
-
-// Деньги — "$00001500" или "-$0001500" внутри DrawPlayerInfo
-void __cdecl HookPrint(float x, float y, const char* s) {
-    if (g_replaced && g_inInfo && s && (s[0] == '$' || (s[0] == '-' && s[1] == '$'))) return;
-    g_origPrint(x, y, s);
-}
-
-// Значок оружия и патроны: при своей панели их рисует страница (BastionUI.weapon) прямо в панели,
-// иначе значок висел отдельно в углу экрана, а его место зависит от разрешения и widescreen-фиксов.
-void __cdecl HookIcon(void* ped, int x, int y, float alpha) {
-    g_lastWeapon = GetTickCount();
-    if (!g_replaced || !g_weaponHooks) g_origIcon(ped, x, y, alpha);
-}
-
-void __cdecl HookAmmo(void* ped, int x, int y, float alpha) {
-    if (!g_replaced || !g_weaponHooks) g_origAmmo(ped, x, y, alpha);
-}
-
-template <typename T>
-bool Hook(uintptr_t addr, void* detour, T& orig, const char* name) {
-    if (!LooksLikeFunction(addr)) {
-        Log("gtahud: %s (0x%X) не похож на GTA SA 1.0 US", name, static_cast<unsigned>(addr));
-        return false;
+    originalPads();
+    for (size_t i = 0; i < profile::count; ++i) {
+        if (!settings.keys[i]) continue;
+        auto& a = Entry(i);
+        a.keys[0] = saved[i][0];
+        a.keys[1] = saved[i][1];
     }
-    void* target = reinterpret_cast<void*>(addr);
-    if (MH_CreateHook(target, detour, reinterpret_cast<void**>(&orig)) != MH_OK || MH_EnableHook(target) != MH_OK) {
-        Log("gtahud: hook %s failed", name);
-        return false;
+    if (settings.sensitivity != 100) {
+        auto* delta = reinterpret_cast<float*>(0xB73418 + 0xC); // NewMouseControllerState.x, y
+        const float factor = settings.sensitivity / 100.f;
+        delta[0] *= factor;
+        delta[1] *= factor;
     }
-    return true;
 }
 
-}  // namespace
+uintptr_t Player() { return *reinterpret_cast<uintptr_t*>(kPlayers); }
+uintptr_t Data() {
+    auto p = Player();
+    return p ? *reinterpret_cast<uintptr_t*>(p + kPedPlayerData) : 0;
+}
+} // namespace
 
 bool Install() {
-    // Без DrawPlayerInfo не узнать, где деньги, и когда HUD виден — тогда ничего не прячем
-    if (!Hook(kDrawPlayerInfo, reinterpret_cast<void*>(&HookInfo), g_origInfo, "CHud::DrawPlayerInfo")) return false;
-    Hook(kRenderHealthBar, reinterpret_cast<void*>(&HookHealth), g_origHealth, "CHud::RenderHealthBar");
-    Hook(kRenderArmorBar, reinterpret_cast<void*>(&HookArmor), g_origArmor, "CHud::RenderArmorBar");
-    Hook(kRenderBreathBar, reinterpret_cast<void*>(&HookBreath), g_origBreath, "CHud::RenderBreathBar");
-    Hook(kPrintString, reinterpret_cast<void*>(&HookPrint), g_origPrint, "CFont::PrintString");
-    bool icon = Hook(kDrawWeaponIcon, reinterpret_cast<void*>(&HookIcon), g_origIcon, "CHud::DrawWeaponIcon");
-    bool ammo = Hook(kDrawAmmo, reinterpret_cast<void*>(&HookAmmo), g_origAmmo, "CHud::DrawAmmo");
-    g_weaponHooks = icon && ammo;
-    g_installed = true;
+    if (!Hook(0x58EAF0, reinterpret_cast<void*>(&Info), originalInfo)) return false;
+    installed = true;
+    stars = Hook(0x58D9A0, reinterpret_cast<void*>(&Stars), originalWanted);
+    controls = Hook(0x541DD0, reinterpret_cast<void*>(&UpdatePads), originalPads);
+    Log("Bastion HUD: stars=%d controls=%d", stars, controls);
     return true;
 }
 
-void SetReplaced(bool on) { g_replaced = on && g_installed; }
+bool ControlsAvailable() { return controls; }
+bool Playing() { return installed && !*reinterpret_cast<volatile uint8_t*>(0xBA67A4); }
+bool InputFree() {
+    return Playing() && !*reinterpret_cast<volatile uint16_t*>(0xB73458 + 0x10E);
+}
+profile::Keys Defaults() {
+    profile::Keys keys{};
+    if (controls) for (size_t i = 0; i < keys.size(); ++i) keys[i] = Keyboard(Entry(i)).code;
+    return keys;
+}
+void SetReplaced(bool on) {
+    replaced = installed && on;
+    if (!replaced) breathMax = 0.f;
+}
+bool Drawn() { return !installed || (Playing() && GetTickCount() - lastInfo < 300); }
 
-bool Drawn() {
-    if (*reinterpret_cast<volatile bool*>(0xBA67A4)) return true;  // карта в меню паузы
-    if (!g_installed) return true;
-    return GetTickCount() - g_lastInfo < 300;
+bool Position(float& x, float& y) {
+    if (!installed) return false;
+    __try {
+        auto p = Player();
+        if (!p) return false;
+        auto matrix = *reinterpret_cast<uintptr_t*>(p + 0x14);
+        auto* v = reinterpret_cast<float*>(matrix ? matrix + 0x30 : p + 4);
+        x = v[0];
+        y = v[1];
+        return std::abs(x) <= 3000 && std::abs(y) <= 3000;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+int Clock() {
+    if (!replaced) return -1;
+    auto* time = reinterpret_cast<uint8_t*>(0xB70152);
+    return time[1] * 60 + time[0];
+}
+
+int Wanted() {
+    if (!replaced || !stars) return -1;
+    __try {
+        auto data = Data();
+        auto wanted = data ? *reinterpret_cast<uintptr_t*>(data) : 0;
+        int n = wanted ? *reinterpret_cast<int*>(wanted + 0x2C) : -1;
+        return n >= 0 && n <= 6 ? n : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
 
 int Breath() {
-    if (!g_replaced || !g_origBreath || GetTickCount() - g_lastBreath > 300) return -1;
-    return g_breathPct;
+    if (!replaced) return -1;
+    __try {
+        auto data = Data();
+        if (!data) return -1;
+        float air = *reinterpret_cast<float*>(data + 0x44);
+        if (!(air >= 0.f && air < 100000.f)) return -1;
+        if (air > breathMax) breathMax = air;
+        if (air >= breathMax) return -1;
+        return static_cast<int>(100.f * air / breathMax + 0.5f);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
 
 bool Weapon(int& type, int& clip, int& total) {
-    if (!g_replaced || !g_weaponHooks || GetTickCount() - g_lastWeapon > 300) return false;
+    if (!replaced) return false;
     __try {
-        uintptr_t ped = *reinterpret_cast<uintptr_t*>(kPlayers);
+        auto ped = Player();
         if (!ped) return false;
         int slot = *reinterpret_cast<uint8_t*>(ped + kPedActiveSlot);
         if (slot > 12) return false;
-        const int32_t* w = reinterpret_cast<const int32_t*>(ped + kPedWeapons + 0x1C * slot);
+        const int* w = reinterpret_cast<const int*>(ped + kPedWeapons + 0x1C * slot);
         type = w[0];
         clip = w[2];
         total = w[3];
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     return type >= 0 && type <= 46;
 }
-
-}  // namespace gtahud
+} // namespace gtahud

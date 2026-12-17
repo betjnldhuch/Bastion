@@ -1344,6 +1344,8 @@ namespace BastionLauncher
                 ProcessStartInfo psi = new ProcessStartInfo(sampExe, s.Host + ":" + s.Port);
                 psi.WorkingDirectory = gta;
                 psi.UseShellExecute = true;
+                // Только окно запускающего клиента. У игры своё окно и выбор видеорежима.
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
                 Process.Start(psi);
                 VideoModeAuto.Watch();   // окно выбора разрешения при первом входе — выберем сами
                 SetStatus("Запускаю " + s.Name + "…");

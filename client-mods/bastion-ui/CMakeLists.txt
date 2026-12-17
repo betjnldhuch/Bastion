@@ -50,8 +50,17 @@ target_include_directories(raknet_bs PUBLIC ${rakhook_SOURCE_DIR}/include)
 set_property(TARGET raknet_bs PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
 # --- bastion_ui.asi: плагин, который грузит ASI Loader в gta_sa.exe ---
+file(GLOB sdk_bins "C:/Program Files (x86)/Windows Kits/10/bin/*/x64")
+list(SORT sdk_bins COMPARE NATURAL ORDER DESCENDING)
+find_program(FXC fxc HINTS ${sdk_bins} REQUIRED)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/grade.h"
+  COMMAND "${FXC}" /nologo /O3 /T ps_3_0 /E main /Vn kGrade /Fh "${CMAKE_CURRENT_BINARY_DIR}/grade.h"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/grade.hlsl"
+  DEPENDS src/grade.hlsl VERBATIM)
 add_library(bastion_ui SHARED
+  "${CMAKE_CURRENT_BINARY_DIR}/grade.h"
   src/plugin.cpp
+  src/desktop.cpp
   src/samp.cpp
   src/browser.cpp
   src/overlay.cpp
@@ -60,7 +69,7 @@ add_library(bastion_ui SHARED
 SET_LIBRARY_TARGET_PROPERTIES(bastion_ui)
 target_compile_options(bastion_ui PRIVATE /WX- /utf-8)
 add_dependencies(bastion_ui libcef_dll_wrapper)
-target_include_directories(bastion_ui PRIVATE ${CEF_INCLUDE_PATH})
+target_include_directories(bastion_ui PRIVATE ${CEF_INCLUDE_PATH} "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(bastion_ui PRIVATE libcef_dll_wrapper ${CEF_STANDARD_LIBS}
   "${CEF_BINARY_DIR_RELEASE}/libcef.lib" minhook_static raknet_bs d3d9.lib delayimp.lib)
 # libcef.dll лежит в папке bastion_ui\ рядом с игрой: грузим его сами после SetDllDirectory
