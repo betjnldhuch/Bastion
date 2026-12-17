@@ -256,7 +256,9 @@ def visible_position(observer, nick, target):
             if peer["name"] == nick and all(abs(peer[k]-target[k]) < .02 for k in ("x", "y", "z")):
                 return
         time.sleep(.2)
-    raise AssertionError(("Observer did not receive player position", nick, state["nearby"]))
+    raise AssertionError(("Observer did not receive player position", nick,
+                          "target", (target["x"], target["y"], target["z"]),
+                          "observer", (state["x"], state["y"], state["z"]), state["nearby"]))
 
 
 def floor_at(grid, x, y):
@@ -404,6 +406,15 @@ def run(archive, module, gamemodes, openssl, sector=None):
         # Avoid relying on side-script spawn callback ordering or changing production Pawn files.
         test_modes = stage / "test-gamemodes"
         shutil.copytree(gamemodes, test_modes)
+        # Both sessions must start inside the one station covered by the walk grid.
+        # The production load balancer would send the second player to a different
+        # city. Limit only the temporary server's list, leaving visibility checks intact.
+        stations = test_modes / "bastion" / "spawns.inc"
+        script = stations.read_bytes()
+        query = b"SELECT id, name, x, y, z, a FROM spawns ORDER BY id"
+        assert script.count(query) == 1
+        stations.write_bytes(script.replace(query, query.replace(
+            b"ORDER BY id", b"WHERE name = 'Unity Station' ORDER BY id")))
         source = test_modes / "rp.pwn"
         raw = source.read_bytes()
         anchor = b"public OnPlayerSpawn(playerid)"
