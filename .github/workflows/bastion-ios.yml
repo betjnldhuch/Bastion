@@ -14,6 +14,16 @@ on:
       - 'mobile/launcher/app/src/main/assets/fonts/**'
       - '.github/workflows/bastion-ios.yml'
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: 'Mac для сборки iPhone'
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-26
+          - macos-15-intel
+          - macos-15
 
 permissions:
   contents: read
@@ -39,7 +49,7 @@ jobs:
         run: swiftc -frontend -parse mobile/ios/Bastion/*.swift mobile/ios/UITests/*.swift
 
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +76,27 @@ jobs:
           BASTION_TEST_PEACE: "1"
         run: swift test --package-path mobile/ios --skip-build --filter testLivePeaceHandshake
 
+      - name: Archive native iPhone application
+        id: archive
+        working-directory: mobile/ios
+        run: |
+          xcodebuild archive -project Bastion.xcodeproj -scheme Bastion -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Bastion.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO
+          ditto -c -k --keepParent "$RUNNER_TEMP/Bastion.xcarchive" "$RUNNER_TEMP/Bastion-iOS-unsigned.xcarchive.zip"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/preview.png"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/logo_banner.png"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/src/lasunion1.png"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/index.html"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/items/burger.png"
+          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/fonts/RussoOne-Regular.ttf"
+          mkdir -p "$RUNNER_TEMP/BastionIPA/Payload"
+          ditto "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app" "$RUNNER_TEMP/BastionIPA/Payload/Bastion.app"
+          (cd "$RUNNER_TEMP/BastionIPA" && zip -qry "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa" Payload)
+          xcrun lipo "$RUNNER_TEMP/BastionIPA/Payload/Bastion.app/Bastion" -verify_arch arm64
+          unzip -tq "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa"
+          shasum -a 256 "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa"
+
       - name: Select an iPhone simulator
         run: |
           xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
@@ -88,26 +119,10 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/BastionDerived" \
             -resultBundlePath "$RUNNER_TEMP/BastionTests.xcresult"
-
-      - name: Archive native iPhone application
-        working-directory: mobile/ios
-        run: |
-          xcodebuild archive -project Bastion.xcodeproj -scheme Bastion -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Bastion.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO
-          ditto -c -k --keepParent "$RUNNER_TEMP/Bastion.xcarchive" "$RUNNER_TEMP/Bastion-iOS-unsigned.xcarchive.zip"
-          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/preview.png"
-          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/logo_banner.png"
-          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/src/lasunion1.png"
-          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/index.html"
-          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/ui/items/burger.png"
-          test -f "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app/fonts/RussoOne-Regular.ttf"
-          mkdir -p "$RUNNER_TEMP/BastionIPA/Payload"
-          ditto "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app" "$RUNNER_TEMP/BastionIPA/Payload/Bastion.app"
-          (cd "$RUNNER_TEMP/BastionIPA" && zip -qry "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa" Payload)
           ditto -c -k --keepParent "$RUNNER_TEMP/BastionDerived/Build/Products/Debug-iphonesimulator/Bastion.app" "$RUNNER_TEMP/Bastion-iOS-simulator.zip"
 
       - name: Save builds
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: Bastion-iOS
