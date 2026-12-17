@@ -292,7 +292,7 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
         g_photoSkin = -1;
     }
     bool playing = g_session && gtahud::Drawn();
-    overlay::Present(dev, desktop::Loading() || desktop::Menu() || g_visible || (playing && g_hudOn),
+    overlay::Present(dev, desktop::Loading() || desktop::Menu() || g_visible, playing && g_hudOn,
                      playing && !desktop::Menu() && !g_visible ? gtahud::settings.quality : 0);
     return g_origPresent(dev, a, b, w, r);
 }

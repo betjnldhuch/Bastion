@@ -41,9 +41,10 @@ jobs:
           else { $v = $vers | Where-Object { $_.channel -eq 'stable' } | Select-Object -First 1 }
           if (-not $v) { throw "CEF windows32 не найден" }
           $f = $v.files | Where-Object { $_.type -eq 'minimal' } | Select-Object -First 1
+          if ($f.name -notmatch '^cef_binary_[a-zA-Z0-9.+_-]+_windows32_minimal\.tar\.(xz|bz2)$') { throw "Неподдерживаемый архив CEF" }
           "name=$($f.name)" >> $env:GITHUB_OUTPUT
           "sha1=$($f.sha1)" >> $env:GITHUB_OUTPUT
-          "dir=$($f.name -replace '\.tar\.bz2$','')" >> $env:GITHUB_OUTPUT
+          "dir=$($f.name -replace '\.tar\.(xz|bz2)$','')" >> $env:GITHUB_OUTPUT
           Write-Host "CEF $($v.cef_version) ($($v.chromium_version)): $($f.name)"
 
       - name: Cache CEF
@@ -62,12 +63,16 @@ jobs:
           Invoke-WebRequest "https://cef-builds.spotifycdn.com/${{ steps.cef.outputs.name }}" -OutFile $out
           $sha = (Get-FileHash $out -Algorithm SHA1).Hash.ToLower()
           if ($sha -ne "${{ steps.cef.outputs.sha1 }}") { throw "SHA1 CEF не совпадает" }
-          tar -xjf $out -C cef
+          tar -xf $out -C cef
+          if ($LASTEXITCODE -ne 0) { throw "Не удалось распаковать CEF" }
           Remove-Item $out
 
       - name: Configure
         shell: pwsh
-        run: cmake -S client-mods/bastion-ui -B build -A Win32 "-DCEF_ROOT=$PWD/cef/${{ steps.cef.outputs.dir }}"
+        run: |
+          $root = "$PWD/cef/${{ steps.cef.outputs.dir }}"
+          if (!(Test-Path -LiteralPath "$root/cmake/FindCEF.cmake")) { throw "Нет FindCEF.cmake в $root/cmake" }
+          cmake -S client-mods/bastion-ui -B build -A Win32 "-DCEF_ROOT=$root"
 
       - name: Build
         run: cmake --build build --config Release --parallel

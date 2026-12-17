@@ -149,7 +149,7 @@ void Draw(IDirect3DDevice9* dev, bool ui) {
 
 int Tier() { return g_failed ? -1 : g_tier; }
 
-void Present(IDirect3DDevice9* dev, bool visible, int quality) {
+void Present(IDirect3DDevice9* dev, bool fullPage, bool hud, int quality) {
     int tier = quality == 1 ? g_budget.Step(GetTickCount()) : quality;
     g_tier = 0;
     if (!tier && g_scene) ReleaseScene();
@@ -187,7 +187,11 @@ void Present(IDirect3DDevice9* dev, bool visible, int quality) {
         g_hasFrame = Upload(dev, g_lastW, g_lastH);
     }
 
-    const bool ui = visible && g_hasFrame && g_texW == g_viewW && g_texH == g_viewH;
+    // HUD occupies only the top right. Its top-left BGRA pixel is transparent.
+    // Never replay an opaque menu/loading frame as HUD after F10, even if
+    // the renderer stalls or the device restores the last frame after Reset.
+    const bool ui = g_hasFrame && g_texW == g_viewW && g_texH == g_viewH &&
+                    (fullPage || (hud && g_buf[3] == 0));
     if (ui || g_tier) Draw(dev, ui);
 }
 
