@@ -26,6 +26,24 @@ final class GameCacheStorageTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: otherFile), Data([1]))
     }
 
+    func testInterruptedFirstInstallLeavesNoSource() throws {
+        let cache = try store()
+        let partial = cache.directory(UUID())
+        try FileManager.default.createDirectory(at: partial, withIntermediateDirectories: false)
+        XCTAssertNil(try cache.restore())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partial.path))
+    }
+
+    func testUnreadableRecordPreservesInstalledFiles() throws {
+        let cache = try store()
+        let active = UUID()
+        try FileManager.default.createDirectory(at: cache.directory(active), withIntermediateDirectories: false)
+        try cache.commit(.archive(active))
+        try Data([0]).write(to: cache.root.appendingPathComponent("source.json"))
+        XCTAssertThrowsError(try cache.restore())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.directory(active).path))
+    }
+
     func testMissingCandidateDoesNotReplaceBookmark() throws {
         let cache = try store()
         let saved = GameCacheStorage.Source.folder(Data([1, 2, 3]))

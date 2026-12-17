@@ -1,7 +1,7 @@
 import Foundation
 
 /// One private directory per server. Only a committed source may be used on startup.
-struct GameCacheStorage: Sendable {
+struct GameCacheStorage {
     enum Source: Codable, Equatable, Sendable {
         case archive(UUID)
         case folder(Data)
@@ -29,6 +29,10 @@ struct GameCacheStorage: Sendable {
         do {
             source = try JSONDecoder().decode(Source.self, from: Data(contentsOf: record))
         } catch CocoaError.fileReadNoSuchFile {
+            source = nil
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain &&
+            error.code == Int(POSIXErrorCode.ENOENT.rawValue) {
+            // swift-corelibs-foundation reports ENOENT directly on a fresh install.
             source = nil
         }
         prune(keeping: source)
