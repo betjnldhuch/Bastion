@@ -50,6 +50,8 @@ final class LocalMapSession: ObservableObject {
 
     private let storage: GameCacheStorage
     @Published private(set) var installation: Progress?
+    @Published var package: GameCachePackage?
+    @Published private(set) var downloading = false
 
     init(server: String) {
         bookmarkKey = "bastion.map.folder." + server
@@ -73,8 +75,20 @@ final class LocalMapSession: ObservableObject {
         await load(archive ? .zip(url) : .folder(url))
     }
 
+    var offeredDownload: GameCachePackage? {
+        guard let package else { return nil }
+        guard let assets, assets.ready else { return package }
+        // Never suggest replacing an installed map with the older base cache.
+        return package != .peace && (!assets.interiorTextures || !assets.vehicleTextures) ? package : nil
+    }
+
+    func downloadAndInstall(_ package: GameCachePackage) async {
+        guard !opening, offeredDownload == package else { return }
+        await load(.remote(package))
+    }
+
     private enum Input: Sendable {
-        case saved(Data?), bundled(URL), folder(URL), zip(URL)
+        case saved(Data?), bundled(URL), folder(URL), zip(URL), remote(GameCachePackage)
     }
 
     private struct Opened {
@@ -89,17 +103,37 @@ final class LocalMapSession: ObservableObject {
         opening = true
         hasError = false
         message = ""
-        defer { installation = nil; opening = false }
+        defer {
+            installation = nil
+            downloading = false
+            opening = false
+        }
         let progress = Progress(totalUnitCount: -1)
         if case .zip = input { installation = progress }
         let storage = self.storage
         let request = selection
         let preserveCompleteMap = assets?.ready == true
         do {
-            let opened = try await Task.detached(priority: .userInitiated) {
-                try await Self.index(input, storage: storage, progress: progress,
-                                     preserveCompleteMap: preserveCompleteMap)
-            }.value
+            let opened: Opened?
+            if case .remote(let package) = input {
+                downloading = true
+                let transfer = Progress(totalUnitCount: package.bytes)
+                installation = transfer
+                let file = try await package.download(in: storage, progress: transfer)
+                downloading = false
+                installation = progress
+                opened = try await Task.detached(priority: .userInitiated) {
+                    defer { try? FileManager.default.removeItem(at: file) }
+                    if transfer.isCancelled { throw CancellationError() }
+                    return try await Self.index(.zip(file), storage: storage, progress: progress,
+                                                preserveCompleteMap: preserveCompleteMap)
+                }.value
+            } else {
+                opened = try await Task.detached(priority: .userInitiated) {
+                    try await Self.index(input, storage: storage, progress: progress,
+                                         preserveCompleteMap: preserveCompleteMap)
+                }.value
+            }
             guard let opened, selection == request else { return }
             if let record = opened.record {
                 installation = nil
@@ -124,7 +158,7 @@ final class LocalMapSession: ObservableObject {
         } catch {
             guard selection == request else { return }
             hasError = true
-            message = progress.isCancelled ? "Установка отменена." : error.localizedDescription
+            message = progress.isCancelled || error is CancellationError ? "Установка отменена." : error.localizedDescription
             if reader != nil { message += " Осталась прежняя карта." }
         }
     }
@@ -140,6 +174,8 @@ final class LocalMapSession: ObservableObject {
             if let staged { storage.discard(staged) }
         }
         switch input {
+        case .remote:
+            throw CacheTransferError.response
         case .saved(let legacy):
             guard let source = try storage.restore() ?? legacy.map(GameCacheStorage.Source.folder) else { return nil }
             switch source {

@@ -14,6 +14,20 @@ struct GameCacheStorage {
         root.appendingPathComponent(id.uuidString, isDirectory: true)
     }
 
+    // Only a transfer of the exact same content may resume a partial file.
+    func partial(_ digest: String) -> URL {
+        root.appendingPathComponent(digest + ".part")
+    }
+
+    func removeOldDownloads(except digest: String? = nil) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }
+        for name in names where name.hasSuffix(".part") {
+            let key = String(name.dropLast(5))
+            guard key.count == 64, key.allSatisfy(\.isHexDigit), key != digest else { continue }
+            try? FileManager.default.removeItem(at: partial(key))
+        }
+    }
+
     func prepare() throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         #if os(iOS)
@@ -48,6 +62,7 @@ struct GameCacheStorage {
         }
         try JSONEncoder().encode(source).write(to: record, options: .atomic)
         prune(keeping: source)
+        removeOldDownloads()
     }
 
     func discard(_ id: UUID) {

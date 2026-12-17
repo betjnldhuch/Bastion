@@ -312,13 +312,13 @@ struct MapFilesButton: View {
         VStack(alignment: .leading, spacing: 6) {
             if let progress = map.installation {
                 TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                    let fraction = progress.fractionCompleted
+                    let fraction = min(1, max(0, progress.fractionCompleted))
                     HStack {
                         if progress.totalUnitCount <= 0 {
                             ProgressView("Проверка ZIP…")
                         } else {
                             ProgressView(value: fraction) {
-                                Text(fraction >= 1 ? "Проверка карты…" : "Установка · \(Int(fraction * 100)) %")
+                                Text(progressLabel(progress, fraction: fraction))
                                     .monospacedDigit()
                             }.progressViewStyle(.linear)
                         }
@@ -333,6 +333,26 @@ struct MapFilesButton: View {
             } else {
                 if map.assets?.ready == true {
                     Label("Карта подключена", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                if let package = map.offeredDownload {
+                    Button {
+                        errorText = ""
+                        let selected = map
+                        Task { await selected.downloadAndInstall(package) }
+                    } label: {
+                        HStack {
+                            Image(systemName: "arrow.down.circle.fill")
+                            Text("Скачать и установить").fontWeight(.semibold)
+                            Spacer(minLength: 4)
+                            Text("\(package.bytes / 1_000_000) МБ").monospacedDigit()
+                        }.font(.subheadline).frame(minHeight: 34)
+                    }
+                    .buttonStyle(.borderedProminent).foregroundStyle(.black)
+                    .accessibilityIdentifier("downloadGameCache")
+                    if package == .peace {
+                        Text("Базовый кэш Peace. Для полных текстур выбери свой ZIP.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { importButtons }.fixedSize(horizontal: true, vertical: false)
@@ -352,7 +372,7 @@ struct MapFilesButton: View {
                     Text("Дополнительные текстуры не найдены в texdb (\(folders.compactMap { $0 }.joined(separator: ", "))).")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                if map.assets == nil {
+                if map.assets == nil && map.package == nil {
                     Text("Выбери ZIP с кэшем игры или папку с data и texdb.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -368,6 +388,14 @@ struct MapFilesButton: View {
                 if (error as NSError).code != NSUserCancelledError { errorText = error.localizedDescription }
             }
         }
+    }
+
+    private func progressLabel(_ progress: Progress, fraction: Double) -> String {
+        if map.downloading {
+            if fraction >= 1 { return "Проверка SHA-256…" }
+            return "Загрузка · \(progress.completedUnitCount / 1_000_000) из \(progress.totalUnitCount / 1_000_000) МБ"
+        }
+        return fraction >= 1 ? "Проверка карты…" : "Установка · \(Int(fraction * 100)) %"
     }
 
     @ViewBuilder private var importButtons: some View {

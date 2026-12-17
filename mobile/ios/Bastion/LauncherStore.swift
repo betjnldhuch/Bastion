@@ -15,6 +15,7 @@ final class LauncherStore: ObservableObject {
     @Published private(set) var updating = false
     @Published private(set) var catalogNotice: String?
     private var queryID = UUID()
+    private var packages: [String: GameCachePackage] = [:]
     // Rejoining a server during an import must reuse its single in-flight installer.
     private let mapSessions = NSMapTable<NSString, LocalMapSession>.strongToWeakObjects()
     private let defaults = UserDefaults.standard
@@ -27,7 +28,7 @@ final class LauncherStore: ObservableObject {
     }()
 
     init() {
-        servers = cached("servers.ini", parser: Catalog.servers)
+        servers = cached("servers.ini", parser: readServers)
         news = cached("news.txt", parser: Catalog.news)
         if let host = defaults.string(forKey: "localHost"), let port = defaults.string(forKey: "localPort"),
            let endpoint = ServerEndpoint(host: host, port: port) {
@@ -46,6 +47,20 @@ final class LauncherStore: ObservableObject {
 
     var current: GameServer? { choices.first { $0.id == selection } }
 
+    private func readServers(_ text: String) -> [GameServer] {
+        let parsed = Catalog.servers(text)
+        if !parsed.isEmpty { packages = GameCachePackage.catalog(text) }
+        return parsed
+    }
+
+    private func updateDownload() {
+        guard let server = servers.first(where: { $0.id == selection }) else {
+            map.package = nil
+            return
+        }
+        map.package = packages[server.id] ?? (server.name == "Bastion Peace" ? GameCachePackage.peace : nil)
+    }
+
     func select(_ server: GameServer) {
         if selection != server.id {
             queryID = UUID()
@@ -55,6 +70,7 @@ final class LauncherStore: ObservableObject {
             mapSessions.setObject(map, forKey: key)
         }
         selection = server.id
+        updateDownload()
         defaults.set(selection, forKey: "serverID")
     }
 
@@ -116,10 +132,11 @@ final class LauncherStore: ObservableObject {
     }
 
     private func refreshServers() async -> Bool {
-        guard let items = try? await fetch("servers.ini", parser: Catalog.servers),
+        guard let items = try? await fetch("servers.ini", parser: readServers),
               !Task.isCancelled else { return false }
         servers = items
         reconcileSelection()
+        updateDownload()
         return true
     }
 
