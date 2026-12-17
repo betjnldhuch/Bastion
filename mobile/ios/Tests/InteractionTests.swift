@@ -3,6 +3,28 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testStrideTracksTravelAndIgnoresCameraRefresh() {
+        var gait = WalkingPhase()
+        XCTAssertEqual(gait.update(x: 0, y: 0, reset: false), .stand)
+        XCTAssertEqual(gait.update(x: 0.62, y: 0, reset: false), .step(0.5))
+        XCTAssertNil(gait.update(x: 0.62, y: 0, reset: false))
+        XCTAssertEqual(gait.update(x: 0.62, y: -0.62, reset: false), .step(0))
+        XCTAssertEqual(gait.update(x: 1, y: 0, reset: true), .stand)
+        XCTAssertEqual(gait.update(x: 20, y: 0, reset: false), .stand)
+        XCTAssertEqual(gait.update(x: .nan, y: 0, reset: false), .stand)
+    }
+
+    func testStrideBlendsAcrossLastPoseWithoutDroppingWeight() {
+        for i in 0..<128 {
+            let phase = Double(i) / 128
+            let weights = (0..<8).map { WalkingPhase.weight($0, phase: phase) }
+            XCTAssertEqual(weights.reduce(0, +), 1, accuracy: 1e-8)
+            XCTAssertLessThanOrEqual(weights.filter { $0 > 0 }.count, 2)
+        }
+        XCTAssertEqual(WalkingPhase.weight(0, phase: 0.9375), 0.5)
+        XCTAssertEqual(WalkingPhase.weight(7, phase: 0.9375), 0.5)
+    }
+
     func testReleasingOppositeDriveButtonsPreservesStillHeldInput() {
         var input = DriveInput()
         input.set(.gas, pressed: true)

@@ -64,12 +64,12 @@ UIImage *thumbnail(CGImageSourceRef src) {
     return image;
 }
 
-std::vector<Vec3> surfaceNormals(const Mesh& mesh) {
-    if (mesh.normals.size()==mesh.positions.size()) return mesh.normals;
+std::vector<Vec3> surfaceNormals(const Mesh& mesh, const std::vector<Vec3>& vertices) {
+    if (&vertices==&mesh.positions && mesh.normals.size()==mesh.positions.size()) return mesh.normals;
     std::vector<Vec3> normals(mesh.positions.size(),Vec3{});
     for (const auto& m : mesh.materials) for (size_t t=0;t<m.indices.size();t+=3) {
         auto ia=m.indices[t], ib=m.indices[t+1], ic=m.indices[t+2];
-        const auto &a=mesh.positions[ia], &b=mesh.positions[ib], &c=mesh.positions[ic];
+        const auto &a=vertices[ia], &b=vertices[ib], &c=vertices[ic];
         simd_float3 u={b[0]-a[0],b[1]-a[1],b[2]-a[2]}, v={c[0]-a[0],c[1]-a[1],c[2]-a[2]};
         auto n=simd_cross(u,v);
         for(auto i : {ia,ib,ic}) for(int k=0;k<3;++k) normals[i][k]+=n[k];
@@ -209,7 +209,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
 - (SCNGeometry *)geometry:(const Mesh&)mesh dictionary:(const std::string&)dictionary
                    missing:(std::set<std::string>&)missing {
     const auto count=mesh.positions.size();
-    auto normals=surfaceNormals(mesh);
+    auto normals=surfaceNormals(mesh,mesh.positions);
     NSMutableArray *sources=[NSMutableArray arrayWithObjects:
         source(copied(mesh.positions.data(),count*sizeof(Vec3)),SCNGeometrySourceSemanticVertex,count,3),
         source(copied(normals.data(),count*sizeof(Vec3)),SCNGeometrySourceSemanticNormal,count,3),nil];
@@ -276,7 +276,26 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     for(const auto& atomic:model.atomics) {
         NSNumber *key=@(atomic.mesh);
         if(!meshes[key]) meshes[key]=[self geometry:model.meshes[atomic.mesh] dictionary:dictionary missing:missing];
-        [frames[atomic.frame] addChildNode:[SCNNode nodeWithGeometry:meshes[key]]];
+        auto part=[SCNNode nodeWithGeometry:meshes[key]];
+        const auto& mesh=model.meshes[atomic.mesh];
+        if (!mesh.walkPoses.empty()) {
+            NSMutableArray<SCNGeometry*> *targets=[NSMutableArray array];
+            NSMutableArray<SCNGeometryElement*> *elements=[NSMutableArray array];
+            for(NSInteger j=0;j<part.geometry.geometryElementCount;++j)
+                [elements addObject:[part.geometry geometryElementAtIndex:j]];
+            for(const auto& points:mesh.walkPoses) {
+                auto normals=surfaceNormals(mesh,points);
+                auto n=points.size();
+                auto vertices=source(copied(points.data(),n*sizeof(Vec3)),SCNGeometrySourceSemanticVertex,n,3);
+                auto lighting=source(copied(normals.data(),n*sizeof(Vec3)),SCNGeometrySourceSemanticNormal,n,3);
+                [targets addObject:[SCNGeometry geometryWithSources:@[vertices,lighting] elements:elements]];
+            }
+            part.name=@"stride";
+            part.morpher=[[SCNMorpher alloc] init];
+            part.morpher.targets=targets;
+            part.morpher.calculationMode=SCNMorpherCalculationModeNormalized;
+        }
+        [frames[atomic.frame] addChildNode:part];
     }
     return root;
 }
@@ -286,7 +305,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     try {
         const auto* asset = _catalog->model(definition->model);
         if (!asset) return nil;
-        auto model = Model::decode(asset->read(24*1024*1024));
+        auto model = Model::decode(asset->read(24*1024*1024),!vehicle);
         std::set<std::string> missing;
         if (vehicle) model.prepareVehicle();
         else model.preparePedestrian();

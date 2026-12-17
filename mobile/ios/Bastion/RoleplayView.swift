@@ -1704,6 +1704,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var cars: [Int: SCNNode] = [:]
         private var carSources: [Int: SCNNode] = [:]
         private var playerSources: [ObjectIdentifier: SCNNode] = [:]
+        private var strides: [ObjectIdentifier: WalkingPhase] = [:]
         private var previousWorld: Int?
         private var previousInterior: Int?
         private var previousDriver: Int?
@@ -1832,6 +1833,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
             own.isHidden = driving
+            walk(own, x: world.x, y: world.y, reset: teleported || world.vehicleControl?.vehicleID != nil)
             var seen = Set<String>()
             for player in world.nearby {
                 guard let point = LocalWorldPoint(player: player, relativeTo: world),
@@ -1848,6 +1850,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
                 setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
                 let insideCar = player.vehicleID.map { streamedIDs.contains($0) } ?? false
+                walk(node, x: player.x, y: player.y, reset: teleported || player.vehicleID != nil)
                 SCNTransaction.begin()
                 SCNTransaction.animationDuration = teleported || existing == nil ? 0 : 0.20
                 node.position = target
@@ -1862,6 +1865,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             for name in Array(others.keys) where !seen.contains(name) {
                 if let node = others.removeValue(forKey: name) {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
+                    strides.removeValue(forKey: ObjectIdentifier(node))
                     node.removeFromParentNode()
                 }
             }
@@ -1902,6 +1906,33 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
+        private func walk(_ node: SCNNode, x: Double, y: Double, reset: Bool) {
+            let key = ObjectIdentifier(node)
+            guard let change = strides[key, default: WalkingPhase()].update(x: x, y: y, reset: reset),
+                  let part = node.childNode(withName: "stride", recursively: true),
+                  let morph = part.morpher else { return }
+            part.removeAction(forKey: "settle")
+            let standing = change == .stand
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = standing ? 0 : 0.10
+            for i in 0..<8 {
+                if case .step(let phase) = change {
+                    morph.setWeight(CGFloat(WalkingPhase.weight(i, phase: phase)), forTargetAt: i)
+                } else {
+                    morph.setWeight(0, forTargetAt: i)
+                }
+            }
+            SCNTransaction.commit()
+            if !standing {
+                part.runAction(.sequence([.wait(duration: 0.32), .run { target in
+                    SCNTransaction.begin()
+                    SCNTransaction.animationDuration = 0.16
+                    for i in 0..<8 { target.morpher?.setWeight(0, forTargetAt: i) }
+                    SCNTransaction.commit()
+                }]), forKey: "settle")
+            }
+        }
+
         private func setBody(_ node: SCNNode, prototype: SCNNode?, local: Bool) {
             let key = ObjectIdentifier(node)
             let old = node.childNode(withName: "body", recursively: false)
@@ -1909,6 +1940,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let color = local ? UIColor(red: 0.79, green: 0.64, blue: 0.29, alpha: 1)
                               : UIColor(red: 0.22, green: 0.72, blue: 0.82, alpha: 1)
             let body = prototype?.clone() ?? avatar(color: color)
+            // SceneKit clones may share geometry. Keep player weights independent.
+            if let part = body.childNode(withName: "stride", recursively: true),
+               let targets = part.morpher?.targets {
+                let morph = SCNMorpher()
+                morph.targets = targets
+                morph.calculationMode = .normalized
+                part.morpher = morph
+            }
             body.name = "body"
             old?.removeFromParentNode()
             node.addChildNode(body)

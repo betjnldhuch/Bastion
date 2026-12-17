@@ -550,6 +550,31 @@ struct DriveInput {
     var idle: Bool { held.isEmpty }
 }
 
+struct WalkingPhase {
+    enum Change: Equatable { case stand, step(Double) }
+    private var previous: (Double, Double)?
+    private var phase = 0.0
+
+    // Sample absolute coordinates. Camera drags and movement of the observer
+    // can refresh the scene without the player taking a step.
+    mutating func update(x: Double, y: Double, reset: Bool) -> Change? {
+        guard x.isFinite, y.isFinite else { self = Self(); return .stand }
+        defer { previous = (x, y) }
+        guard !reset, let last = previous else { phase = 0; return .stand }
+        let distance = hypot(x - last.0, y - last.1)
+        guard distance <= 2.5 else { phase = 0; return .stand }
+        guard distance > 0.002 else { return nil }
+        // The ankle travels 62 cm during the support half of the cycle.
+        phase = (phase + distance / 1.24).truncatingRemainder(dividingBy: 1)
+        return .step(phase)
+    }
+
+    static func weight(_ index: Int, phase: Double) -> Double {
+        let gap = abs(Double(index) - phase * 8)
+        return max(0, 1 - min(gap, 8 - gap))
+    }
+}
+
 // Screen stick uses x right / z down; open.mp uses x east / y north.
 struct WalkIntent: Equatable {
     let dx, dy: Double

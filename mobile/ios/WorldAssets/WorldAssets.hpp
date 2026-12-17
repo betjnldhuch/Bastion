@@ -60,6 +60,7 @@ struct Material {
 };
 
 struct Mesh {
+    std::vector<std::vector<Vec3>> walkPoses;
     std::vector<Vec3> positions, normals;
     std::vector<std::array<float, 2>> uv;
     std::vector<Color> colors;
@@ -74,7 +75,7 @@ struct Model {
     std::vector<Atomic> atomics;
     void prepareVehicle();
     void preparePedestrian();
-    static Model decode(const Bytes& data);
+    static Model decode(const Bytes& data, bool walking = false);
 };
 
 } // namespace bastion::art

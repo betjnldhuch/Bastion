@@ -216,7 +216,119 @@ void nativeVertices(Mesh& m, View bytes, unsigned vertices) {
     require(m.positions.size()==vertices,"missing native positions");
 }
 
-Mesh decodeGeometry(View obj) {
+// The standard pedestrian rig uses local X for height and Y for forward.
+// Bake eight poses once per model. The renderer interpolates by travelled distance.
+std::vector<std::vector<Vec3>> walkCycle(const std::vector<Vec3>& points, View skin, View layout) {
+    const auto count=points.size();
+    const bool native=layout.size!=0;
+    const auto start=native ? 20u : 4+skin.u8(1)+20*count;
+    if(native) {
+        require(skin.u32(0)==1 && skin.u32(12)==2 && skin.u32(16)==32,"unsupported skin");
+        require(layout.u32(0)==5 && layout.u32(76)==4 && layout.u32(100)==5,"missing skin attributes");
+    } else require(skin.u8(0)==32 && skin.u8(2)==4,"unsupported skin");
+    auto matrices=skin.part(start,32*64);
+    std::array<Vec3,32> joint{};
+    for(unsigned b=0;b<32;++b) {
+        auto mat=matrices.part(64*b,64);
+        for(unsigned j=0;j<3;++j) {
+            for(unsigned k=0;k<3;++k)
+                joint[b][j]-=mat.number(16*j+4*k)*mat.number(48+4*k);
+            require(std::abs(joint[b][j])<2,"invalid joint");
+        }
+    }
+    const bool zUp=joint[24][2]-joint[26][2]>.5f;
+    auto toPose=[&](Vec3 v) { return zUp ? Vec3{v[2],v[0],v[1]} : v; };
+    for(auto& j:joint) j=toPose(j);
+    float floor=2;
+    for(auto v:points) floor=std::min(floor,toPose(v)[0]);
+    const auto width=native && layout.u32(80)==4 ? 2u : 1u;
+    const auto stride=24+4*width;
+    if(native) require((layout.u32(80)==2 || layout.u32(80)==4) && layout.u32(92)==stride &&
+                       layout.u32(96)==20 && layout.u32(104)==2 && layout.u32(116)==stride &&
+                       layout.u32(120)==stride-4,"unsupported weight layout");
+    struct Influence { unsigned bone; float weight; };
+    std::vector<std::array<Influence,4>> influences(count);
+    for(std::size_t i=0;i<count;++i) {
+        float sum=0;
+        for(unsigned k=0;k<4;++k) {
+            auto pos=124+i*stride;
+            unsigned bone=native ? layout.u8(pos+stride-4+k) : skin.u8(4+skin.u8(1)+4*i+k);
+            float weight=native ? (width==2 ? layout.u16(pos+20+2*k)/65535.f : layout.u8(pos+20+k)/255.f)
+                                : skin.number(4+skin.u8(1)+4*count+16*i+4*k);
+            require(bone<32 && weight>=0 && weight<=1,"invalid bone influence");
+            influences[i][k]={bone,weight};
+            sum+=weight;
+        }
+        require(sum>.95f && sum<1.05f,"invalid weight sum");
+        for(auto& item:influences[i]) item.weight/=sum;
+    }
+    struct Pose {
+        float c=1,s=0,x=0,y=0;
+        Vec3 apply(Vec3 v) const { return {c*v[0]-s*v[1]+x,s*v[0]+c*v[1]+y,v[2]}; }
+    };
+    std::vector<std::vector<Vec3>> poses(8);
+    for(unsigned frame=0;frame<8;++frame) {
+        const float phase=frame*0.7853981634f;
+        const float swing=std::cos(phase);
+        std::array<Pose,32> pose{};
+        for(auto& p:pose) p.x=-.022f-.052f*swing*swing;
+        auto rotate=[&](unsigned b,unsigned parent,float angle) {
+            auto target=pose[parent].apply(joint[b]);
+            Pose p{std::cos(angle),std::sin(angle)};
+            auto origin=p.apply(joint[b]);
+            p.x=target[0]-origin[0]; p.y=target[1]-origin[1];
+            pose[b]=p;
+        };
+        for(unsigned side=0;side<2;++side) {
+            unsigned hip=24+4*side,knee=hip+1,foot=hip+2,arm=10+6*side;
+            float sign=side ? -1.f : 1.f;
+            float lift=std::max(0.f,-sign*std::sin(phase));
+            auto length=[&](unsigned j) {
+                float d=std::hypot(joint[j][0]-joint[j+1][0],joint[j][1]-joint[j+1][1]);
+                require(d>.18f && d<.75f,"invalid leg");
+                return d;
+            };
+            auto angle=[&](unsigned j) {
+                return std::atan2(joint[j+1][1]-joint[j][1],joint[j][0]-joint[j+1][0]);
+            };
+            // Two-link inverse kinematics. Keep the stance ankle level,
+            // flex the other knee and swing the opposite arm forward.
+            float a=length(hip),b=length(knee);
+            float down=joint[hip][0]+pose[1].x-joint[foot][0]-.115f*lift;
+            require(down>.25f,"invalid leg axis");
+            float forward=.31f*sign*swing;
+            float d=std::clamp(std::hypot(down,forward),std::abs(a-b)+.001f,a+b);
+            float theta=std::atan2(forward,down);
+            auto bend=[&](float l,float r) {
+                return std::acos(std::clamp((l*l+d*d-r*r)/(2*l*d),-1.f,1.f));
+            };
+            rotate(hip,1,angle(hip)-theta-bend(a,b));
+            rotate(knee,hip,angle(knee)-theta+bend(b,a));
+            rotate(foot,knee,.18f*lift);
+            pose[foot+1]=pose[foot];
+            float shoulder=.30f*sign*swing;
+            rotate(arm,arm-1,shoulder);
+            rotate(arm+1,arm,shoulder-.24f);
+            for(unsigned j=2;j<=4;++j) pose[arm+j]=pose[arm+1];
+        }
+        auto& result=poses[frame];
+        result.resize(count);
+        for(std::size_t i=0;i<count;++i) for(auto influence:influences[i]) {
+            auto p=pose[influence.bone].apply(toPose(points[i]));
+            for(unsigned j=0;j<3;++j) result[i][j]+=influence.weight*p[j];
+        }
+        float bottom=2;
+        for(auto v:result) bottom=std::min(bottom,v[0]);
+        require(std::abs(bottom-floor)<.20f,"unexpected step height");
+        for(auto& v:result) {
+            v[0]+=floor-bottom;
+            if(zUp) v={v[1],v[2],v[0]};
+        }
+    }
+    return poses;
+}
+
+Mesh decodeGeometry(View obj, bool walking) {
     auto parts=children(obj);
     auto structure=first(parts,1);
     auto v=structure.body;
@@ -261,9 +373,19 @@ Mesh decodeGeometry(View obj) {
         at+=std::size_t(count)*12;
         if(morph.u32(20)) m.normals=vectors(v.part(at,std::size_t(count)*12),count);
     }
+    if (walking && count<=16000) {
+        try {
+            const bool native = flags & 0x01000000;
+            auto skin=first(ext,0x116).body;
+            auto layout=native ? first(ext,0x510).body : View{nullptr,0};
+            m.walkPoses=walkCycle(m.positions,skin,layout);
+        } catch (const std::runtime_error&) {
+            // An unsupported rig must not hide an otherwise valid player.
+        }
+    }
     return m;
 }
-Model decodeModel(const Bytes& data) {
+Model decodeModel(const Bytes& data, bool walking) {
     View all{data.data(),data.size()};
     require(all.size>=12,"empty DFF");
     Model m;
@@ -288,9 +410,19 @@ Model decodeModel(const Bytes& data) {
         m.frames.push_back(frame);
     }
     unsigned frameIndex = 0;
+    bool standardRig=false;
     for (const auto& section : frameSections) if (section.kind == 3) {
         if (frameIndex == n) break;
-        for (const auto& plugin : children(section.body)) if (plugin.kind == 0x253f2fe) {
+        for (const auto& plugin : children(section.body)) {
+            if (walking && plugin.kind==0x11e && plugin.body.size==404 && plugin.body.u32(8)==32) {
+                constexpr unsigned ids[]={0,1,2,3,4,5,8,6,7,31,32,33,34,35,36,21,22,23,24,25,26,302,301,201,41,42,43,44,51,52,53,54};
+                standardRig=true;
+                // Spine order differs on some exports. Both spine bones
+                // follow the torso, only limb palette indices are required.
+                for(unsigned j=9;j<32;++j)
+                    if(plugin.body.u32(20+12*j)!=ids[j] || plugin.body.u32(24+12*j)!=j) standardRig=false;
+            }
+            if (plugin.kind != 0x253f2fe) continue;
             m.frames[frameIndex].name = lower(plugin.body.name(0,std::min<std::size_t>(plugin.body.size,64)));
             break;
         }
@@ -300,7 +432,7 @@ Model decodeModel(const Bytes& data) {
     std::size_t totalVertices=0;
     for (const auto& c:geos) if(c.kind==0xf) {
         require(m.meshes.size()<1024,"too many geometries");
-        auto mesh=decodeGeometry(c.body);
+        auto mesh=decodeGeometry(c.body,standardRig && geos.size()==2);
         totalVertices+=mesh.positions.size();
         require(totalVertices<=400000,"model too large");
         m.meshes.push_back(std::move(mesh));
@@ -426,9 +558,9 @@ void Model::prepareVehicle() {
     }
 }
 
-Model Model::decode(const Bytes& data) {
+Model Model::decode(const Bytes& data, bool walking) {
     try {
-        return decodeModel(data);
+        return decodeModel(data,walking);
     } catch (const std::runtime_error&) {
         if (data.size() < 12) throw;
         const View original{data.data(), data.size()};
@@ -437,7 +569,7 @@ Model Model::decode(const Bytes& data) {
         try {
             const View asset{repaired.data(), repaired.size()};
             if (repairChunk(repaired, asset, 0, 0) != 12ull + original.u32(4))
-                return decodeModel(repaired);
+                return decodeModel(repaired,walking);
         } catch (const std::runtime_error&) {
             // Keep the original decoder's diagnostic for models that cannot be repaired.
         }
