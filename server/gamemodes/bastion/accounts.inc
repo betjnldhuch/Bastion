@@ -338,17 +338,19 @@ stock bool:Cmd_Rec(playerid)
 	return true;
 }
 
-// √де по€вл€етс€ игрок: у своего дома, если он есть, иначе на базе фракции, иначе на обычном спавне
+// √де по€вл€етс€ игрок: внутри дома, если он есть, иначе на базе фракции, иначе на обычном спавне
+new bool:gSpawnInHouse[MAX_PLAYERS];
 stock Account_SetNormalSpawn(playerid, mode = SPAWN_AUTO)
 {
 	new Float:x = SPAWN_X, Float:y = SPAWN_Y, Float:z = SPAWN_Z, Float:a = SPAWN_A;
 	// ¬ыбор игрока из /setspawn (spawns.inc). ≈сли выбранного места больше нет Ч обычный пор€док.
 	new chosen = 0;
+	gSpawnInHouse[playerid] = false;
 	if (mode == SPAWN_AUTO) mode = Spawns_GetMode(playerid);
 	switch (mode)
 	{
 		case SPAWN_STATION: chosen = Spawns_GetChosen(playerid, x, y, z, a);
-		case SPAWN_HOUSE:   chosen = Houses_GetSpawn(playerid, x, y, z, a);
+		case SPAWN_HOUSE: { chosen = Houses_GetSpawn(playerid, x, y, z, a); gSpawnInHouse[playerid] = chosen != 0; }
 		case SPAWN_FACTION: chosen = Factions_GetSpawn(playerid, x, y, z, a);
 		case SPAWN_ANYSTATION: { Spawns_Get(x, y, z, a); chosen = 1; }
 	}
@@ -356,7 +358,7 @@ stock Account_SetNormalSpawn(playerid, mode = SPAWN_AUTO)
 	{
 		Spawns_Get(x, y, z, a);                  // spawns.inc Ч вокзалы, расставленные админом (случайный)
 		Factions_GetSpawn(playerid, x, y, z, a); // factions.inc Ч база фракции
-		Houses_GetSpawn(playerid, x, y, z, a);   // houses.inc Ч мен€ет координаты, если есть дом
+		gSpawnInHouse[playerid] = Houses_GetSpawn(playerid, x, y, z, a) != 0;   // houses.inc Ч мен€ет координаты, если есть дом
 	}
 	SetSpawnInfo(playerid, NO_TEAM, Player[playerid][pSkin], x, y, z, a);
 }

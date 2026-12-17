@@ -31,6 +31,7 @@ bool SendCommand(const std::string& cp1251Command);
 // Состояние подключения CNetGame (0.3.7: 9 — ждёт подключения, 13 — подключается,
 // 14 — в игре, 15 — ждёт входа). -1 — нет CNetGame.
 enum { kStateWaitConnect = 9, kStateConnecting = 13, kStateConnected = 14, kStateAwaitJoin = 15 };
+bool Disconnected();
 int GetGameState();
 void SetGameState(int state);
 

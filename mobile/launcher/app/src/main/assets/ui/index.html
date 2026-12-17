@@ -594,7 +594,7 @@ body.paused #root { display: none; }
 <body>
 <div id="root"></div>
 <div id="hud">
-  <div class="hd"><span class="brand">BASTION RP</span><span class="who">ID <b id="h-id">0</b> · ур. <b id="h-lvl">1</b></span></div>
+  <div class="hd"><span class="brand">BASTION RP</span><b id="h-clock"></b><span class="who">ID <b id="h-id">0</b> · ур. <b id="h-lvl">1</b></span></div>
   <div class="ln wpn"><img id="h-wimg" alt=""><span class="am" id="h-wam"></span></div>
   <div id="h-wanted"></div>
   <div class="ln hp"><span class="ico" data-k="hp"></span><span class="bar"><i id="h-hp"></i></span><span class="v" id="h-hpv">0</span></div>
@@ -1780,9 +1780,19 @@ function vipImg(level, cls) {
     el.style.backgroundColor = colour || (p <= 20 ? 'var(--red)' : p <= 50 ? 'var(--gold)' : 'var(--green)');
   }
   function setText(id, t) { var el = document.getElementById(id); if (el.textContent !== t) el.textContent = t; }
+  var reticle = document.createElement('div');
+  reticle.style.cssText = 'display:none;position:fixed;inset:0;pointer-events:none;align-items:center;justify-content:center';
+  reticle.innerHTML = '<svg width="94vmin" height="94vmin" viewBox="-200 -200 400 400" fill="none" stroke="#101316" stroke-width="1"><circle r="198" stroke-width="3"/><path d="M-198 0H-3 M3 0H198 M0 -198V-3 M0 3V198 M-198 0H-80 M80 0H198 M0 80V198"/><path stroke-width="4" d="M-196 0H-90 M90 0H196 M0 90V196"/><circle r="1.6" fill="#f55035" stroke="none"/></svg>';
+  document.body.insertBefore(reticle, document.body.firstChild);
   window.BastionUI.hud = function (d) {
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return; } }
+    reticle.style.display = d && !d.off && d.scope ? 'flex' : 'none';
     if (!d || d.off) { hud.classList.remove('on'); return; }
+    if (Number.isInteger(d.minutes)) {
+      setText('h-clock', String(Math.floor(d.minutes/60)).padStart(2,'0') + ':' + String(d.minutes%60).padStart(2,'0'));
+      var oldClock = document.getElementById('b-clock');
+      if (oldClock) oldClock.textContent = '';
+    }
     setText('h-id', String(d.id)); setText('h-lvl', String(d.lvl));
     hudBar('h-hp', d.hp, 100, '#e5484d'); setText('h-hpv', String(d.hp));
     hudBar('h-arm', d.arm, 100, '#6ea8ff'); setText('h-armv', String(d.arm));
@@ -1806,10 +1816,11 @@ function vipImg(level, cls) {
   var wpnLn = hud.querySelector('.ln.wpn'), wpnImg = document.getElementById('h-wimg'), wpnType = -2;
   wpnImg.onerror = function () { wpnLn.classList.remove('on'); };
   window.BastionUI.weapon = function (t, clip, total) {
+    if (+t !== 34) reticle.style.display = 'none';
     t = +t; clip = +clip || 0; total = +total || 0;
     var m = t >= 0 ? WPN[t] : '';
     if (!m) { wpnType = -2; wpnLn.classList.remove('on'); return; }
-    if (t !== wpnType) { wpnType = t; wpnImg.src = 'weapons/' + m + '.png'; }
+    if (t !== wpnType) { wpnType = t; wpnImg.src = t === 0 ? 'weapons/hand.svg' : 'weapons/' + m + '.png'; }
     // Холодное, детонатор, очки и парашют — без патронов, как в стандартном HUD
     var noAmmo = t <= 15 || t === 40 || t >= 44;
     var am = noAmmo ? '' : clip > 0 && total > clip ? clip + '<small>/ ' + (total - clip) + '</small>' : String(total);

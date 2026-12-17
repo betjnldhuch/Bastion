@@ -79,6 +79,8 @@ static gHudWebHp[MAX_PLAYERS] = { -1, ... };
 static gHudWebArmour[MAX_PLAYERS] = { -1, ... };
 static gHudWebFood[MAX_PLAYERS] = { -1, ... };
 static gHudWebBank[MAX_PLAYERS] = { cellmin, ... };
+static bool:gHudScope[MAX_PLAYERS];
+static gHudMinute[MAX_PLAYERS] = { -1, ... };
 static gHudWebLevel[MAX_PLAYERS] = { -1, ... };
 static bool:gHudWebOn[MAX_PLAYERS];
 
@@ -193,6 +195,7 @@ static Hud_WebReset(playerid)
 	gHudWebArmour[playerid] = -1;
 	gHudWebFood[playerid] = -1;
 	gHudWebLevel[playerid] = -1;
+	gHudMinute[playerid] = -1;
 }
 
 static Hud_WebSend(playerid, const json[])
@@ -215,13 +218,20 @@ static Hud_WebUpdate(playerid)
 	if (arm < 0) arm = 0;
 	new cash = GetMoney(playerid), bank = Player[playerid][pBank];
 	new food = Needs_GetHunger(playerid), level = Player[playerid][pLevel];
-	if (hp == gHudWebHp[playerid] && arm == gHudWebArmour[playerid] && cash == gHudWebCash[playerid]
+	new hour, minute;
+	gettime(hour, minute);
+	minute += hour * 60;
+	new mode = GetPlayerCameraMode(playerid);
+	new bool:scope = GetPlayerWeapon(playerid) == WEAPON_SNIPER && (mode == 7 || mode == 39);
+	if (scope == gHudScope[playerid] && minute == gHudMinute[playerid] && hp == gHudWebHp[playerid] && arm == gHudWebArmour[playerid] && cash == gHudWebCash[playerid]
 		&& bank == gHudWebBank[playerid] && food == gHudWebFood[playerid] && level == gHudWebLevel[playerid]) return;
 
 	new json[144];
-	format(json, sizeof json, "{\"id\":%d,\"lvl\":%d,\"hp\":%d,\"arm\":%d,\"food\":%d,\"cash\":%d,\"bank\":%d}",
-		playerid, level, hp, arm, food, cash, bank);
+	format(json, sizeof json, "{\"id\":%d,\"lvl\":%d,\"hp\":%d,\"arm\":%d,\"food\":%d,\"cash\":%d,\"bank\":%d,\"minutes\":%d,\"scope\":%d}",
+		playerid, level, hp, arm, food, cash, bank, minute, scope);
 	if (!Hud_WebSend(playerid, json)) return;    // окно открыто Ч отправим, когда закроетс€
+	gHudScope[playerid] = scope;
+	gHudMinute[playerid] = minute;
 	gHudWebHp[playerid] = hp;
 	gHudWebArmour[playerid] = arm;
 	gHudWebCash[playerid] = cash;

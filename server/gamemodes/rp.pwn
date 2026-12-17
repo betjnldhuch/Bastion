@@ -377,16 +377,17 @@ public OnPlayerSpawn(playerid)
 	SetCameraBehindPlayer(playerid);    // вернуть камеру за спину после окна входа
 	Player[playerid][pHouseInside] = -1;
 
-	if (Player[playerid][pDied])
+	new bool:died = Player[playerid][pDied];
+	if (died)
 	{
 		Player[playerid][pDied] = false;
 		Needs_OnHospital(playerid);         // в больнице покормили (needs.inc)
 		Hospital_Bill(playerid);            // счЄт больницы, со страховкой Ч бесплатно (hospital.inc)
 	}
 
-	Account_SetNormalSpawn(playerid);   // следующий спавн Ч снова обычный
 	new bool:lastExit = Spawns_OnSpawn(playerid);
-	if (!lastExit) Houses_OnSpawn(playerid);           // дом в общежитии: вернуть интерьер
+	if (!lastExit && !died && !Wound_IsWounded(playerid)) Houses_OnSpawn(playerid);
+	Account_SetNormalSpawn(playerid);
 	Factions_OnSpawn(playerid, !lastExit);         // цвет ника, розыск, тюрьма
 	Admin_OnSpawn(playerid);            // деморган, возврат после /spec
 	Turfs_ShowForPlayer(playerid);      // районы банд на радаре

@@ -10,7 +10,7 @@
 //  /delhouse [№] — снести дом (без номера — тот, что рядом), /gotohouse [№] — телепорт к дому.
 //
 //  Счёт дома (houses.balance): с него каждый PayDay списывается налог
-//  (0.1% цены, не меньше HOUSE_TAX_MIN), на него же приходит плата
+//  (0.01% цены, не меньше HOUSE_TAX_MIN), на него же приходит плата
 //  жильцов. Пополнить: /housepay [сумма] откуда угодно. Если долг
 //  больше налога за HOUSE_DEBT_HOURS часов — дом уходит государству.
 //
@@ -112,13 +112,14 @@ stock Houses_Load()
 	}
 	if (count == 0)
 	{
-		Houses_InsertDefault(2495.3, -1690.9, 14.77, 50000, 3);   // дом CJ
-		Houses_InsertDefault(2459.4, -1691.0, 13.55, 35000, 2);   // дом Райдера
-		Houses_InsertDefault(2514.3, -1691.6, 14.05, 25000, 1);
+		Houses_InsertDefault(2495.3, -1690.9, 14.77, 80000, 3);   // дом CJ
+		Houses_InsertDefault(2459.4, -1691.0, 13.55, 80000, 2);   // дом Райдера
+		Houses_InsertDefault(2514.3, -1691.6, 14.05, 80000, 1);
 		print("[Houses] Default houses created.");
 	}
 
 	CityProperties_Load(true);
+	WorldSeed_Load(3);
 	r = DB_ExecuteQuery(gDB, "SELECT h.id, h.owner, h.price, h.x, h.y, h.z, h.ix, h.iy, h.iz, h.interior, h.locked, IFNULL(a.name, ''), h.rent, h.balance, h.safe, h.oint, h.oworld, h.has_st, h.stx, h.sty, h.stz FROM houses h LEFT JOIN accounts a ON a.id = h.owner ORDER BY h.id");
 	if (r == DBResult:0) return;
 
@@ -211,14 +212,14 @@ static House_FindOnline(accountId)
 // Налог в час
 stock House_GetTax(h)
 {
-	new tax = House[h][hPrice] / 1000;
+	new tax = House[h][hPrice] / 10000;
 	if (tax < HOUSE_TAX_MIN) tax = HOUSE_TAX_MIN;
 	return tax;
 }
 
 // Вид жилья для значка в окнах: квартира (вход внутри здания или интерьер квартиры),
 // особняк (дорогой или особняк Мэдд Догга), иначе дом.
-#define HOUSE_MANSION_PRICE     250000
+#define HOUSE_MANSION_PRICE     2500000
 stock House_Kind(h)
 {
 	if (House[h][hOutInt] != 0 || (House[h][hInterior] == 5 && floatabs(House[h][hIX] - 2233.8) < 40.0 && floatabs(House[h][hIY] + 1115.3) < 40.0))
@@ -368,33 +369,42 @@ stock House_GetRented(playerid)
 	return gRentHouse[playerid];
 }
 
-// Для спавна у дома (вызывается из accounts.inc): свой дом важнее съёмного
-stock Houses_GetSpawn(playerid, &Float:x, &Float:y, &Float:z, &Float:a)
+
+
+static House_SpawnIndex(playerid)
 {
 	new h = House_GetMain(playerid);
 	if (h == -1) h = Family_SpouseHouse(playerid);     // дом супруга (marriage.inc)
 	if (h == -1) h = gRentHouse[playerid];
 	if (h == -1) h = Family_HouseOf(playerid);         // семейный дом (families.inc)
+	return h;
+}
+stock Houses_GetSpawn(playerid, &Float:x, &Float:y, &Float:z, &Float:a)
+{
+	new h = House_SpawnIndex(playerid);
 	if (h == -1) return 0;
-	x = House[h][hX];
-	if (House[h][hOutInt] == 0) x += 1.0;      // на улице — на шаг от значка; в коридоре рядом может быть стена
-	y = House[h][hY];
-	z = House[h][hZ];
+	x = House[h][hIX];
+	y = House[h][hIY];
+	z = House[h][hIZ];
 	a = 0.0;
 	return 1;
 }
 
-// Из OnPlayerSpawn: дом стоит внутри здания (общежитие) — вернуть игроку интерьер и мир
+// Возвращаем интерьер только для точки дома.
 stock Houses_OnSpawn(playerid)
 {
-	new h = House_GetMain(playerid);
-	if (h == -1) h = Family_SpouseHouse(playerid);
-	if (h == -1) h = gRentHouse[playerid];
-	if (h == -1) h = Family_HouseOf(playerid);
-	if (h == -1 || (House[h][hOutInt] == 0 && House[h][hOutWorld] == 0)) return;
-	if (!IsPlayerInRangeOfPoint(playerid, 3.0, House[h][hX], House[h][hY], House[h][hZ])) return;
-	SetPlayerInterior(playerid, House[h][hOutInt]);
-	SetPlayerVirtualWorld(playerid, House[h][hOutWorld]);
+	if (!gSpawnInHouse[playerid]) return;
+	new h = House_SpawnIndex(playerid);
+	if (h == -1)
+	{
+		SetPlayerPos(playerid, SPAWN_X, SPAWN_Y, SPAWN_Z);
+		return;
+	}
+	SetPlayerInterior(playerid, House[h][hInterior]);
+	SetPlayerVirtualWorld(playerid, HOUSE_WORLD_OFFSET + h);
+	SetPlayerPos(playerid, House[h][hIX], House[h][hIY], House[h][hIZ]);
+	Player[playerid][pHouseInside] = h;
+	SetCameraBehindPlayer(playerid);
 }
 
 // Вывести игрока из дома к его входу
@@ -1187,18 +1197,43 @@ stock bool:Cmd_SetHouseInt(playerid, const params[])
 {
 	new pos = 0, dbid;
 	if (!NextIntParam(params, pos, dbid))
-		return SendClientMessage(playerid, COLOR_GREY, "Использование: /sethouseint [№ дома] — стоя в нужном интерьере у двери (попасть: /gotoint или /gotocoord)");
+		return SendClientMessage(playerid, COLOR_GREY, "Использование: /sethouseint [№ дома] [тип 1-5] или стоя в нужном интерьере у двери (попасть: /gotoint или /gotocoord)");
 	new h = House_FindByDbId(dbid);
 	if (h == -1) return SendClientMessage(playerid, COLOR_GREY, "Дома с таким номером нет.");
-	new interior = GetPlayerInterior(playerid);
-	if (interior == 0) return SendClientMessage(playerid, COLOR_GREY, "Встань внутри интерьера у двери.");
-
+	new interior = GetPlayerInterior(playerid), type, Float:x, Float:y, Float:z;
+	new arg[16];
+	if (NextParam(params, pos, arg))
+	{
+		if (strlen(arg) != 1 || arg[0] < '1' || arg[0] > '5')
+			return SendClientMessage(playerid, COLOR_GREY, "Тип интерьера от 1 до 5.");
+		type = arg[0] - '1';
+		interior = gHouseIntId[type];
+		x = gHouseIntPos[type][0];
+		y = gHouseIntPos[type][1];
+		z = gHouseIntPos[type][2];
+	}
+	else
+	{
+		if (interior == 0) return SendClientMessage(playerid, COLOR_GREY, "Встань внутри у двери или укажи /sethouseint [№ дома] [тип 1-5].");
+		GetPlayerPos(playerid, x, y, z);
+	}
+	new bool:resetStore = House[h][hInterior] != interior || floatabs(x - House[h][hIX]) > 80.0 || floatabs(y - House[h][hIY]) > 80.0 || floatabs(z - House[h][hIZ]) > 20.0;
+	new DBResult:r = DB_ExecuteQuery(gDB, "UPDATE houses SET ix=%f,iy=%f,iz=%f,interior=%d,has_st=%d WHERE id=%d",
+		x, y, z, interior, !resetStore && House[h][hHasStore], dbid);
+	if (r == DBResult:0) return SendClientMessage(playerid, COLOR_GREY, "Не удалось сохранить интерьер.");
+	DB_FreeResultSet(r);
 	House_EmptyInside(h);
-	GetPlayerPos(playerid, House[h][hIX], House[h][hIY], House[h][hIZ]);
+	House[h][hIX] = x;
+	House[h][hIY] = y;
+	House[h][hIZ] = z;
 	House[h][hInterior] = interior;
-	DB_FreeResultSet(DB_ExecuteQuery(gDB, "UPDATE houses SET ix = %f, iy = %f, iz = %f, interior = %d WHERE id = %d",
-		House[h][hIX], House[h][hIY], House[h][hIZ], interior, dbid));
-	SendClientMessage(playerid, COLOR_ADMIN, "Дом №%d: вход теперь ведёт сюда (интерьер %d).", dbid, interior);
+	if (resetStore && House[h][hHasStore])
+	{
+		House[h][hHasStore] = false;
+		House_BuildStore(h);
+		SendClientMessage(playerid, COLOR_GREY, "Поставь шкаф заново через /makestorage. Содержимое сохранено.");
+	}
+	SendClientMessage(playerid, COLOR_ADMIN, "Дом №%d: интерьер изменён (ID %d).", dbid, interior);
 	return true;
 }
 

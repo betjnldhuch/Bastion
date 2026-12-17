@@ -3581,6 +3581,7 @@ stock Factories_Load()
 	}
 
 	new n = 0;
+	WorldSeed_Load(4);
 	new DBResult:r = DB_ExecuteQuery(gDB, "SELECT id, name, kind, owner, closed, stock, prod, sab_until FROM factories");
 	if (r != DBResult:0)
 	{

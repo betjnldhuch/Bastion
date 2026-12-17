@@ -18,7 +18,7 @@
     </div>
     <div id="b-pause" hidden>
       <header><div class="b-logo">BASTION<span> / ONLINE</span></div>
-        <nav><button data-tab="map">Карта</button><button data-tab="video">Графика</button><button data-tab="keys">Управление</button></nav>
+        <nav><button data-tab="map">Карта</button><button data-tab="video">Графика</button><button data-tab="keys">Управление</button><button data-tab="mods">Моды</button><button data-tab="audio">Звук и выход</button></nav>
         <button id="b-back">В игру <kbd>Esc</kbd></button>
       </header>
       <main>
@@ -32,6 +32,16 @@
             <button id="b-find">Моя позиция</button><button id="b-clear" hidden>Убрать метку</button>
           </aside>
         </section>
+        <section id="b-audio" hidden>
+          <h2>Звук и выход</h2>
+          <button id="b-volume">Микшер громкости Windows</button>
+          <button id="b-quit">Выйти из игры</button>
+        </section>
+        <section id="b-mods" hidden>
+          <h2>Моды интерфейса</h2>
+          <button id="b-hand">Кулак</button>
+          <button id="b-watch">Часы</button>
+        </section>
         <section id="b-video" hidden>
           <div class="b-kicker">ИЗОБРАЖЕНИЕ</div><h2>Режим рендера</h2>
           <div id="b-modes">
@@ -40,11 +50,13 @@
             <button data-quality="2">Ремастер<small>Цвет, контраст и детализация</small></button>
           </div>
           <p id="b-render"></p>
+          <label>Непрозрачность HUD <output></output><input id="b-opacity" type="range" min="40" max="100" step="5"></label>
           <label>Масштаб HUD <output></output><input id="b-scale" type="range" min="75" max="130" step="5"></label>
         </section>
         <section id="b-keys" hidden>
           <div class="b-kicker">МЫШЬ И КЛАВИАТУРА</div><h2>Управление</h2>
           <p id="b-help"></p>
+          <label>Шаг колеса на карте <output></output><input id="b-wheel" type="range" min="5" max="75" step="5"></label>
           <label>Чувствительность мыши <output></output><input id="b-aim" type="range" min="25" max="250" step="5"></label>
           <div id="b-bindings"><div><h3>Пешком</h3></div><div><h3>За рулём</h3></div></div>
         </section>
@@ -96,7 +108,8 @@
   map.onwheel = e => {
     e.preventDefault();
     const r = map.getBoundingClientRect();
-    changeZoom(e.deltaY < 0 ? 1.25 : .8, e.clientX-r.left-r.width/2, e.clientY-r.top-r.height/2);
+    const step = 1 + Number(el("wheel").value)/100;
+    changeZoom(e.deltaY < 0 ? step : 1/step, e.clientX-r.left-r.width/2, e.clientY-r.top-r.height/2);
   };
   map.onpointerdown = e => {
     if (e.target.closest('button,aside')) return;
@@ -126,7 +139,7 @@
   function refresh() {
     const dirty = saved.join(' ') !== draft.join(' ');
     el('apply').disabled = !dirty || saving;
-    el('reset').hidden = tab === 'map';
+    el('reset').hidden = tab !== 'keys' && tab !== 'video';
     el('apply').hidden = !dirty && tab === 'map';
     root.querySelectorAll('[data-quality]').forEach(b => {
       b.setAttribute('aria-pressed', Number(b.dataset.quality) === draft[0]);
@@ -171,7 +184,23 @@
   });
   el('aim').oninput = () => { draft[1] = +el('aim').value; refresh(); };
   el('scale').oninput = () => { draft[2] = +el('scale').value; refresh(); };
+  function preference(id, fallback) {
+    const input = el(id);
+    input.value = fallback;
+    try { input.value = localStorage.getItem('bst-'+id) || fallback; } catch {}
+    input.oninput = () => {
+      input.previousElementSibling.textContent = input.value + '%';
+      if (id === 'opacity') hud.style.opacity = input.value/100;
+      try { localStorage.setItem('bst-'+id,input.value); } catch {}
+    };
+    input.oninput();
+  }
+  preference('opacity',100);
+  preference('wheel',25);
   el('reset').onclick = () => {
+    const extra = el(tab === 'video' ? 'opacity' : 'wheel');
+    extra.value = tab === 'video' ? 100 : 25;
+    extra.oninput();
     if (tab === 'video') { draft[0] = 1; draft[2] = 100; }
     if (tab === 'keys') { draft[1] = 100; draft.fill(0,3); }
     refresh();
@@ -182,6 +211,29 @@
     pause.inert = true;
     native.local(2,0,draft.join(' '));
   };
+  el('volume').onclick = () => native.local(4,0,'');
+  el('quit').onclick = () => {
+    if (el('quit').textContent === 'Подтвердить выход') native.local(3,0,'');
+    else {
+      el('quit').textContent = 'Подтвердить выход';
+      setTimeout(() => el('quit').textContent = 'Выйти из игры',3000);
+    }
+  };
+  for (const [id,title] of [['hand','Кулак'],['watch','Часы']]) {
+    const button = el(id);
+    let active = true;
+    try { active = localStorage.getItem('bst-'+id) !== 'off'; } catch {}
+    function update() {
+      button.textContent = title + (active ? ' · вкл' : ' · выкл');
+      hud.classList.toggle('hide-'+id,!active);
+    }
+    button.onclick = () => {
+      active = !active;
+      try { localStorage.setItem('bst-'+id,active ? 'on' : 'off'); } catch {}
+      update();
+    };
+    update();
+  }
   el('back').onclick = () => native.local(1,0,'');
   addEventListener('keydown', e => {
     if (pause.hidden || saving) return;
@@ -208,7 +260,7 @@
     loaded() { el('load').hidden = true; },
     status(minutes,wanted) {
       const pad = n => String(n).padStart(2,'0');
-      clock.textContent = minutes < 0 ? '' : pad(Math.floor(minutes/60))+':'+pad(minutes%60);
+      clock.textContent = document.getElementById('h-clock')?.textContent || minutes < 0 ? '' : pad(Math.floor(minutes/60))+':'+pad(minutes%60);
       clock.dataset.stars = '★'.repeat(Math.max(0,Math.min(6,wanted)));
     },
     locate(x,y) {

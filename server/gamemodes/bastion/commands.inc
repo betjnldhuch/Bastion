@@ -160,6 +160,12 @@ stock Commands_Process(playerid, const input[], bool:quiet = false)
 	// cmd = "/команда", а cmdtext[pos] Ч всЄ, что после неЄ (параметры)
 
 	// --- администраци€ (admin.inc): мут, /report, все админ-команды ---
+	if (!strcmp(cmd, "/q", true) || !strcmp(cmd, "/quit", true))
+	{
+		Account_Save(playerid);
+		Kick(playerid);
+		return 1;
+	}
 	if (Admin_OnCommand(playerid, cmd, cmdtext[pos])) return 1;
 
 	if ((Player[playerid][pCuffed] || Wound_IsWounded(playerid)) && Commands_IsAction(cmd))
