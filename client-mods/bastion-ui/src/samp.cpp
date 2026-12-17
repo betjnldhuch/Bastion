@@ -77,17 +77,33 @@ bool SendDialogResponse(int dialogId, int button, int listItem, const std::strin
     return SendRpc(RPC_DialogResponse, bs);
 }
 
+bool Disconnected() {
+    auto* client = RakClient();
+    return client && !client->IsConnected();
+}
+
 int GetGameState() {
     if (!g_off) return -1;
     uintptr_t netGame = *reinterpret_cast<uintptr_t*>(g_base + g_off->refNetGame);
     if (!netGame) return -1;
-    return *reinterpret_cast<int*>(netGame + g_off->gameStateField);
+    int state = *reinterpret_cast<int*>(netGame + g_off->gameStateField);
+    // Expose R1 values to callers. R3, R5 and DL use a different enum.
+    if (g_entry != 0x31DF13) {
+        switch (state) {
+            case 1: return kStateWaitConnect;
+            case 2: return kStateConnecting;
+            case 5: return kStateConnected;
+            case 6: return kStateAwaitJoin;
+        }
+    }
+    return state;
 }
 
 void SetGameState(int state) {
     if (!g_off) return;
     uintptr_t netGame = *reinterpret_cast<uintptr_t*>(g_base + g_off->refNetGame);
-    if (netGame) *reinterpret_cast<int*>(netGame + g_off->gameStateField) = state;
+    if (netGame) *reinterpret_cast<int*>(netGame + g_off->gameStateField) =
+        state == kStateWaitConnect && g_entry != 0x31DF13 ? 1 : state;
 }
 
 bool SendCommand(const std::string& cmd) {

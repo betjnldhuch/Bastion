@@ -76,6 +76,7 @@ stock Spawns_Init()
 	DB_AddColumn("accounts", "spawn_ref", "INTEGER DEFAULT 0");
 	DB_FreeResultSet(DB_ExecuteQuery(gDB, "CREATE TABLE IF NOT EXISTS account_exit (account INTEGER PRIMARY KEY, x REAL, y REAL, z REAL, a REAL)"));
 	DB_FreeResultSet(DB_ExecuteQuery(gDB, "CREATE TABLE IF NOT EXISTS spawns (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, x REAL, y REAL, z REAL, a REAL)"));
+	WorldSeed_Load(1);
 	new DBResult:r = DB_ExecuteQuery(gDB, "SELECT id, name, x, y, z, a FROM spawns ORDER BY id");
 	if (r != DBResult:0)
 	{
@@ -101,6 +102,7 @@ stock Spawns_Init()
 	DB_FreeResultSet(DB_ExecuteQuery(gDB, "CREATE TABLE IF NOT EXISTS faction_spawns (id INTEGER PRIMARY KEY AUTOINCREMENT, faction INTEGER, rank INTEGER DEFAULT 1, name TEXT, x REAL, y REAL, z REAL, a REAL, interior INTEGER DEFAULT 0, world INTEGER DEFAULT 0)"));
 	DB_AddColumn("faction_spawns", "squad", "INTEGER DEFAULT 0");
 	DB_FreeResultSet(DB_ExecuteQuery(gDB, "CREATE TABLE IF NOT EXISTS fspawn_access (account INTEGER NOT NULL, spawn INTEGER NOT NULL, allow INTEGER DEFAULT 1, PRIMARY KEY (account, spawn))"));
+	WorldSeed_Load(2);
 	r = DB_ExecuteQuery(gDB, "SELECT id, faction, squad, name, x, y, z, a, interior, world FROM faction_spawns ORDER BY id");
 	if (r != DBResult:0)
 	{
@@ -609,7 +611,7 @@ stock Spawns_BeginLogin(playerid)
 	if (Houses_GetSpawn(playerid, x, y, z, a))
 	{
 		gLoginSpawnOptions[playerid][n++] = LOGIN_SPAWN_HOME;
-		strcat(list, "У своего дома\n");
+		strcat(list, "Внутри дома\n");
 	}
 	if (Factions_GetSpawn(playerid, x, y, z, a))
 	{
@@ -683,7 +685,7 @@ stock Cmd_SetSpawn(playerid)
 	if (House_GetOwned(playerid) != -1 || House_GetRented(playerid) != -1 || Family_SpouseHouse(playerid) != -1 || Family_HouseOf(playerid) != -1)
 	{
 		gSpawnPick[playerid][n][0] = SPAWN_HOUSE; gSpawnPick[playerid][n][1] = 0; n++;
-		strcat(list, "{33CCFF}У своего дома\n");
+		strcat(list, "{33CCFF}Внутри дома\n");
 	}
 	if (Player[playerid][pFaction] != FACTION_NONE)
 	{
@@ -728,7 +730,7 @@ static Spawns_Choose(playerid, mode, ref)
 	Account_SetNormalSpawn(playerid);
 	switch (mode)
 	{
-		case SPAWN_HOUSE:   SendClientMessage(playerid, COLOR_GREEN, "Теперь ты появляешься у своего дома.");
+		case SPAWN_HOUSE:   SendClientMessage(playerid, COLOR_GREEN, "Теперь ты появляешься внутри дома.");
 		case SPAWN_FACTION:
 		{
 			new s = (ref > 0) ? FSpawn_FindByDbId(ref) : -1;

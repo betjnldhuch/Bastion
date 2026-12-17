@@ -101,6 +101,8 @@ static void BastionLoadTextures()
         size_t len = strlen(e->d_name);
         if (len < 5 || strcasecmp(e->d_name + len - 4, ".btx")) continue;
         std::string key = BastionTexKey(std::string(e->d_name, len - 4).c_str());
+        const char* icons = std::getenv("BASTION_ICONS");
+        if (icons && *icons == '0' && key.ends_with("icon")) continue;
         RwTexture* tex = BastionTexFromFile((dir + e->d_name).c_str(), key);
         if (tex) { s_bastionTex[key] = tex; ok++; } else bad++;
     }
@@ -131,7 +133,12 @@ static RwTexture* BastionTextureRead_hook(const char* name, const char* mask)
 {
     RwTexture* tex = BastionTextureRead(name, mask);
     if (tex) return tex;
-    if ((tex = BastionFindTexture(name)) != nullptr) tex->refCount++;
+    tex = BastionFindTexture(name);
+    if (!tex && name && *name) {
+        const char* debug = std::getenv("BASTION_MISSING");
+        if (debug && *debug == '1') tex = BastionFindTexture("hud_missing_red");
+    }
+    if (tex) tex->refCount++;
     return tex;
 }
 

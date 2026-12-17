@@ -236,7 +236,20 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
     browser::Response resp;
     while (browser::PopResponse(resp)) {
         if (resp.local) {
-            desktop::Local(resp);
+            if (desktop::Menu() && resp.button == 3 && g_hwnd) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
+            else if (desktop::Menu() && resp.button == 4) {
+                wchar_t path[MAX_PATH]{};
+                UINT n = GetSystemDirectoryW(path, MAX_PATH);
+                if (n && n < MAX_PATH - 13) {
+                    wcscat_s(path, L"\\SndVol.exe");
+                    STARTUPINFOW si{sizeof(si)};
+                    PROCESS_INFORMATION pi{};
+                    if (CreateProcessW(path, nullptr, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+                        CloseHandle(pi.hThread);
+                        CloseHandle(pi.hProcess);
+                    }
+                }
+            } else desktop::Local(resp);
             continue;
         }
         if (g_dialogId < 0) continue;
@@ -258,8 +271,8 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
     }
     if (g_recArmed) {
         int st = samp::GetGameState();
-        if (st != samp::kStateConnected && st != samp::kStateWaitConnect && st != samp::kStateConnecting &&
-            st != samp::kStateAwaitJoin && st != -1) {
+        if (st != -1 && st != samp::kStateWaitConnect && st != samp::kStateConnecting &&
+            st != samp::kStateAwaitJoin && samp::Disconnected()) {
             g_recArmed = false;
             g_session = g_hudOn = false;
             g_helloSent = g_waitingHello = false;

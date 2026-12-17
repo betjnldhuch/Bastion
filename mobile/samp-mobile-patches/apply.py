@@ -1390,16 +1390,16 @@ replace_exact(pad, "PAD_KEYS LocalPlayerKeys;\n", """#include <atomic>
 static std::atomic<unsigned> bastionAxes{100u | (100u << 8)};
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_gta_game_BastionPause_configure(JNIEnv*, jclass, jint walk, jint steering, jint dead)
+Java_com_gta_game_BastionPause_configure(JNIEnv*, jclass, jint walk, jint steering, jint dead, jint steerDead)
 {
-    if (walk < 50 || walk > 150 || steering < 50 || steering > 150 || dead < 0 || dead > 25) return;
-    bastionAxes.store(walk | (steering << 8) | (dead << 16), std::memory_order_relaxed);
+    if (walk < 50 || walk > 150 || steering < 50 || steering > 150 || dead < 0 || dead > 25 || steerDead < 0 || steerDead > 25) return;
+    bastionAxes.store(walk | (steering << 8) | (dead << 16) | (steerDead << 24), std::memory_order_relaxed);
 }
 
 static int16_t BastionAxis(int16_t value, bool driving)
 {
     unsigned settings = bastionAxes.load(std::memory_order_relaxed);
-    return Bastion::axis(value, (settings >> (driving ? 8 : 0)) & 255, settings >> 16);
+    return Bastion::axis(value, (settings >> (driving ? 8 : 0)) & 255, (settings >> (driving ? 24 : 16)) & 255);
 }
 
 PAD_KEYS LocalPlayerKeys;

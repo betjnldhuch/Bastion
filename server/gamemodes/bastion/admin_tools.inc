@@ -93,6 +93,7 @@ stock Teleports_Init()
 		Teleports_Seed("chiliad",    -2324.0, -1626.0, 483.7, 0.0);
 		print("[admin] Default teleports created.");
 	}
+	WorldSeed_Load(5);
 	Teleports_Load();
 }
 

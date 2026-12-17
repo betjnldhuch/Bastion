@@ -66,3 +66,8 @@
   #b-pause button { padding: .5em .65em; }
   #b-pause #b-modes button { padding: .9em; font-size: 1em; }
 }
+
+#hud.hide-hand #h-wimg[src$="hand.svg"], #hud.hide-watch #h-clock {display:none}
+#hud.hide-watch #b-clock {font-size:0}
+#hud.hide-watch #b-clock:after {font-size:16px}
+@media(max-width:1200px){#b-pause header .b-logo{display:none} #b-pause nav{gap:.2em}}
