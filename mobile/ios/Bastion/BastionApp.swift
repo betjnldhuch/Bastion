@@ -96,6 +96,8 @@ struct LauncherView: View {
     @State private var settings = false
     @State private var playing = false
     @State private var launch: LaunchRequest?
+    @Environment(\.scenePhase) private var phase
+    private var monitoring: Bool { phase == .active && launch == nil && !playing }
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var hosts: [String: String] = [:]
     @State private var ports: [String: String] = [:]
@@ -128,7 +130,14 @@ struct LauncherView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background { backdrop }
-        .task { await reload() }
+        .task(id: monitoring) {
+            guard monitoring else { return }
+            await store.refresh()
+            while !Task.isCancelled {
+                await store.probe()
+                do { try await Task.sleep(nanoseconds: ServerProbe.interval) } catch { return }
+            }
+        }
         .task(id: store.selection) { await store.map.restore() }
         .sheet(isPresented: $showingServers) { ServerPicker(store: store) }
         .sheet(isPresented: $showingFiles) { files }
@@ -249,7 +258,17 @@ struct LauncherView: View {
 
     private var servers: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionCaption("ВЫБЕРИ СЕРВЕР").padding(.bottom, settings ? 0 : 6)
+            HStack {
+                SectionCaption("ВЫБЕРИ СЕРВЕР")
+                Spacer()
+                Button { Task { await store.probe() } } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 40, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .disabled(store.isProbing || store.updating)
+                .accessibilityLabel("Обновить онлайн")
+                .accessibilityIdentifier("serverRefresh")
+            }
             if store.choices.isEmpty {
                 Text("Нет доступных серверов. Обнови список или добавь свой адрес.").font(.callout)
             }
@@ -267,7 +286,7 @@ struct LauncherView: View {
     }
 
     private var options: some View {
-        LauncherSettings(nickname: nickname, map: store.map, openPort: { playing = true },
+        LauncherSettings(nickname: nickname, store: store, map: store.map, openPort: { playing = true },
                          openFiles: { showingFiles = true })
     }
 
@@ -406,9 +425,15 @@ private struct ServerCard: View {
             Text("…").font(Brand.title(16)).foregroundStyle(.secondary).accessibilityLabel("Проверка сервера")
         case .noReply:
             VStack(alignment: .trailing, spacing: 0) {
-                Text("OFF").font(Brand.title(16))
-                Text("НЕ ОТВЕЧАЕТ").font(Brand.title(9)).tracking(0.5)
-            }.foregroundStyle(Color(white: 0.54))
+                Text("—").font(Brand.title(16))
+                Text("НЕТ ДАННЫХ").font(Brand.title(9)).tracking(0.5)
+            }.foregroundStyle(Color(white: 0.68))
+            .accessibilityLabel("Онлайн неизвестен. Можно попробовать войти.")
+        case let .previous(info):
+            VStack(alignment: .trailing, spacing: 1) {
+                Text("\(info.players)/\(info.capacity)").font(Brand.title(15))
+                Text("РАНЕЕ").font(Brand.title(9))
+            }.foregroundStyle(.secondary)
         case let .received(info):
             VStack(alignment: .trailing, spacing: 1) {
                 HStack(spacing: 3) {
@@ -752,8 +777,59 @@ struct MapFilesButton: View {
     }
 }
 
+private struct ServerDiagnostics: View {
+    @ObservedObject var store: LauncherStore
+    let server: GameServer
+    @State private var checking = false
+    @State private var result: String?
+
+    private var online: String {
+        switch store.status(for: server) {
+        case .idle, .checking: return "Проверка…"
+        case .noReply: return "Нет ответа по UDP"
+        case .previous(let info): return "Ранее \(info.players) из \(info.capacity)"
+        case .received(let info): return "\(info.players) из \(info.capacity) · \(info.latencyMS) мс"
+        }
+    }
+
+    var body: some View {
+        Section {
+            LabeledContent("Игровой сервер", value: store.effectiveEndpoint(for: server).address)
+            LabeledContent("Онлайн", value: online)
+            if let endpoint = store.roleplayEndpoint(for: server) {
+                LabeledContent("Вход iOS", value: endpoint.url.absoluteString)
+                Button(checking ? "Проверка…" : "Проверить связь с сервером") {
+                    checking = true
+                    result = nil
+                    Task {
+                        defer { checking = false }
+                        // Ask for state without a token. Only the expected authentication
+                        // challenge confirms that the HTTPS module answered.
+                        do {
+                            _ = try await RoleplayAPI(endpoint).post("state", body: EmptyRequest(), as: EmptyResponse.self)
+                            result = "Неожиданный ответ модуля iOS"
+                        } catch let error as GameFailure where error.code == 401 {
+                            result = "Модуль iOS отвечает"
+                        } catch {
+                            result = "Не удалось подтвердить связь с модулем iOS"
+                        }
+                    }
+                }.disabled(checking).accessibilityIdentifier("checkIOSConnection")
+                if let result { Text(result).accessibilityIdentifier("connectionResult") }
+            } else {
+                Text("При ручном входе укажи HTTPS-адрес модуля iOS.")
+            }
+        } header: {
+            Text(server.name)
+        } footer: {
+            Text("Число игроков и вход в игру проверяются отдельно. Если онлайн неизвестен, всё равно можно попробовать войти. Проверка связи не использует ник и пароль.")
+        }
+    }
+}
+
 private struct LauncherSettings: View {
     let nickname: String
+    @ObservedObject var store: LauncherStore
     @ObservedObject var map: LocalMapSession
     let openPort: () -> Void
     let openFiles: () -> Void
@@ -802,6 +878,10 @@ private struct LauncherSettings: View {
         .sheet(isPresented: $diagnostic) {
             NavigationStack {
                 Form {
+                    if let server = store.current {
+                        ServerDiagnostics(store: store, server: server)
+                            .id(store.effectiveEndpoint(for: server))
+                    }
                     Section("Графика") {
                         LabeledContent("Целевой FPS", value: String(rendering.frameRate))
                         LabeledContent("Сглаживание", value: ["Выкл.", "До 2×", "До 4×"][rendering.quality])
@@ -819,7 +899,9 @@ private struct LauncherSettings: View {
                     }
                 }
                 .navigationTitle("Диагностика").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { diagnostic = false } } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово") { diagnostic = false }.accessibilityIdentifier("closeDiagnostics")
+                } }
             }
         }
     }

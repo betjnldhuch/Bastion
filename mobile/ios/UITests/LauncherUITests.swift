@@ -158,6 +158,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(online.waitForExistence(timeout: 6))
         XCTAssertTrue(online.isHittable)
         capture("landscape")
+        XCTAssertTrue(app.buttons["serverRefresh"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["launcher.banner"].exists)
         app.buttons["openSettings"].tap()
         let done = app.buttons["closeSettings"]

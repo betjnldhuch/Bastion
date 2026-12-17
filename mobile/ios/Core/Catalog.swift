@@ -96,26 +96,49 @@ struct ServerOverrides {
 }
 
 enum QueryState: Equatable {
-    case idle, checking, noReply, received(ServerInfo)
+    case idle, checking, noReply, received(ServerInfo), previous(ServerInfo)
 }
 
 struct ServerQueryStatus {
     var state = QueryState.idle
     private(set) var requiresPassword = false
 
-    mutating func receive(_ info: ServerInfo?) {
+    private var lastSuccess: TimeInterval?
+
+    mutating func begin() {
+        if state == .idle || state == .noReply { state = .checking }
+    }
+
+    mutating func receive(_ info: ServerInfo?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         // A timeout must not make a known locked server eligible for auto-join.
-        if let info { requiresPassword = info.hasPassword }
-        state = info.map(QueryState.received) ?? .noReply
+        if let info {
+            requiresPassword = info.hasPassword
+            lastSuccess = now
+            state = .received(info)
+        } else if case let .received(old) = state, let lastSuccess,
+                  (0...25).contains(now - lastSuccess) {
+            state = .previous(old)
+        } else {
+            state = .noReply
+        }
     }
 }
 
 enum ServerProbe {
     static let concurrency = 4
+    static let interval: UInt64 = 10_000_000_000
+
+    // Retry a lost datagram once. Never retry malformed replies or invalid addresses.
+    static func readStatus(_ endpoint: ServerEndpoint,
+                           read: (ServerEndpoint, Int32) throws -> ServerInfo = ServerQuery.read) -> ServerInfo? {
+        do { return try read(endpoint, 1500) }
+        catch QueryError.timeout { return try? read(endpoint, 1800) }
+        catch { return nil }
+    }
 
     @MainActor static func run(
         _ endpoints: [ServerEndpoint],
-        read: @escaping @Sendable (ServerEndpoint) -> ServerInfo? = { try? ServerQuery.read($0) },
+        read: @escaping @Sendable (ServerEndpoint) -> ServerInfo? = { ServerProbe.readStatus($0) },
         receive: (ServerEndpoint, ServerInfo?) -> Void
     ) async {
         await withTaskGroup(of: (ServerEndpoint, ServerInfo?).self) { group in

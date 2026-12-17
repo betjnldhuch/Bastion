@@ -213,7 +213,7 @@ final class LauncherStore: ObservableObject {
                     .filter { queried.insert($0).inserted || results[$0] == nil }
                 guard !pending.isEmpty else { return }
                 var next = results
-                for endpoint in pending { next[endpoint, default: ServerQueryStatus()].state = .checking }
+                for endpoint in pending { next[endpoint, default: ServerQueryStatus()].begin() }
                 results = next
                 await ServerProbe.run(pending) { endpoint, info in
                     self.results[endpoint]?.receive(info)
