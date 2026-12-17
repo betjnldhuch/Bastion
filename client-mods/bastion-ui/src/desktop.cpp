@@ -28,8 +28,7 @@ void Init(const std::wstring& dir) {
     path = dir + L"\\player.ini";
     wchar_t buffer[256]{};
     GetPrivateProfileStringW(L"Bastion", L"Profile1", L"", buffer, 256, path.c_str());
-    std::wstring value(buffer);
-    gtahud::settings.Read(std::string(value.begin(), value.end()));
+    gtahud::settings.Read(text::WideToUtf8(buffer));
     started = GetTickCount();
 }
 

@@ -317,12 +317,14 @@ void ToView(LPARAM lp, int& x, int& y) {
 
 LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_KEYDOWN && desktop::Loading()) desktop::Dismiss();
-    if (msg == WM_KEYDOWN && !g_visible) {
-        if (desktop::Menu() && wp == VK_F10) {
-            desktop::Close();
+    // Windows normally delivers F10 as WM_SYSKEYDOWN.
+    bool f10 = wp == VK_F10 && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && !(lp & (1L << 29));
+    if ((msg == WM_KEYDOWN || f10) && !g_visible) {
+        if (desktop::Menu() && f10) {
+            if (!(lp & (1L << 30))) desktop::Close();
             return 0;
         }
-        bool shortcut = wp == VK_F10 || (wp == VK_ESCAPE && !(GetKeyState(VK_SHIFT) & 0x8000));
+        bool shortcut = f10 || (wp == VK_ESCAPE && !(GetKeyState(VK_SHIFT) & 0x8000));
         if (!desktop::Menu() && shortcut && !(lp & (1L << 30)) && g_session && desktop::Open()) return 0;
     }
     // If Alt opened the locker, GTA saw the press before CEF took focus.
