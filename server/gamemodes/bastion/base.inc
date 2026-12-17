@@ -353,6 +353,8 @@ stock SendAdminMessage(colour, const message[])
 }
 
 // Функции новых модулей с результатом bool:, которые вызываются из файлов выше по списку
+forward bool:CityProperty_Exec(const query[]);
+forward bool:District_Finish(bool:ok);
 forward bool:DB_TableExists(const table[]);
 forward bool:WorkLife_NeedsLicense(job);
 forward bool:WorkLife_StartWork(playerid);

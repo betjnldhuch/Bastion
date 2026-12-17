@@ -1075,6 +1075,7 @@ stock Factions_Init()
 		}
 	}
 
+	RegionalOrgs_Init();
 	// Базы фракций
 	for (new f = 1; f < FACTION_BUILTIN; f++)
 	{
@@ -5723,4 +5724,98 @@ stock bool:Cmd_SetFType(playerid, const params[])
 	}
 	SendClientMessage(playerid, COLOR_ADMIN, "Фракция %d «%s» теперь: %s. Участники сняты со смены.", f, Faction_GetName(f), gFTypeName[type]);
 	return true;
+}
+
+// Новые базы занимают только свободные номера. Удалённая админом база не восстанавливается.
+enum E_REGIONAL_BASE
+{
+	rbType, rbName[32], Float:rbX, Float:rbY, Float:rbZ, Float:rbA,
+	rbModel, rbColor, Float:rbVX, Float:rbVY, Float:rbVA, Float:rbVX2, Float:rbVY2
+}
+static const gRegionalBases[][E_REGIONAL_BASE] =
+{
+	{ FTYPE_GOV,    "Правительство штата", -2410.0, 338.0, 34.97, 270.0, 409, 1, -2400.0, 325.0, 270.0, -2400.0, 320.0 },
+	{ FTYPE_FIRE,   "Пожарная часть LV",   1764.0, 2072.0, 10.82, 180.0,   407, 3, 1764.0, 2083.0, 180.0, 1771.0, 2083.0 },
+	{ FTYPE_CIVIL,  "Радио Montgomery",    1325.0, 300.0, 19.55, 90.0,     582, 1, 1335.0, 300.0, 90.0, 1335.0, 305.0 },
+	{ FTYPE_PRISON, "Охрана тюрьмы Dillimore", 818.0, -609.0, 16.34, 0.0, 490, 0, 825.0, -609.0, 0.0, 830.0, -609.0 }
+};
+
+static const gRadioRanks[MAX_RANK][24] = {
+	"Практикант", "Репортёр", "Корреспондент", "Звукорежиссёр", "Ведущий", "Редактор", "Продюсер", "Главный редактор", "Зам. директора", "Директор радио"
+};
+static const gGovRanks[MAX_RANK][24] = {
+	"Стажёр", "Секретарь", "Помощник", "Инспектор", "Юрист", "Советник", "Начальник отдела", "Министр", "Вице-губернатор", "Губернатор"
+};
+
+static bool:RegionalOrgs_Add(i, &created)
+{
+	new t = gRegionalBases[i][rbType], query[480];
+	new DBResult:r = DB_ExecuteQuery(gDB, "SELECT 1 FROM city_property_seeds WHERE seed='org-v2-%d'", t);
+	if (r == DBResult:0) return false;
+	new done = DB_GetRowCount(r);
+	DB_FreeResultSet(r);
+	if (done) return true;
+	// Включая уже созданные вручную организации, даже если они скрыты в GPS.
+	r = DB_ExecuteQuery(gDB, "SELECT 1 FROM factions WHERE ftype=%d OR name='%q' OR (dworld=0 AND dint=0 AND abs(dx-(%f))<8 AND abs(dy-(%f))<8)", t, gRegionalBases[i][rbName], gRegionalBases[i][rbX], gRegionalBases[i][rbY]);
+	if (r == DBResult:0) return false;
+	new present = DB_GetRowCount(r);
+	DB_FreeResultSet(r);
+	if (!present)
+	{
+		new f;
+		for (f = FACTION_BUILTIN; f < MAX_FACTIONS; f++)
+		{
+			r = DB_ExecuteQuery(gDB, "SELECT 1 FROM factions WHERE id=%d", f);
+			if (r == DBResult:0) return false;
+			new taken = DB_GetRowCount(r);
+			DB_FreeResultSet(r);
+			if (!taken) break;
+		}
+		if (f == MAX_FACTIONS) return true;
+		new Float:x = gRegionalBases[i][rbX], Float:y = gRegionalBases[i][rbY], Float:z = gRegionalBases[i][rbZ];
+		format(query,sizeof query,"INSERT INTO factions(id,sx,sy,sz,sa,dx,dy,dz,name,color,bank,store_rank,ftype,mats) VALUES(%d,%f,%f,%f,%f,%f,%f,%f,'%s',%d,%d,2,%d,%d)",
+			f,x,y,z,gRegionalBases[i][rbA],x,y,z,gRegionalBases[i][rbName],gFTypeColor[t],FACTION_START_BANK,t,FACTION_START_MATS);
+		if (!CityProperty_Exec(query)) return false;
+		Faction[f][fType] = t;
+		new ranks = Faction_RankSet(f);
+		Faction[f][fType] = FTYPE_NONE;
+		created = f;
+		for (new k; k < MAX_RANK; k++)
+		{
+			new rankName[24];
+			if (t == FTYPE_GOV) strcat(rankName,gGovRanks[k]);
+			else if (t == FTYPE_CIVIL) strcat(rankName,gRadioRanks[k]);
+			else strcat(rankName,gDefRankNames[ranks][k]);
+			format(query,sizeof query,"INSERT INTO faction_ranks(faction,rank,name,skin,salary) VALUES(%d,%d,'%s',%d,%d)",
+				f,k+1,rankName,gFTypeSkin[t],FACTION_SALARY_BASE + (k+1)*FACTION_SALARY_RANK);
+			if (!CityProperty_Exec(query)) return false;
+		}
+		for (new v; v < 2; v++)
+		{
+			new Float:vx = v ? gRegionalBases[i][rbVX2] : gRegionalBases[i][rbVX];
+			new Float:vy = v ? gRegionalBases[i][rbVY2] : gRegionalBases[i][rbVY];
+			format(query,sizeof query,"INSERT INTO fvehicles(faction,model,x,y,z,a,c1,c2) SELECT %d,%d,%f,%f,%f,%f,%d,1 WHERE NOT EXISTS(SELECT 1 FROM fvehicles WHERE abs(x-(%f))<4 AND abs(y-(%f))<4 AND abs(z-(%f))<4)",
+				f,gRegionalBases[i][rbModel],vx,vy,z,gRegionalBases[i][rbVA],gRegionalBases[i][rbColor],vx,vy,z);
+			if (!CityProperty_Exec(query)) return false;
+		}
+		if (t == FTYPE_PRISON && !CityProperty_Exec("INSERT INTO city_property_seeds(seed) VALUES('org-v2-guard-pending')")) return false;
+	}
+	format(query,sizeof query,"INSERT INTO city_property_seeds(seed) VALUES('org-v2-%d')",t);
+	return CityProperty_Exec(query);
+}
+
+stock RegionalOrgs_Init()
+{
+	if (!CityProperty_Exec("CREATE TABLE IF NOT EXISTS city_property_seeds(seed TEXT PRIMARY KEY)")) return;
+	for (new i; i < sizeof gRegionalBases; i++)
+	{
+		if (!CityProperty_Exec("BEGIN IMMEDIATE")) return;
+		new created;
+		if (District_Finish(RegionalOrgs_Add(i,created)))
+		{
+			if (created) Faction[created][fType] = gRegionalBases[i][rbType];
+			continue;
+		}
+		printf("[Factions] Failed to seed type %d", gRegionalBases[i][rbType]);
+	}
 }

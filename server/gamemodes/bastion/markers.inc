@@ -15,7 +15,7 @@
 //  Когда админ двигает маркер, вызывается <Модуль>_OnMarkerMoved (см. Marker_OnMoved).
 // =====================================================================
 
-#define MAX_MARKERS         800
+#define MAX_MARKERS         1200
 
 // Чей маркер (ref — номер точки внутри модуля)
 enum
@@ -35,6 +35,9 @@ enum
 	MK_RENTAL,
 	MK_HIDEOUT,     // подвал банды (kidnap.inc): ref = банда * 2, выход внутри — банда * 2 + 1      // прокат мопедов: ref = id точки в базе (rental.inc)
 	MK_STATION,
+	MK_PRIVATE_GARAGE,
+	MK_AUTOMARKET,
+	MK_TREASURE,
 	MK_TYPES
 }
 
@@ -168,6 +171,9 @@ static Marker_DefaultIcon(type, ref)
 		case MK_BIZ: return 24;
 		case MK_ATM: return 52;
 		case MK_STATION: return 44;
+		case MK_PRIVATE_GARAGE: return 36;
+		case MK_AUTOMARKET: return 55;
+		case MK_TREASURE: return 52;
 		case MK_FUEL: return 13;
 		case MK_GARAGE: return 27;
 		case MK_DEALER: return 55;

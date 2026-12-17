@@ -120,6 +120,7 @@ static bool:Commands_IsAction(const cmd[])
 {
 	static const list[][12] =
 	{
+		"/garage", "/automarket", "/carmarket", "/treasure", "/scan", "/dig",
 		"/enter", "/exit", "/lock", "/house", "/buyhouse", "/sellhouse", "/rent",
 		"/work", "/getjob", "/taxi", "/mechanic", "/gomech", "/repair", "/refill", "/exam", "/duty", "/capture", "/rob",
 		"/buy", "/buycar", "/sellcar", "/park", "/engine", "/fill", "/canister",
@@ -176,6 +177,11 @@ stock Commands_Process(playerid, const input[], bool:quiet = false)
 	}
 
 	// --- общее ---
+	if (!strcmp(cmd, "/garage", true)) { Cmd_Garage(playerid); return 1; }
+	if (!strcmp(cmd, "/automarket", true) || !strcmp(cmd, "/carmarket", true)) { Cmd_AutoMarket(playerid, cmdtext[pos]); return 1; }
+	if (!strcmp(cmd, "/treasure", true)) { Cmd_Treasure(playerid); return 1; }
+	if (!strcmp(cmd, "/scan", true)) { Treasure_Search(playerid, false); return 1; }
+	if (!strcmp(cmd, "/dig", true)) { Treasure_Search(playerid, true); return 1; }
 	if (!strcmp(cmd, "/help", true))        { Cmd_Help(playerid, cmdtext[pos]); return 1; }
 	if (!strcmp(cmd, "/stats", true))       { Cmd_Stats(playerid); return 1; }
 	if (!strcmp(cmd, "/bot", true))         { Cmd_Bot(playerid); return 1; }

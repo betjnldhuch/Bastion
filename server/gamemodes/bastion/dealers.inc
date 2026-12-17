@@ -513,3 +513,12 @@ stock bool:Cmd_DealerSpawn(playerid)
 	SendClientMessage(playerid, COLOR_GREEN, "%s: купленный транспорт теперь появляется здесь.", gDealer[d][dlName]);
 	return true;
 }
+
+stock bool:District_RoadVehicle(v)
+{
+	if (v == INVALID_VEHICLE_ID || !IsValidVehicle(v) || GetVehicleVirtualWorld(v) != 0) return false;
+	new model = GetVehicleModel(v);
+	for (new i; i < sizeof gDealerCars; i++)
+		if (gDealerCars[i][1] == model) return (gDealerCars[i][0] != DEALER_AIR);
+	return false;
+}
