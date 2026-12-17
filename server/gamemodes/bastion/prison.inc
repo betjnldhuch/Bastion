@@ -7,7 +7,8 @@
 //    2. Точки (админ 4+, places.inc): /place cell — камеры (можно несколько),
 //       /place pwork — места работ заключённых, /place escape — лаз для побега,
 //       /place release — где выпускают на свободу, /place pguard — пост охраны.
-//  Пока нет ни одной камеры, все сидят в камере LSPD, как раньше.
+//  Без ручных камер работает комплекс Bone County (prison_regime.inc).
+//  Ниже описаны правила ручных камер /place cell.
 //
 //  Срок от PRISON_MIN_TERM минут — заключённого везут в тюрьму, меньше — КПЗ LSPD.
 //  Заключённый: /pwork у места работ — работа, каждые PRISON_WORK_STEPS заданий -1 минута срока.
@@ -34,6 +35,7 @@ static gEscapeLast[MAX_PLAYERS];
 stock Prison_Init()
 {
 	DB_AddColumn("accounts", "prison", "INTEGER DEFAULT 0");
+	Pen_Init();
 	SetTimer("Prison_OnSecond", 1000, true);
 }
 
@@ -47,6 +49,7 @@ stock Prison_LoadPlayer(playerid)
 	if (DB_GetRowCount(r) > 0) gInmate[playerid] = DB_GetFieldInt(r, 0) != 0;
 	DB_FreeResultSet(r);
 	if (Player[playerid][pJail] <= 0) gInmate[playerid] = false;
+	Pen_Load(playerid);
 }
 
 static Prison_SaveFlag(playerid)
@@ -55,6 +58,7 @@ static Prison_SaveFlag(playerid)
 	DB_FreeResultSet(DB_ExecuteQuery(gDB, "UPDATE accounts SET prison = %d WHERE id = %d", gInmate[playerid] ? 1 : 0, Player[playerid][pDbId]));
 }
 
+stock Prison_SetInmate(playerid, bool:value) { gInmate[playerid] = value; }
 stock bool:Prison_Ready() { return Place_First(PL_CELL) != -1; }
 stock bool:Prison_IsInmate(playerid) { return gInmate[playerid]; }
 
@@ -68,7 +72,7 @@ stock bool:Prison_IsGuardOnDuty(playerid)
 	return Faction_IsPrison(Player[playerid][pFaction]) && Player[playerid][pDuty];
 }
 
-static Prison_MessageGuards(const msg[])
+stock Prison_MessageGuards(const msg[])
 {
 	for (new i = 0; i < MAX_PLAYERS; i++)
 		if (IsPlayerConnected(i) && Player[i][pLogged] && Faction_IsPrison(Player[i][pFaction])) SendClientMessage(i, 0xD2691EFF, "%s", msg);
@@ -80,6 +84,8 @@ static Prison_MessageGuards(const msg[])
 // true — посадили в тюрьму (а не в КПЗ)
 stock bool:Prison_TryPutInCell(playerid)
 {
+	if (Admin_IsInAJail(playerid)) return true;
+	if (Pen_Enabled()) return Pen_Restore(playerid);
 	if (!Prison_Ready()) { gInmate[playerid] = false; return false; }
 	if (!gInmate[playerid] && Player[playerid][pJail] < PRISON_MIN_TERM) return false;
 	new first = !gInmate[playerid];
@@ -103,6 +109,16 @@ stock bool:Prison_TryPutInCell(playerid)
 // true — выпустили через ворота тюрьмы
 stock bool:Prison_TryRelease(playerid)
 {
+	if (Pen_Enabled()) return Pen_Release(playerid);
+	if (Admin_IsInAJail(playerid))
+	{
+		gInmate[playerid] = false;
+		Prison_SaveFlag(playerid);
+		Prison_StopWork(playerid);
+		gEscapeLeft[playerid] = 0;
+		Account_Save(playerid);
+		return true;
+	}
 	if (!gInmate[playerid]) return false;
 	gInmate[playerid] = false;
 	Prison_SaveFlag(playerid);
@@ -120,6 +136,7 @@ stock bool:Prison_TryRelease(playerid)
 stock bool:Prison_OnMinute(playerid)
 {
 	if (!gInmate[playerid]) return false;
+	if (Admin_IsInAJail(playerid)) return true;
 	if (!Prison_Ready()) { gInmate[playerid] = false; Prison_SaveFlag(playerid); return false; }
 	if (gEscapeLeft[playerid] > 0) return true;
 	// ушёл далеко от камер и работ (или в чужой интерьер) — вернуть в камеру
@@ -159,7 +176,7 @@ static Prison_NextWork(playerid)
 
 stock bool:Cmd_PWork(playerid)
 {
-	if (!gInmate[playerid]) return SendClientMessage(playerid, COLOR_GREY, "Работают только заключённые тюрьмы.");
+	if (!gInmate[playerid] || Admin_IsInAJail(playerid)) return SendClientMessage(playerid, COLOR_GREY, "Работают только заключённые тюрьмы.");
 	if (gPWorkStep[playerid] != 0)
 	{
 		Prison_StopWork(playerid);
@@ -176,6 +193,7 @@ stock bool:Cmd_PWork(playerid)
 // Из OnPlayerEnterCheckpoint. true — точка работы заключённого
 stock bool:Prison_OnEnterCheckpoint(playerid)
 {
+	if (Pen_Enabled()) return Breakout_Checkpoint(playerid) || PrWork_Checkpoint(playerid);
 	if (gPWorkStep[playerid] == 0) return false;
 	if (gPWorkBusy[playerid] > 0) return true;
 	DisablePlayerCheckpoint(playerid);
@@ -210,7 +228,7 @@ static Prison_WorkDone(playerid)
 // ---------------------------------------------------------------------
 stock bool:Cmd_Escape(playerid)
 {
-	if (!gInmate[playerid]) return SendClientMessage(playerid, COLOR_GREY, "Ты не в тюрьме.");
+	if (!gInmate[playerid] || Admin_IsInAJail(playerid)) return SendClientMessage(playerid, COLOR_GREY, "Ты не в тюрьме.");
 	if (gEscapeLeft[playerid] > 0) return SendClientMessage(playerid, COLOR_GREY, "Ты уже копаешь.");
 	if (Place_Nearby(playerid, PL_ESCAPE, 3.0) == -1) return SendClientMessage(playerid, COLOR_GREY, "Здесь не выбраться. Нужен лаз.");
 	new now = gettime();
@@ -274,9 +292,10 @@ static Prison_EscapeTick(playerid)
 forward Prison_OnSecond();
 public Prison_OnSecond()
 {
+	if (Pen_Enabled()) { Pen_Second(); return; }
 	for (new i = 0; i < MAX_PLAYERS; i++)
 	{
-		if (!IsPlayerConnected(i) || !gInmate[i]) continue;
+		if (!IsPlayerConnected(i) || !gInmate[i] || Admin_IsInAJail(i)) continue;
 		if (gEscapeLeft[i] > 0) Prison_EscapeTick(i);
 		if (gPWorkBusy[i] > 0 && --gPWorkBusy[i] == 0) Prison_WorkDone(i);
 	}
@@ -288,7 +307,7 @@ public Prison_OnSecond()
 static bool:Prison_NeedGuard(playerid, rank = 1)
 {
 	if (!Faction_IsPrison(Player[playerid][pFaction])) { SendClientMessage(playerid, COLOR_GREY, "Команда для охраны тюрьмы."); return false; }
-	if (!Player[playerid][pDuty]) { SendClientMessage(playerid, COLOR_GREY, "Сначала заступи на смену."); return false; }
+	if (!Player[playerid][pDuty] || Player[playerid][pJail] || Admin_IsInAJail(playerid)) { SendClientMessage(playerid, COLOR_GREY, "Сначала заступи на смену."); return false; }
 	if (Player[playerid][pRank] < rank) { SendClientMessage(playerid, COLOR_GREY, "Нужен ранг %d или выше.", rank); return false; }
 	return true;
 }
@@ -302,11 +321,15 @@ stock bool:Cmd_Prisoners(playerid)
 	{
 		if (!IsPlayerConnected(i) || Player[i][pJail] <= 0) continue;
 		new what[24];
-		if (gEscapeLeft[i] > 0) strcat(what, "{FF4040}копает лаз");
+		if (Pen_Escaping(i)) strcat(what, "{FF4040}побег");
+		else if (Admin_IsInAJail(i)) strcat(what, "деморган");
+		else if (Pen_IsIsolated(i)) strcat(what, "карцер");
+		else if (PrWork_Active(i)) strcat(what, "работает");
+		else if (gEscapeLeft[i] > 0) strcat(what, "{FF4040}копает лаз");
 		else if (gPWorkStep[i] != 0) strcat(what, "{33AA33}работает");
 		else if (gInmate[i]) strcat(what, "в тюрьме");
 		else strcat(what, "в КПЗ LSPD");
-		format(line, sizeof line, "%s [%d]\t%d мин.\t%s\n", GetRPName(i), i, Player[i][pJail], what);
+		format(line, sizeof line, "%s [%d]\t%d мин.\t%s\n", GetRPName(i), i, Pen_Remaining(i), what);
 		strcat(list, line);
 		n++;
 	}
@@ -323,14 +346,16 @@ stock bool:Cmd_PExtend(playerid, const params[])
 	if (target == INVALID_PLAYER_ID || !NextIntParam(params, pos, mins) || !RestParam(params, pos, reason))
 		return SendClientMessage(playerid, COLOR_GREY, "Использование: /pextend [id] [минуты 1-%d] [причина]", PRISON_EXTEND_MAX);
 	if (mins < 1 || mins > PRISON_EXTEND_MAX) return SendClientMessage(playerid, COLOR_GREY, "От 1 до %d минут.", PRISON_EXTEND_MAX);
-	if (!gInmate[target]) return SendClientMessage(playerid, COLOR_GREY, "Он не заключённый тюрьмы.");
-	Player[target][pJail] += mins;
+	if (!gInmate[target] || Admin_IsInAJail(target)) return SendClientMessage(playerid, COLOR_GREY, "Сейчас этот игрок недоступен для охраны тюрьмы.");
+	Player[target][pJail] = Pen_Remaining(target) + mins;
+	Pen_Adjust(target,true);
 	Account_Save(target);
 	SendClientMessage(target, COLOR_RED, "Охранник %s добавил тебе %d мин. срока. Причина: %s", GetRPName(playerid), mins, reason);
 	new msg[144];
 	format(msg, sizeof msg, "[Тюрьма] %s добавил %s %d мин. (%s). Теперь %d мин.", GetRPName(playerid), GetRPName(target), mins, reason, Player[target][pJail]);
 	Prison_MessageGuards(msg);
 	Faction_Log(Player[playerid][pFaction], msg[9]);
+	if (Pen_Enabled()) PrStaff_Log(playerid,target,msg[9]);
 	return true;
 }
 
@@ -341,21 +366,24 @@ stock bool:Cmd_PReduce(playerid, const params[])
 	new target = NextPlayerParam(params, pos);
 	if (target == INVALID_PLAYER_ID || !NextIntParam(params, pos, mins) || mins < 1)
 		return SendClientMessage(playerid, COLOR_GREY, "Использование: /preduce [id] [минуты]");
-	if (!gInmate[target]) return SendClientMessage(playerid, COLOR_GREY, "Он не заключённый тюрьмы.");
+	if (!gInmate[target] || Admin_IsInAJail(target)) return SendClientMessage(playerid, COLOR_GREY, "Сейчас этот игрок недоступен для охраны тюрьмы.");
 	if (mins >= Player[target][pJail]) mins = Player[target][pJail] - 1;
 	if (mins < 1) return SendClientMessage(playerid, COLOR_GREY, "Ему и так осталась минута.");
 	Player[target][pJail] -= mins;
+	Pen_Adjust(target);
 	Account_Save(target);
 	SendClientMessage(target, COLOR_GREEN, "Начальство скостило тебе %d мин. Осталось %d мин.", mins, Player[target][pJail]);
 	new msg[144];
 	format(msg, sizeof msg, "[Тюрьма] %s скостил %s %d мин. Осталось %d мин.", GetRPName(playerid), GetRPName(target), mins, Player[target][pJail]);
 	Prison_MessageGuards(msg);
 	Faction_Log(Player[playerid][pFaction], msg[9]);
+	if (Pen_Enabled()) PrStaff_Log(playerid,target,msg[9]);
 	return true;
 }
 
 stock bool:Prison_TryAlt(playerid)
 {
+	if (Pen_Enabled() && Pen_Alt(playerid)) return true;
 	if (Place_Nearby(playerid, PL_PGUARD, 2.5) == -1) return false;
 	Cmd_Prisoners(playerid);
 	return true;
@@ -363,6 +391,7 @@ stock bool:Prison_TryAlt(playerid)
 
 stock Prison_OnDisconnect(playerid)
 {
+	Pen_Disconnect(playerid);
 	gPWorkStep[playerid] = 0;
 	gPWorkBusy[playerid] = 0;
 	if (gEscapeLeft[playerid] > 0)
@@ -375,6 +404,7 @@ stock Prison_OnDisconnect(playerid)
 
 stock bool:Prison_OnCommand(playerid, const cmd[], const params[])
 {
+	if (Pen_Enabled() && Pen_Command(playerid, cmd, params)) return true;
 	if (!strcmp(cmd, "/pwork", true))     { Cmd_PWork(playerid); return true; }
 	if (!strcmp(cmd, "/escape", true))    { Cmd_Escape(playerid); return true; }
 	if (!strcmp(cmd, "/prisoners", true)) { Cmd_Prisoners(playerid); return true; }

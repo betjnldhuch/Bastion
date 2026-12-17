@@ -27,10 +27,11 @@ enum
 	CFGC_MARKET,
 	CFGC_FIRE,
 	CFGC_TAX,
+	CFGC_PRISON,
 	CFGC_COUNT
 }
 
-static const gCfgCatName[CFGC_COUNT][32] = { "Игроки и цены", "Банк", "Фракции", "Банды и районы", "Бизнесы", "Заводы", "Поставки и рынок", "Пожары", "Налоги" };
+static const gCfgCatName[CFGC_COUNT][32] = { "Игроки и цены", "Банк", "Фракции", "Банды и районы", "Бизнесы", "Заводы", "Поставки и рынок", "Пожары", "Налоги", "Тюрьма" };
 
 enum
 {
@@ -109,6 +110,12 @@ enum
 	CFG_TAX_CAR,
 	CFG_TAX_CAR_MIN,
 	CFG_TAX_CAR_MAX,
+	CFG_PEN_KPZ,
+	CFG_PEN_JOBS,
+	CFG_PEN_FREE_KPZ,
+	CFG_PEN_FREE_PRISON,
+	CFG_PEN_LOW,
+	CFG_PEN_HIGH,
 	CFG_COUNT
 }
 
@@ -151,7 +158,7 @@ static const gCfgDef[CFG_COUNT][E_CFG_DEF] =
 	{ CFGC_FACTIONS, "fmax_salary", "Потолок зарплаты ранга, $", 20000, 0, 10000000 },
 	{ CFGC_FACTIONS, "fstate_max_salary", "Потолок зарплаты в госструктуре, $", 3000, 0, 10000000 },
 	{ CFGC_FACTIONS, "arrest_reward", "Полицейскому за звезду при аресте, $", 150, 0, 100000 },
-	{ CFGC_FACTIONS, "jail_per_star", "Минут тюрьмы за звезду", 5, 1, 120 },
+	{ CFGC_FACTIONS, "jail_per_star", "Минут тюрьмы за звезду", 10, 1, 120 },
 	{ CFGC_FACTIONS, "supply_haul", "Армии: за 100 материалов на свой склад, $", 30, 0, 100000 },
 	{ CFGC_FACTIONS, "supply_deliver", "Армии: за 100 материалов другим, $", 50, 0, 100000 },
 	{ CFGC_FACTIONS, "steal_min_army", "Склад армии грабят, если военных в сети", 2, 0, 50 },
@@ -198,7 +205,13 @@ static const gCfgDef[CFG_COUNT][E_CFG_DEF] =
 	{ CFGC_TAX, "tax_income", "Подоходный налог, %", 10, 0, 50 },
 	{ CFGC_TAX, "tax_car", "Налог на машину, ‰ от цены в час", 1, 0, 20 },
 	{ CFGC_TAX, "tax_car_min", "Налог на машину: не меньше, $ в час", 10, 0, 100000 },
-	{ CFGC_TAX, "tax_car_max", "Налог на машину: не больше, $ в час", 500, 0, 1000000 }
+	{ CFGC_TAX, "tax_car_max", "Налог на машину: не больше, $ в час", 500, 0, 1000000 },
+	{ CFGC_PRISON, "pen_kpz", "КПЗ до этапа, мин.", 15, 1, 19 },
+	{ CFGC_PRISON, "pen_jobs", "Заданий за звезду после этапа", 2, 1, 10 },
+	{ CFGC_PRISON, "pen_free_kpz", "Шанс адвоката в КПЗ, %", 50, 0, 100 },
+	{ CFGC_PRISON, "pen_free_prison", "Шанс адвоката в тюрьме, %", 25, 0, 100 },
+	{ CFGC_PRISON, "pen_low", "Шанс избежать ареста при 50-79 очках, %", 2, 0, 100 },
+	{ CFGC_PRISON, "pen_high", "Шанс избежать ареста при 80-100 очках, %", 5, 0, 100 }
 };
 
 static gCfgVal[CFG_COUNT];

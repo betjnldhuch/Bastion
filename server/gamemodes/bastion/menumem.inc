@@ -49,7 +49,7 @@ static stock bool:Dlg_IsExcluded(dialogid)
 {
 	switch (dialogid)
 	{
-		case DIALOG_HELP_RESULTS, DIALOG_GENDER: return true;
+		case DIALOG_HELP_RESULTS, DIALOG_GENDER, DIALOG_PW_TASK: return true;
 	}
 	return false;
 }

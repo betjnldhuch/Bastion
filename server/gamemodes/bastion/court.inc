@@ -5,8 +5,8 @@
 //  /lawyer (цена LAWYER_LICENSE). Адвокат пишет /free [id] [гонорар]
 //  заключённому (КПЗ или тюрьма) со сроком до LAWYER_MAX_TERM минут.
 //  Тот видит окно: гонорар адвокату + залог штату (COURT_BAIL_PER_MIN за
-//  каждую оставшуюся минуту). Согласился и хватило денег — выходит на
-//  свободу. Залог идёт в казну штата. Число выигранных дел копится
+//  каждую оставшуюся минуту). Одна попытка в КПЗ и одна после этапа.
+//  Оплата только при успехе. Число выигранных дел копится
 //  (accounts.lawyer_cases) и видно в /lawyer.
 //
 //  Суд. Заключённый подаёт апелляцию: /appeal [текст] (одна открытая на
@@ -33,6 +33,8 @@ static bool:gLawyer[MAX_PLAYERS];
 static gLawyerCases[MAX_PLAYERS];
 static gFreeFrom[MAX_PLAYERS] = { INVALID_PLAYER_ID, ... };    // какой адвокат предложил
 static gFreeFee[MAX_PLAYERS];
+static gFreeChance[MAX_PLAYERS];
+static gFreeBail[MAX_PLAYERS];
 static gFreeAt[MAX_PLAYERS];            // когда было последнее предложение (gettime)
 static gAppealAt[MAX_PLAYERS];
 static gCaseList[MAX_PLAYERS][COURT_LIST_MAX];  // номера дел в окне /cases
@@ -70,6 +72,12 @@ stock Court_OnLogin(playerid)
 	}
 }
 
+stock Court_EndOffer(playerid)
+{
+	gFreeFrom[playerid] = INVALID_PLAYER_ID;
+	gFreeAt[playerid] = 0;
+}
+
 stock Court_OnDisconnect(playerid)
 {
 	for (new i = 0; i < MAX_PLAYERS; i++) if (gFreeFrom[i] == playerid) gFreeFrom[i] = INVALID_PLAYER_ID;
@@ -103,7 +111,7 @@ static Cmd_Lawyer(playerid)
 	if (gLawyer[playerid])
 	{
 		ShowPlayerDialog(playerid, DIALOG_LAWYER_INFO, DIALOG_STYLE_MSGBOX, "Адвокат",
-			"{FFFFFF}У тебя есть лицензия адвоката.\nВыиграно дел: {FFFF00}%d{FFFFFF}\n\n/free [id] [гонорар] — вытащить заключённого (срок до %d мин.)\nГонорар от $%d до $%d, плюс клиент платит залог штату $%d за минуту срока.\n\nДела больше %d минут решает суд: заключённый пишет /appeal.",
+			"{FFFFFF}У тебя есть лицензия адвоката.\nВыиграно дел: {FFFF00}%d{FFFFFF}\n\n/free [id] [гонорар] — подать ходатайство (до %d мин.)\nПри успехе клиент освобождается, при отказе деньги остаются у него.\nГонорар от $%d до $%d, плюс клиент платит залог штату $%d за минуту срока.\n\nДела больше %d минут решает суд: заключённый пишет /appeal.",
 			"Закрыть", "", gLawyerCases[playerid], LAWYER_MAX_TERM, LAWYER_FEE_MIN, LAWYER_FEE_MAX, COURT_BAIL_PER_MIN, LAWYER_MAX_TERM);
 		return;
 	}
@@ -128,13 +136,13 @@ static Court_BuyLicense(playerid)
 
 static Court_Bail(playerid)
 {
-	return Player[playerid][pJail] * COURT_BAIL_PER_MIN;
+	return Pen_Remaining(playerid) * COURT_BAIL_PER_MIN;
 }
 
 static Cmd_Free(playerid, const params[])
 {
 	if (!gLawyer[playerid]) { SendClientMessage(playerid, COLOR_GREY, "Ты не адвокат. Лицензия: /lawyer"); return; }
-	if (Player[playerid][pJail] > 0) { SendClientMessage(playerid, COLOR_GREY, "Сначала выберись сам."); return; }
+	if (Player[playerid][pJail] > 0 || Admin_IsInAJail(playerid)) { SendClientMessage(playerid, COLOR_GREY, "Сначала выберись сам."); return; }
 	new pos = 0, fee;
 	new target = NextPlayerParam(params, pos);
 	if (target == INVALID_PLAYER_ID || target == playerid || !NextIntParam(params, pos, fee))
@@ -150,13 +158,21 @@ static Cmd_Free(playerid, const params[])
 		return;
 	}
 	if (gettime() - gFreeAt[target] < LAWYER_OFFER_COOLDOWN) { SendClientMessage(playerid, COLOR_GREY, "Этому заключённому недавно уже предлагали защиту. Подожди."); return; }
+	new chance = Pen_DefenseChance(target);
+	if (Admin_IsInAJail(target) || !chance)
+	{
+		SendClientMessage(playerid,COLOR_GREY,"Сейчас защита недоступна или попытка уже использована.");
+		return;
+	}
+	gFreeChance[target] = chance;
+	gFreeBail[target] = Court_Bail(target);
 	gFreeFrom[target] = playerid;
 	gFreeFee[target] = fee;
 	gFreeAt[target] = gettime();
 	new bail = Court_Bail(target);
 	ShowPlayerDialog(target, DIALOG_LAWYER_OFFER, DIALOG_STYLE_MSGBOX, "Адвокат",
-		"{FFFFFF}Адвокат {33CCFF}%s{FFFFFF} (выиграно дел: %d) предлагает вытащить тебя.\n\nОсталось сидеть: %d мин.\nГонорар адвокату: {FFFF00}$%d{FFFFFF}\nЗалог штату: {FFFF00}$%d{FFFFFF}\nИтого: {FFFF00}$%d\n\n{FFFFFF}Согласен?",
-		"Да", "Нет", GetRPName(playerid), gLawyerCases[playerid], Player[target][pJail], fee, bail, fee + bail);
+		"{FFFFFF}Адвокат {33CCFF}%s{FFFFFF} (выиграно дел %d) предлагает защиту.\nШанс освобождения %d%%. Оплата только при успехе.\nОсталось сидеть %d мин.\nГонорар адвокату: {FFFF00}$%d{FFFFFF}\nЗалог штату: {FFFF00}$%d{FFFFFF}\nИтого: {FFFF00}$%d\n\n{FFFFFF}Согласен?",
+		"Да", "Нет", GetRPName(playerid), gLawyerCases[playerid], chance, Pen_Remaining(target), fee, bail, fee + bail);
 	SendClientMessage(playerid, COLOR_WHITE, "Ты предложил защиту %s: гонорар $%d, залог $%d.", GetRPName(target), fee, bail);
 }
 
@@ -166,15 +182,29 @@ static Court_AcceptFree(playerid)
 	gFreeFrom[playerid] = INVALID_PLAYER_ID;
 	if (lawyer == INVALID_PLAYER_ID || !IsPlayerConnected(lawyer) || !gLawyer[lawyer]) { SendClientMessage(playerid, COLOR_GREY, "Адвокат уже ушёл."); return; }
 	if (Player[playerid][pJail] <= 0) return;
+	if (!Player[lawyer][pLogged] || Player[lawyer][pJail] || Admin_IsInAJail(lawyer) || Admin_IsInAJail(playerid)
+		|| Player[playerid][pJail] > LAWYER_MAX_TERM || gettime() - gFreeAt[playerid] > 60
+		|| Pen_DefenseChance(playerid) != gFreeChance[playerid] || Court_Bail(playerid) > gFreeBail[playerid])
+	{
+		SendClientMessage(playerid,COLOR_GREY,"Условия изменились. Нужно новое предложение адвоката.");
+		return;
+	}
 	new bail = Court_Bail(playerid);
 	if (GetMoney(playerid) < fee + bail) { SendClientMessage(playerid, COLOR_GREY, "Не хватает денег: нужно $%d.", fee + bail); SendClientMessage(lawyer, COLOR_GREY, "%s не хватает денег на защиту.", GetRPName(playerid)); return; }
+	new result = Pen_DefenseRoll(playerid,lawyer);
+	if (result <= 0)
+	{
+		SendClientMessage(playerid,COLOR_YELLOW,result ? ("Защита сейчас недоступна. Деньги не списаны.") : ("Защита отклонена. Деньги не списаны. Можно подать апелляцию через /appeal."));
+		SendClientMessage(lawyer,COLOR_GREY,"Освобождение не состоялось. Оплата не взималась.");
+		return;
+	}
 	GiveMoney(playerid, -(fee + bail), "адвокат и залог");
 	GiveMoney(lawyer, fee, "гонорар адвоката");
 	Econ_ToTreasury(bail);
 	gLawyerCases[lawyer]++;
 	Court_SaveLawyer(lawyer);
 	Account_Save(lawyer);
-	new term = Player[playerid][pJail];
+	new term = Pen_Remaining(playerid);
 	Jail_Release(playerid);
 	SendClientMessage(playerid, COLOR_GREEN, "Адвокат %s добился освобождения под залог. Ты на свободе.", GetRPName(lawyer));
 	SendClientMessage(lawyer, COLOR_GREEN, "Дело выиграно: %s на свободе. Гонорар $%d. Всего дел: %d.", GetRPName(playerid), fee, gLawyerCases[lawyer]);
@@ -278,12 +308,12 @@ static Court_Verdict(playerid, caseid, kind)
 		{
 			strcat(verdict, "оправдан");
 			if (target != INVALID_PLAYER_ID) { if (Player[target][pJail] > 0) Jail_Release(target); }
-			else DB_FreeResultSet(DB_ExecuteQuery(gDB, "UPDATE accounts SET jail = 0 WHERE id = %d", dbid));
+			else DB_FreeResultSet(DB_ExecuteQuery(gDB, "UPDATE accounts SET jail = 0, prison = 0 WHERE id = %d", dbid));
 		}
 		case 1:
 		{
 			strcat(verdict, "срок скошен вдвое");
-			if (target != INVALID_PLAYER_ID) { if (Player[target][pJail] > 1) { Player[target][pJail] = (Player[target][pJail] + 1) / 2; Account_Save(target); } }
+			if (target != INVALID_PLAYER_ID) { if (Player[target][pJail] > 1) { Player[target][pJail] = (Player[target][pJail] + 1) / 2; Pen_Adjust(target); Account_Save(target); } }
 			else DB_FreeResultSet(DB_ExecuteQuery(gDB, "UPDATE accounts SET jail = (jail + 1) / 2 WHERE id = %d AND jail > 1", dbid));
 		}
 		default: strcat(verdict, "приговор оставлен в силе");

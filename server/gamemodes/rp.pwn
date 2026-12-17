@@ -123,6 +123,11 @@
 #include "bastion/treasure.inc"
 #include "bastion/keys.inc"
 #include "bastion/fps.inc"
+#include "bastion/prison_map.inc"
+#include "bastion/prison_regime.inc"
+#include "bastion/prison_work.inc"
+#include "bastion/prison_escape.inc"
+#include "bastion/prison_staff.inc"
 #include "bastion/hud.inc"        // свой HUD: панель статуса и спидометр
 #include "bastion/docs.inc"       // документы в сумке: паспорт, медкарта, лицензии
 #include "bastion/phoneapp.inc"   // телефон с приложени€ми: /phone, N
@@ -230,6 +235,7 @@ public OnGameModeExit()
 	{
 		if (!IsPlayerConnected(i)) continue;
 		Spawns_SaveExit(i);
+		if (Player[i][pLogged] && Pen_Enabled()) Pen_Save(i);
 		Account_Save(i);
 	}
 	Fuel_Exit();
@@ -271,7 +277,7 @@ public OnPlayerConnect(playerid)
 public OnPlayerDisconnect(playerid, reason)
 {
 	Log_OnDisconnect(playerid, reason);
-	Law_OnDisconnect(playerid, reason); // метка задержани€: вышел из игры Ч деморган (law.inc)
+	Law_OnDisconnect(playerid, reason); // отметить выход во врем€ задержани€ в журнале (law.inc)
 	AutoMarket_OnDisconnect(playerid);
 	PrivateGarage_Reset(playerid);
 	Treasure_Reset(playerid);
@@ -431,6 +437,7 @@ public OnPlayerTakeDamage(playerid, issuerid, Float:amount, WEAPON:weaponid, bod
 public OnPlayerDeath(playerid, killerid, WEAPON:reason)
 {
 	Spawns_InvalidateExit(playerid);
+	Pen_Interrupted(playerid);
 	Log_OnDeath(playerid, killerid, reason);
 	AC_OnDeath(playerid);
 	Job_Stop(playerid);
@@ -509,6 +516,7 @@ public OnDialogResponse(playerid, dialogid, response, listitem, inputtext[])
 	if (Spawns_LoginPending(playerid)) return 1;
 	if (Player[playerid][pLogged])
 	{
+		if (Pen_Dialog(playerid, dialogid, response, listitem, inputtext)) return 1;
 		if (PrivateGarage_OnDialog(playerid, dialogid, response, listitem)) return 1;
 		if (AutoMarket_OnDialog(playerid, dialogid, response, listitem, inputtext)) return 1;
 		if (Treasure_OnDialog(playerid, dialogid, response)) return 1;
@@ -576,6 +584,11 @@ public OnPlayerEnterRaceCheckpoint(playerid)
 public OnPlayerStateChange(playerid, PLAYER_STATE:newstate, PLAYER_STATE:oldstate)
 {
 	AC_OnStateChange(playerid, newstate);
+	if ((newstate == PLAYER_STATE_DRIVER || newstate == PLAYER_STATE_PASSENGER) && Pen_Escaping(playerid))
+	{
+		Breakout_Fail(playerid,true);
+		return 1;
+	}
 	if (oldstate == PLAYER_STATE_DRIVER && newstate != PLAYER_STATE_DRIVER) Mech_LeftDriverSeat(playerid);
 	if (newstate == PLAYER_STATE_DRIVER)
 	{

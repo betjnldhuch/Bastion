@@ -142,7 +142,7 @@ stock Docs_Sync(playerid)
 	Inv_SetDoc(playerid, INV_SHOOTING, Skills_RecordDate(playerid) > 0);
 }
 
-static bool:Docs_IsFemale(skin)
+stock bool:Docs_IsFemale(skin)
 {
 	for (new i = 0; i < sizeof gDocFemaleSkins; i++) if (gDocFemaleSkins[i] == skin) return true;
 	return false;

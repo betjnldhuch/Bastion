@@ -69,7 +69,7 @@
 #define HEAL_PRICE          Cfg(CFG_HEAL_PRICE) // цена лечения у медика (/heal) (по умолчанию 200, /srvset)
 #define DEBT_TAX            0                // счёт долга: налоги (debts.inc)
 #define DEBT_FINE           1                // счёт долга: штрафы
-#define JAIL_MIN_PER_STAR   Cfg(CFG_JAIL_PER_STAR) // минут тюрьмы за одну звезду розыска (по умолчанию 5, /srvset)
+#define JAIL_MIN_PER_STAR   Cfg(CFG_JAIL_PER_STAR) // минут тюрьмы за одну звезду розыска (по умолчанию 10, /srvset)
 #define ARREST_REWARD       Cfg(CFG_ARREST_REWARD) // премия полицейскому за одну звезду при аресте (по умолчанию 150, /srvset)
 
 // Войны банд (turfs.inc)

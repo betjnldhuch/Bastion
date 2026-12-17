@@ -2,9 +2,7 @@
 //  law.inc — закон: метка задержания, дверь участка, взятка, побег.
 //
 //  Метка задержания: /mark [id] ставит полицейский на смене. Метка висит
-//  MARK_SECONDS. Если игрок с меткой вышел из игры (сам или «вылетел») —
-//  при следующем входе он попадает в деморган: MARK_AJAIL_PER_STAR минут
-//  за каждую звезду розыска, но не меньше MARK_AJAIL_MIN.
+//  MARK_SECONDS. Выход с меткой видят полиция и администрация. Деморган назначает админ.
 //  Наручники меткой не считаются. Повторный /mark снимает метку.
 //
 //  Дверь участка LSPD для заключённых заперта. Открыть её может
@@ -21,8 +19,6 @@
 
 #define MARK_SECONDS            600     // сколько висит метка задержания
 #define MARK_RANGE              30.0    // с какого расстояния её можно поставить
-#define MARK_AJAIL_PER_STAR     10      // минут деморгана за звезду розыска
-#define MARK_AJAIL_MIN          10      // и не меньше этого
 #define CELLDOOR_SECONDS        30      // на сколько /celldoor открывает дверь
 #define ESCAPE_STARS            3       // розыск за побег
 #define BRIBE_MIN               500
@@ -39,6 +35,8 @@ stock Law_OnConnect(playerid)
 	gJailPass[playerid] = 0;
 }
 
+stock Law_ClearPass(playerid) { gJailPass[playerid] = 0; }
+
 stock Law_ClearMark(playerid)
 {
 	gMarkUntil[playerid] = 0;
@@ -53,14 +51,10 @@ stock Law_OnDisconnect(playerid, reason)
 	gJailPass[playerid] = 0;
 	if (!marked || reason == 2 || !Player[playerid][pLogged] || Player[playerid][pJail] > 0) return;
 
-	new minutes = Player[playerid][pWanted] * MARK_AJAIL_PER_STAR;
-	if (minutes < MARK_AJAIL_MIN) minutes = MARK_AJAIL_MIN;
-	Admin_AddAJail(playerid, minutes);
-
 	new name[MAX_PLAYER_NAME], msg[144];
 	GetPlayerName(playerid, name, sizeof name);
-	Admin_LogName("Сервер", 0, "ajail", name, Player[playerid][pDbId], "выход из игры с меткой задержания", minutes);
-	format(msg, sizeof msg, "[Диспетчер] %s вышел из игры с меткой задержания. Деморган: %d мин.", GetRPName(playerid), minutes);
+	Admin_LogName("Сервер", 0, "mark_exit", name, Player[playerid][pDbId], "выход из игры с меткой задержания", Player[playerid][pWanted]);
+	format(msg, sizeof msg, "[Диспетчер] %s вышел из игры с меткой задержания. Розыск %d зв.", GetRPName(playerid), Player[playerid][pWanted]);
 	Faction_MessageLaw(msg);
 }
 
@@ -88,7 +82,7 @@ stock bool:Cmd_Mark(playerid, const params[])
 	if (!IsPlayerNearPlayer(playerid, target, MARK_RANGE)) return SendClientMessage(playerid, COLOR_GREY, "Игрок слишком далеко.");
 
 	gMarkUntil[target] = gettime() + MARK_SECONDS;
-	SendClientMessage(target, COLOR_RED, "Полиция поставила на тебя метку задержания на %d мин. Выйдешь из игры — попадёшь в деморган.", MARK_SECONDS / 60);
+	SendClientMessage(target, COLOR_RED, "Полиция поставила на тебя метку задержания на %d мин. Выход из игры фиксируется в журнале.", MARK_SECONDS / 60);
 	format(msg, sizeof msg, "[Диспетчер] %s поставил метку задержания на %s [%d] (%d мин).", GetRPName(playerid), GetRPName(target), target, MARK_SECONDS / 60);
 	Faction_MessageLaw(msg);
 	return true;
@@ -252,11 +246,13 @@ stock Law_MayLeaveCell(playerid)
 // Из doors.inc: игрок у двери. 1 — можно пройти, 0 — дверь заперта (игроку уже написано).
 stock Law_TryLeave(playerid)
 {
+	if (Prison_IsInmate(playerid) || Admin_IsInAJail(playerid)) return 0;
 	if (Player[playerid][pJail] <= 0) return 1;
 	new now = gettime();
 	if (gJailPass[playerid] > now)
 	{
 		gJailPass[playerid] = 0;
+		Pen_Clear(playerid);
 		Player[playerid][pJail] = 0;
 		Account_Save(playerid);
 		SendClientMessage(playerid, COLOR_GREEN, "Тебя тихо выпустили. Срок снят.");
@@ -264,6 +260,7 @@ stock Law_TryLeave(playerid)
 	}
 	if (gCellOpenUntil > now)
 	{
+		Pen_Clear(playerid);
 		Player[playerid][pJail] = 0;
 		Player[playerid][pWanted] += ESCAPE_STARS;
 		if (Player[playerid][pWanted] > 6) Player[playerid][pWanted] = 6;
@@ -282,7 +279,7 @@ stock Law_TryLeave(playerid)
 // /bribe [id] [сумма] — заключённый предлагает взятку полицейскому рядом
 stock bool:Cmd_Bribe(playerid, const params[])
 {
-	if (Player[playerid][pJail] <= 0) return SendClientMessage(playerid, COLOR_GREY, "Взятку предлагают из камеры: ты не в тюрьме.");
+	if (Prison_IsInmate(playerid) || Admin_IsInAJail(playerid) || Player[playerid][pJail] <= 0) return SendClientMessage(playerid, COLOR_GREY, "Взятку предлагают из камеры: ты не в тюрьме.");
 	new pos = 0, amount;
 	new target = NextPlayerParam(params, pos);
 	if (target == INVALID_PLAYER_ID || target == playerid || !NextIntParam(params, pos, amount))
@@ -305,7 +302,7 @@ stock bool:Cmd_Bribe(playerid, const params[])
 // Из Cmd_Accept (factions.inc): полицейский playerid берёт взятку у заключённого from
 stock Law_AcceptBribe(playerid, from, amount)
 {
-	if (!Faction_IsLaw(Player[playerid][pFaction]) || !Player[playerid][pDuty] || Player[from][pJail] <= 0
+	if (!Faction_IsLaw(Player[playerid][pFaction]) || !Player[playerid][pDuty] || Player[from][pJail] <= 0 || Prison_IsInmate(from) || Admin_IsInAJail(from)
 		|| amount < BRIBE_MIN || !IsPlayerNearPlayer(playerid, from, 5.0))
 	{
 		SendClientMessage(playerid, COLOR_GREY, "Предложение больше не действует.");
