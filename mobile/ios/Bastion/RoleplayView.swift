@@ -266,6 +266,7 @@ struct RoleplayView: View {
     @State private var latestLine: String?
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var orbit: CameraOrbit?
+    @State private var freeCamera = FreeCameraView()
     @State private var dragStart: CameraOrbit?
     @AppStorage("ios.followCamera") private var followCamera = true
     @AppStorage("ios.controls") private var controlSize = 1
@@ -353,7 +354,8 @@ struct RoleplayView: View {
 
     private func updateStick(x: Double, down: Double) {
         guard phase == .active, session.recovery == .playing else { return }
-        // Keep the basis fixed during one drag, even as the player turns.
+        // Follow mode keeps a fixed basis as the character turns. Free mode
+        // retains the screen input until the next movement packet.
         let heading = gestureHeading ?? (followCamera ? orbit?.heading ?? session.state?.heading ?? 0 : 0)
         let intent = WalkIntent(x: x, down: down, cameraHeading: heading)
         if intent == nil && walkingIntent != nil && session.state?.canMove == true {
@@ -522,7 +524,7 @@ struct RoleplayView: View {
         return nearest < reach ? intent.approachingWall(at: Double(nearest)) : intent
     }
 
-    private func runSession() async {
+    @MainActor private func runSession() async {
         var lastPoll = Date.distantPast
         var stoppedForRegion = false
         while !Task.isCancelled {
@@ -575,7 +577,9 @@ struct RoleplayView: View {
                         continue
                     } else {
                         stoppedForRegion = false
-                        guard let world = session.state, let step = walkStep(intent, in: world) else {
+                        let movement = followCamera ? intent : freeCamera.movement(intent)
+                        guard let world = session.state, let movement,
+                              let step = walkStep(movement, in: world) else {
                             resetControls()
                             continue
                         }
@@ -767,7 +771,7 @@ struct RoleplayView: View {
 
     private func playfield(_ world: WorldSnapshot) -> some View {
         ZStack {
-            OnlineWorldViewport(world: world, followCamera: followCamera, gestureHeading: gestureHeading,
+            OnlineWorldViewport(world: world, freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 orbit: orbit, region: localMap.visibleRegion(for: world), models: localMap.models)
                 .ignoresSafeArea()
                 .gesture(cameraPan, including: followCamera ? .all : .subviews)
@@ -1659,8 +1663,19 @@ private struct MapRequest: Hashable {
     let version: Int
     let region: MapRegionKey?
 }
+private final class FreeCameraView {
+    weak var view: SCNView?
+
+    @MainActor func movement(_ input: WalkIntent) -> WalkIntent? {
+        guard let camera = view?.pointOfView else { return nil }
+        let right = camera.presentation.simdWorldTransform.columns.0
+        return input.projected(rightX: Double(right.x), rightZ: Double(right.z))
+    }
+}
+
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
+    let freeCamera: FreeCameraView
     let followCamera: Bool
     let gestureHeading: Double?
     let orbit: CameraOrbit?
@@ -1678,6 +1693,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         view.backgroundColor = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
         rendering.apply(to: view)
         view.allowsCameraControl = !followCamera
+        if !followCamera { freeCamera.view = view }
         view.defaultCameraController.interactionMode = .orbitTurntable
         view.defaultCameraController.target = SCNVector3(0, 0, 0)
         view.accessibilityLabel = "Игроки, транспорт и цели на трёхмерной схеме"

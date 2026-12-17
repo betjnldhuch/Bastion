@@ -589,6 +589,13 @@ struct WalkIntent: Equatable {
         dy = right * sin(yaw) + forward * cos(yaw)
     }
 
+    // SceneKit +Z is south. The screen-right axis remains usable even
+    // when the camera is looking straight down at the map.
+    func projected(rightX: Double, rightZ: Double) -> Self? {
+        guard rightX.isFinite, rightZ.isFinite, hypot(rightX, rightZ) > 0.0001 else { return nil }
+        return Self(x: dx, down: -dy, cameraHeading: atan2(-rightZ, rightX) * 180 / .pi)
+    }
+
     // At 3 m/s the server can keep a direction for 380 ms, plus a final
     // 50 ms tick. Reserve the player's radius even if the stop packet is late.
     private static let travel = 3.0 * (0.38 + 0.05)

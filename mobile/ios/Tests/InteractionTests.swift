@@ -3,6 +3,24 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testHeldStickUsesCurrentFreeCameraBeforeWallProbe() throws {
+        let stick = try XCTUnwrap(WalkIntent(x: 0, down: -0.75))
+        let cases: [(Double, Double, Double, Double)] = [
+            (1, 0, 0, 0.75), (0, -1, -0.75, 0), (-1, 0, 0, -0.75), (0, 2, 0.75, 0)
+        ]
+        for (x, z, east, north) in cases {
+            let step = try XCTUnwrap(stick.projected(rightX: x, rightZ: z))
+            XCTAssertEqual(step.dx, east, accuracy: 1e-8)
+            XCTAssertEqual(step.dy, north, accuracy: 1e-8)
+            XCTAssertEqual(step.probeLength, stick.probeLength, accuracy: 1e-8)
+            XCTAssertNil(step.approachingWall(at: 0.2))
+        }
+        let strafe = try XCTUnwrap(WalkIntent(x: 1, down: 0)?.projected(rightX: 0, rightZ: -1))
+        XCTAssertEqual(strafe.dy, 1, accuracy: 1e-8)
+        XCTAssertNil(stick.projected(rightX: .nan, rightZ: 1))
+        XCTAssertNil(stick.projected(rightX: 0, rightZ: 0))
+    }
+
     func testStrideTracksTravelAndIgnoresCameraRefresh() {
         var gait = WalkingPhase()
         XCTAssertEqual(gait.update(x: 0, y: 0, reset: false), .stand)
