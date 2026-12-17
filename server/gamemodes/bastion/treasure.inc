@@ -33,7 +33,7 @@ stock Treasure_Init()
 	for (new i; i < sizeof gDigSites; i++)
 	{
 		new Float:x = gDigSites[i][0], Float:y = gDigSites[i][1], Float:z = gDigSites[i][2];
-		gDigMk[i] = Marker_Create(MK_TREASURE,i+1,gDigNames[i],1239,x,y,z,0,0,GPS_FUN);
+		gDigMk[i] = Marker_Create(MK_TREASURE,i+1,gDigNames[i],1242,x,y,z,0,0,GPS_FUN);
 		Marker_SetLabel(gDigMk[i],"Поиск кладов\n{FFFFFF}Прокат и скупка • ALT или /treasure",COLOR_YELLOW,20.0);
 	}
 }

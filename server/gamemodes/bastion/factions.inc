@@ -5819,3 +5819,22 @@ stock RegionalOrgs_Init()
 		printf("[Factions] Failed to seed type %d", gRegionalBases[i][rbType]);
 	}
 }
+
+// Только раздевалки из новой расстановки. Номера фракций выбираются при миграции.
+stock RegionalOrgs_Icon(ref,const name[],Float:x,Float:y,Float:z)
+{
+	if (ref < FACTION_BUILTIN || ref >= MAX_FACTIONS) return -1;
+	for (new i; i < sizeof gRegionalBases; i++)
+	{
+		if (Faction[ref][fType] != gRegionalBases[i][rbType] || strcmp(name,gRegionalBases[i][rbName])) continue;
+		if (floatabs(x-gRegionalBases[i][rbX]) > 0.01 || floatabs(y-gRegionalBases[i][rbY]) > 0.01 || floatabs(z-gRegionalBases[i][rbZ]) > 0.01) continue;
+		switch (gRegionalBases[i][rbType])
+		{
+			case FTYPE_GOV: return 8;     // мэрия
+			case FTYPE_CIVIL: return 23;  // СМИ
+			case FTYPE_PRISON: return 30; // звезда
+			case FTYPE_FIRE: return 11;   // грузовая машина
+		}
+	}
+	return -1;
+}

@@ -54,3 +54,16 @@ stock bool:District_Gps(playerid, const markers[], count, const title[])
 	Gps_SetPoint(playerid,x,y,z,title);
 	return true;
 }
+
+stock District_BusinessIcon(kind)
+{
+	switch (kind)
+	{
+		case BIZ_BAR, BIZ_CLUB: return 49;
+		case BIZ_GUNS: return 6;
+		case BIZ_CASINO: return 25;
+		case BIZ_FUEL: return 13;
+		case BIZ_FASTFOOD: return 10;
+	}
+	return 24;
+}

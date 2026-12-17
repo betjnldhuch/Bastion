@@ -255,6 +255,22 @@ static const gCityProperties[][E_CITY_PROPERTY] =
 	{ "v2-1014_-939", "АЗС Mulholland", 6, 400000, 1014.000, -939.000, 42.180 }
 };
 
+// ID на обновлённой базе отличаются. Ищем только новые фасады по исходным координатам.
+// Сохранённые в /markers настройки загружаются поверх этих значений.
+stock CityProperty_Icon(type,const name[],Float:x,Float:y,Float:z)
+{
+	for (new i; i < sizeof gCityProperties; i++)
+	{
+		if (floatabs(x-gCityProperties[i][cpX]) > 0.01 || floatabs(y-gCityProperties[i][cpY]) > 0.01 || floatabs(z-gCityProperties[i][cpZ]) > 0.01) continue;
+		if (strfind(gCityProperties[i][cpKey],"v2-") != 0) continue;
+		if (type == MK_HOUSE && !gCityProperties[i][cpName][0])
+			return gCityProperties[i][cpPrice] >= 1200000 ? 32 : 31;
+		if (type == MK_BIZ && !strcmp(gCityProperties[i][cpName],name))
+			return District_BusinessIcon(gCityProperties[i][cpType]);
+	}
+	return type == MK_HOUSE ? 31 : 24;
+}
+
 stock bool:CityProperty_Exec(const query[])
 {
 	new DBResult:r = DB_ExecuteQuery(gDB, "%s", query);
