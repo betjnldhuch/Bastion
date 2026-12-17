@@ -202,12 +202,17 @@ struct LauncherView: View {
         if wide {
             let gap = max(16, width * 0.022)
             let right = width * (settings ? 0.45 : 0.425)
-            HStack(alignment: .top, spacing: gap) {
-                Group {
-                    if settings { options }
-                    else { newsPanel(height: min(154, max(72, height * 0.27))) }
-                }.frame(width: width - gap - right, alignment: .leading)
-                servers.frame(width: right, alignment: .leading)
+            if settings {
+                SettingsColumns(width: width, right: right, gap: gap) {
+                    options
+                    servers
+                }
+            } else {
+                HStack(alignment: .top, spacing: gap) {
+                    newsPanel(height: min(154, max(72, height * 0.27)))
+                        .frame(width: width - gap - right, alignment: .leading)
+                    servers.frame(width: right, alignment: .leading)
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 18) {
@@ -278,6 +283,7 @@ struct LauncherView: View {
                 }
             }
             if settings || store.choices.isEmpty {
+                if settings { Spacer(minLength: 0) }
                 addressPanel
             } else if store.current != nil {
                 MapFilesButton(map: store.map, location: .launcher).id(store.selection)
@@ -376,6 +382,28 @@ struct LauncherView: View {
                 }.disabled(store.updating || store.isProbing)
             }.font(.subheadline).frame(minHeight: 40)
         }
+    }
+}
+
+// A vertical ScrollView proposes no height. Measure both columns first
+// so the address form can align with the bottom of the settings panel.
+private struct SettingsColumns: Layout {
+    let width: CGFloat
+    let right: CGFloat
+    let gap: CGFloat
+    private var left: CGFloat { width - gap - right }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let controls = subviews[0].sizeThatFits(.init(width: left, height: nil))
+        let servers = subviews[1].sizeThatFits(.init(width: right, height: nil))
+        return CGSize(width: width, height: max(controls.height, servers.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, anchor: .topLeading,
+                          proposal: .init(width: left, height: nil))
+        subviews[1].place(at: CGPoint(x: bounds.maxX - right, y: bounds.minY), anchor: .topLeading,
+                          proposal: .init(width: right, height: bounds.height))
     }
 }
 

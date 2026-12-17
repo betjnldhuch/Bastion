@@ -167,9 +167,14 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(app.buttons["launcher.downloadGameCache"].isHittable)
         capture("settings")
         let files = app.buttons["settings.files"]
-        for _ in 0..<3 where !files.exists || !files.isHittable { app.swipeUp() }
+        let reset = app.buttons["resetServers"]
+        let custom = app.buttons["chooseServer"]
+        for _ in 0..<3 where !files.exists || !files.isHittable || !reset.exists || !reset.isHittable || !custom.exists || !custom.isHittable {
+            app.swipeUp()
+        }
         XCTAssertTrue(files.isHittable)
-        XCTAssertTrue(app.buttons["resetServers"].exists)
+        XCTAssertTrue(reset.isHittable)
+        XCTAssertTrue(custom.isHittable)
         XCTAssertTrue(app.textFields["nickname"].isHittable)
         XCTAssertTrue(online.isHittable)
         capture("settings-scroll")
