@@ -73,15 +73,18 @@ public class BastionWebUi {
 
     private String pendingHud;
 
-    /** Called on the UI thread. Air under water 0..100, -1 hides the line (native CWidgetPlayerInfo). */
-    public void breath(int pct) {
-        if (web == null || !pageReady) return;
-        web.evaluateJavascript("window.BastionUI && BastionUI.breath && BastionUI.breath(" + pct + ")", null);
+    private String pendingInfo;
+
+    /** Native weapon/oxygen/wanted changes can arrive while the page is still loading. */
+    public void playerInfo(int type, int clip, int total, int air, int wanted) {
+        String js = "window.BastionUI && BastionUI.playerInfo(" + type + "," + clip + "," + total + "," + air + "," + wanted + ")";
+        if (pageReady) web.evaluateJavascript(js, null);
+        else pendingInfo = js;
     }
 
     private void updateVisibility() {
         if (web == null) return;
-        web.setVisibility(hudOn || (shown && !paused) ? View.VISIBLE : View.GONE);
+        web.setVisibility(!paused && (hudOn || shown) ? View.VISIBLE : View.GONE);
     }
 
     /** Called on the UI thread. A "[ui:NAME]" window with JSON data from ui.inc. */
@@ -141,7 +144,7 @@ public class BastionWebUi {
         if (imm != null) imm.hideSoftInputFromWindow(web.getWindowToken(), 0);
     }
 
-    /** Keep the status panel visible over the map and hide interactive windows. */
+    /** Clear the map of overlays, retaining open dialogs for resume. */
     public void setPaused(boolean paused) {
         this.paused = paused;
         if (web != null) {
@@ -180,6 +183,10 @@ public class BastionWebUi {
                 if (pendingHud != null) {
                     view.evaluateJavascript(pendingHud, null);
                     pendingHud = null;
+                }
+                if (pendingInfo != null) {
+                    view.evaluateJavascript(pendingInfo, null);
+                    pendingInfo = null;
                 }
                 if (pendingJs != null) {
                     view.evaluateJavascript(pendingJs, null);

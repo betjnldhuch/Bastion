@@ -354,6 +354,7 @@ replace_exact(base, "    public static GameActivityBase getInstance() {", """   
                 if (!storage.endsWith("/")) storage = storage + "/";
                 bastionStorage = storage;
                 android.system.Os.setenv("BASTION_GTA_STORAGE", storage, true);
+                com.gta.game.BastionPause.exportGraphics(this);
                 Log.i(TAG, "[Bastion] BASTION_GTA_STORAGE = " + storage);
             }
         } catch (Exception e) {
@@ -536,11 +537,21 @@ shutil.copy2(gloss, main / "jniLibs/arm64-v8a/libGlossHook.so")
 #    The answer goes back as a normal dialog response.
 # ---------------------------------------------------------------------------
 samp_java = main / "java/com/gta/game/SAMP.java"
+shutil.copy2(Path(__file__).resolve().parent / "java/BastionPause.java", samp_java.parent / "BastionPause.java")
 shutil.copy2(Path(__file__).resolve().parent / "java/BastionWebUi.java", samp_java.parent / "BastionWebUi.java")
 replace_exact(samp_java, """    private DialogManager mDialog;
 """, """    private DialogManager mDialog;
     private BastionWebUi mWebUi;
+    private BastionPause mBastionPause;
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (mBastionPause != null && mBastionPause.back(event)) return true;
+        return super.dispatchKeyEvent(event);
+    }
 """)
+replace_exact(samp_java, "            initializeSAMP();\n",
+              "            initializeSAMP();\n            mBastionPause = new BastionPause(this);\n")
 replace_exact(samp_java, """        runOnUiThread(() -> { this.mDialog.show(dialogId, dialogTypeId, caption, content, leftBtnText, rightBtnText); });""",
 """        runOnUiThread(() -> {
             if (BastionWebUi.wants(caption)) {
@@ -919,6 +930,7 @@ replace_exact(samp_java, """        mWebUi      = new BastionWebUi(this, mDialog
 replace_exact(samp_java, """                mWebUi.setPaused(pause);
 """, """                mWebUi.setPaused(pause);
                 mSystemInput.setPaused(pause);
+                if (mBastionPause != null) mBastionPause.setPaused(pause);
 """)
 jni_h = cpp / "java/jniutil.h"
 replace_exact(jni_h, "\tvoid ShowEditObject();\n", "\tvoid ShowEditObject();\n\tbool ShowSystemInput();\n\tjmethodID s_showSystemInput = nullptr;\n")
@@ -1039,8 +1051,8 @@ replace_exact(cpp / "net/netrpc.cpp", "	stringCompressor->DecodeString(szMessage
 # 16. Own HUD panel (hud.inc -> assets/ui/index.html, BastionUI.hud). The server
 #     sends a hidden dialog "[hud]" with JSON (health, armour, hunger, cash, bank)
 #     only while no other dialog is open. Java passes it to the page without
-#     touching the open window; native code stops drawing the stock health/armour
-#     bars and money (cpp/bastion_hud.cpp). {"off":1} (/hud) brings them back.
+#     touching the open window. Native code replaces the stock player info
+#     widget. {"off":1} (/hud) hides both.
 # ---------------------------------------------------------------------------
 hooks_cpp = cpp / "game/hooks.cpp"
 replace_exact(hooks_cpp, "void InstallHooks()\n", read(patch_dir / "bastion_hud.cpp") + "\nvoid InstallHooks()\n")
@@ -1051,35 +1063,37 @@ replace_exact(hooks_cpp, """    CHook::InlineHook("_ZN4CHud14DrawCrossHairsEv", 
 replace_exact(cpp / "net/netrpc.cpp", """	if (!strcmp(szTitle, "[bastion:rec]"))
 """, """	if (!strncmp(szTitle, "[hud]", 5))
 	{
-		extern volatile bool g_bastionHud;
-		g_bastionHud = strstr(szMessage, "\\"off\\"") == nullptr;   // the page draws health, armour and money
+		extern void BastionHudMode(bool);
+		BastionHudMode(strstr(szMessage, "\\"off\\"") == nullptr);
 	}
 	if (!strcmp(szTitle, "[bastion:rec]"))
 """)
-replace_exact(jni_h, "\tbool ShowSystemInput();\n", "\tbool ShowSystemInput();\n\tvoid SetBreath(int pct);\n\tjmethodID s_bastionBreath = nullptr;\n")
+replace_exact(cpp / "game/game.cpp", "    if (level > 6) level = 6;\n",
+              "    if (level > 6) level = 6;\n    extern void BastionWanted(int);\n    BastionWanted(level);\n")
+replace_exact(jni_h, "\tbool ShowSystemInput();\n", "\tbool ShowSystemInput();\n\tbool SetPlayerInfo(int, int, int, int, int);\n\tjmethodID s_bastionInfo = nullptr;\n")
 replace_exact(jni_cpp, """    if (env->ExceptionCheck()) { env->ExceptionClear(); s_showSystemInput = nullptr; }
 """, """    if (env->ExceptionCheck()) { env->ExceptionClear(); s_showSystemInput = nullptr; }
-    s_bastionBreath = env->GetMethodID(clas, "bastionBreath", "(I)V");
-    if (env->ExceptionCheck()) { env->ExceptionClear(); s_bastionBreath = nullptr; }
+    s_bastionInfo = env->GetMethodID(clas, "bastionInfo", "(IIIII)V");
+    if (env->ExceptionCheck()) { env->ExceptionClear(); s_bastionInfo = nullptr; }
 """)
 write(jni_cpp, read(jni_cpp) + """
-// Bastion: air under water for the HUD page (BastionUI.breath), -1 hides it.
-void CJavaWrapper::SetBreath(int pct)
+bool CJavaWrapper::SetPlayerInfo(int type, int clip, int total, int air, int wanted)
 {
-    if (!s_bastionBreath) return;
+    if (!s_bastionInfo) return false;
     JNIEnv* env = GetEnv();
-    if (!env) return;
-    env->CallVoidMethod(activity, s_bastionBreath, pct);
-    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (!env) return false;
+    env->CallVoidMethod(activity, s_bastionInfo, type, clip, total, air, wanted);
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return false; }
+    return true;
 }
 """)
-replace_exact(samp_java, """    /** Bastion: called from native Keyboard::show.""", """    /** Bastion: called from native CWidgetPlayerInfo (breath bar under water), -1 hides it. */
-    public void bastionBreath(int pct) {
-        runOnUiThread(() -> mWebUi.breath(pct));
+replace_exact(samp_java, """    /** Bastion: called from native Keyboard::show.""", """    public void bastionInfo(int type, int clip, int total, int air, int wanted) {
+        runOnUiThread(() -> mWebUi.playerInfo(type, clip, total, air, wanted));
     }
 
     /** Bastion: called from native Keyboard::show.""")
-replace_exact(samp_java, """            if (BastionWebUi.wants(caption)) {""", """            if (BastionWebUi.isHud(caption)) {
+replace_exact(samp_java, """            if (BastionWebUi.wants(caption)) {""", """            if (mLoadingScreen != null) mLoadingScreen.hide();
+            if (BastionWebUi.isHud(caption)) {
                 this.mWebUi.hud(content);   // HUD data, not a window: the open dialog stays
                 return;
             }
@@ -1111,8 +1125,7 @@ replace_exact(cpp / "CMakeLists.txt", """target_link_libraries(samp
         z
 """)
 
-# Keep the branded Android loading screen over the game until native init has
-# completed. The native splash underneath has no stock SA-MP artwork.
+# The Android loading view covers both engine startup and the connection.
 loading_art = main / "res/drawable-nodpi/bastion_loading.jpg"
 loading_art.parent.mkdir(parents=True, exist_ok=True)
 shutil.copy2(Path(__file__).resolve().parents[2] / "launcher/source/loadscreens/grove_night.jpg", loading_art)
@@ -1130,11 +1143,43 @@ replace_exact(loading_layout, """        app:layout_constraintVertical_bias="0.3
 replace_exact(loading_layout, '        android:indeterminate="true"\n',
               '        android:indeterminate="true"\n        android:indeterminateTint="#FF9A40"\n        android:layout_marginBottom="28dp"\n')
 replace_exact(loading_layout, '        app:layout_constraintTop_toBottomOf="@+id/imageView3" />', '        />')
+replace_exact(loading_layout, "    <ProgressBar", """    <TextView
+        android:id="@+id/bastionStage"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="#DF10151D"
+        android:textColor="#FFFFA050"
+        android:fontFamily="sans-serif-medium"
+        android:textSize="14sp"
+        android:letterSpacing="0.06"
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="10dp"
+        android:layout_marginBottom="6dp"
+        app:layout_constraintBottom_toTopOf="@id/progressBar2"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <ProgressBar""")
 loading_java = samp_java.parent / "ui/LoadingScreen.java"
 loading_source = read(loading_java)
 replace_exact(loading_java, loading_source[loading_source.index("    private Handler handler;"):loading_source.index("    public LoadingScreen(")], "")
 loading_source = read(loading_java)
-replace_exact(loading_java, loading_source[loading_source.index("        initializeViews();"):loading_source.index("    public void hide()")], "    }\n\n")
+replace_exact(loading_java, loading_source[loading_source.index("        initializeViews();"):loading_source.index("    public void hide()")], r"""
+        mainLayout.setClickable(true);
+        stage = mainLayout.findViewById(R.id.bastionStage);
+        stage.setText("BASTION    /    \u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043c\u0438\u0440\u0430");
+    }
+
+    private android.widget.TextView stage;
+    private final Runnable timeout = this::hide;
+
+    public void connecting() {
+        stage.setText("BASTION    /    \u041f\u043e\u0434\u043a\u043b\u044e\u0447\u0435\u043d\u0438\u0435");
+        mainLayout.removeCallbacks(timeout);
+        mainLayout.postDelayed(timeout, 12000);
+    }
+
+""")
 replace_exact(loading_java, """        if (handler != null && progressRunnable != null) {
             handler.removeCallbacks(progressRunnable);
         }
@@ -1145,8 +1190,38 @@ replace_exact(loading_java, """            progress = 0;
             startProgressAnimation();
 """, "")
 replace_exact(loading_java, "        handler = null;\n        progressRunnable = null;\n", "")
-replace_exact(cpp / "main.cpp", "\t\tpGame->SetMaxStats();\n",
-              "\t\tpGame->SetMaxStats();\n\t\tif (pJavaWrapper) pJavaWrapper->HideLoadingScreen();\n")
+replace_exact(loading_java, "            mainLayout.setVisibility(View.GONE);",
+              "            mainLayout.removeCallbacks(timeout);\n            mainLayout.setVisibility(View.GONE);")
+replace_exact(samp_java, "    private void showLoadingScreen() { }", """    private void showLoadingScreen() {
+        runOnUiThread(() -> mLoadingScreen.connecting());
+    }""")
+netgame = cpp / "net/netgame.cpp"
+replace_exact(netgame, """	//pJavaWrapper->HideLoadingScreen();
+
+	const char* sampVer = SAMP_VERSION;
+	if (pUI)
+	    pUI->chat()->addDebugMessage(localisation_started);""",
+              "\tif (pJavaWrapper) pJavaWrapper->ShowLoadingScreen();")
+replace_exact(netgame, '\t\tif (pUI) pUI->chat()->addDebugMessage("Connecting to Server...");',
+              '\t\tLog("Bastion: connecting");')
+replace_exact(netgame, '\tif (pUI) pUI->chat()->addDebugMessage("Connected. Joining the game...");',
+              '\tLog("Bastion: joining");')
+for callback in ("ConnectAttemptFailed", "NoFreeIncomingConnections", "DisconnectionNotification",
+                 "FailedInitializeEncription", "ConnectionBanned", "InvalidPassword", "ConnectionLost"):
+    declaration = f"void CNetGame::Packet_{callback}(Packet *pkt)\n{{\n"
+    replace_exact(netgame, declaration, declaration + "\tif (pJavaWrapper) pJavaWrapper->HideLoadingScreen();\n")
+replace_exact(cpp / "net/netrpc.cpp", "void DisableAutoAim();\n",
+              '#include "java/jniutil.h"\nextern CJavaWrapper* pJavaWrapper;\nvoid DisableAutoAim();\n')
+replace_exact(cpp / "net/netrpc.cpp", "\tpNetGame->SetGameState(GAMESTATE_CONNECTED);\n",
+              "\tpNetGame->SetGameState(GAMESTATE_CONNECTED);\n\tif (pJavaWrapper) pJavaWrapper->HideLoadingScreen();\n")
+replace_exact(cpp / "main.cpp", "\t\tif (bDebug)\n\t\t{\n            CCamera&",
+              "\t\tif (bDebug)\n\t\t{\n            if (pJavaWrapper) pJavaWrapper->HideLoadingScreen();\n            CCamera&")
+replace_exact(cpp / "gui/gui.cpp", """    Label* d_label1;
+
+    d_label1 = new Label(cryptor::create("SA:MP 2.11 (arm64-v8a)").decrypt(), ImColor(1.0f, 1.0f, 1.0f), true, UISettings::fontSize() / 3);
+    this->addChild(d_label1);
+    d_label1->setPosition(ImVec2(3.0, 3.0));
+""", "")
 native_splash = cpp / "gui/samp_widgets/splashscreen.cpp"
 splash_source = read(native_splash)
 replace_exact(native_splash, splash_source[splash_source.index("\tint x = rand() % 2;"):splash_source.index("\tm_progressBar =")], "")
@@ -1302,5 +1377,36 @@ label_source = read(label_cpp)
 if label_source.count("0xBBA8D0") != 2:
     raise SystemExit("textlabelpool.cpp: expected two old camera addresses")
 write(label_cpp, label_source.replace("0xBBA8D0", "0x9F86F8"))
+
+# 24. Startup renderer settings and adjustable local analog axes.
+shutil.copy2(patch_dir / "bastion_profiles.h", cpp / "game/bastion_profiles.h")
+replace_exact(hooks_cpp, "void ApplyFPSPatch(uint8_t fps);\n",
+              '#include "bastion_profiles.h"\nvoid ApplyFPSPatch(uint8_t fps);\n')
+replace_exact(hooks_cpp, "    ApplyFPSPatch(120);", "    ApplyFPSPatch(Bastion::fpsLimit());")
+pad = cpp / "game/pad.cpp"
+replace_exact(pad, "PAD_KEYS LocalPlayerKeys;\n", """#include <atomic>
+#include "bastion_profiles.h"
+
+static std::atomic<unsigned> bastionAxes{100u | (100u << 8)};
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_gta_game_BastionPause_configure(JNIEnv*, jclass, jint walk, jint steering, jint dead)
+{
+    if (walk < 50 || walk > 150 || steering < 50 || steering > 150 || dead < 0 || dead > 25) return;
+    bastionAxes.store(walk | (steering << 8) | (dead << 16), std::memory_order_relaxed);
+}
+
+static int16_t BastionAxis(int16_t value, bool driving)
+{
+    unsigned settings = bastionAxes.load(std::memory_order_relaxed);
+    return Bastion::axis(value, (settings >> (driving ? 8 : 0)) & 255, settings >> 16);
+}
+
+PAD_KEYS LocalPlayerKeys;
+""")
+for method, axis, driving in (("GetPedWalkLeftRight", "LR", "false"), ("GetPedWalkUpDown", "UD", "false"),
+                              ("GetSteeringLeftRight", "LR", "true"), ("GetSteeringUpDown", "UD", "true")):
+    replace_exact(pad, f"LocalPlayerKeys.wKey{axis} = CPad__{method}(thiz);",
+                  f"LocalPlayerKeys.wKey{axis} = BastionAxis(CPad__{method}(thiz), {driving});")
 
 print("SAMP-Mobile prepared for Bastion: library module, Bastion storage, :game process, no Firebase.")

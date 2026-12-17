@@ -356,8 +356,7 @@ button { font: inherit; cursor: pointer; }
   .doc-photo, .doc-chart { width: 78px; height: 98px; } .doc-fields { gap: 5px 12px; grid-template-columns: 1fr 1fr 1fr; } .doc-fields .v { font-size: 13px; } .doc-fields .v.big { font-size: 15px; }
   .doc-mrz { display: none; } .doc-foot { padding: 8px 16px 10px; } .doc-foot .btn { height: 38px; } }
 @media (max-width: 440px) { .doc-body { flex-direction: column; align-items: center; } .doc-fields { width: 100%; } }
-/* --- HUD: панель справа сверху (BastionUI.hud, данные — hud.inc). Телефон: сразу под стандартным значком оружия
-   (он же кнопка смены оружия). ПК: значок и патроны рисуем в самой панели (BastionUI.weapon), стандартные спрятаны --- */
+/* Панель статуса Bastion. Оружие, патроны и воздух поступают из игры. */
 #hud { position: fixed; top: 14.5vh; right: 1.6vw; width: 196px; display: none; pointer-events: none;
   background: linear-gradient(180deg, rgba(27,30,35,.88), rgba(20,22,26,.86)); border: 1px solid var(--line);
   border-radius: 12px; padding: 9px 11px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.45); overflow: hidden; }
@@ -394,6 +393,12 @@ body.paused #root { display: none; }
 #hud .ln.breath.low .v { color: var(--red); }
 @keyframes pulse { 50% { opacity: .35 } }
 @media (max-height: 420px) { #hud { top: 24vh; width: 170px; padding: 7px 9px 8px; } #hud .ln { height: 19px; } #hud .money { font-size: 13px; } }
+#hud.mobile { top: max(2vh, env(safe-area-inset-top)); right: max(1.6vw, env(safe-area-inset-right));
+  transform-origin: top right; transform: scale(clamp(.70, var(--hud-scale, 1), 1)); }
+#hud.mobile .ln.wpn { flex-direction: row-reverse; gap: 6px; }
+#hud.mobile .ln.wpn img { margin: -9px -4px -9px 0; }
+#h-wanted { font-size: 12px; color: #ffad58; letter-spacing: .2em; text-align: right; }
+#h-wanted:empty { display: none; }
 /* ---- Телефон (/phone, phoneapp.inc). Графика: ui/phone/ (frame.png, app_*.png, wall_*.jpg), нет файла — CSS и эмодзи ---- */
 #root.phone-mode { background: radial-gradient(ellipse at 80% 60%, rgba(8,9,12,.25), rgba(8,9,12,.05)); justify-content: flex-end; padding: 12px 6vw 12px 12px; }
 @media (max-aspect-ratio: 1/1) { #root.phone-mode { justify-content: center; padding: 12px; } }
@@ -591,6 +596,7 @@ body.paused #root { display: none; }
 <div id="hud">
   <div class="hd"><span class="brand">BASTION RP</span><span class="who">ID <b id="h-id">0</b> · ур. <b id="h-lvl">1</b></span></div>
   <div class="ln wpn"><img id="h-wimg" alt=""><span class="am" id="h-wam"></span></div>
+  <div id="h-wanted"></div>
   <div class="ln hp"><span class="ico" data-k="hp"></span><span class="bar"><i id="h-hp"></i></span><span class="v" id="h-hpv">0</span></div>
   <div class="ln arm"><span class="ico" data-k="armor"></span><span class="bar"><i id="h-arm"></i></span><span class="v" id="h-armv">0</span></div>
   <div class="ln breath"><span class="ico" data-k="breath"></span><span class="bar"><i id="h-breath"></i></span><span class="v" id="h-breathv">0</span></div>
@@ -1790,7 +1796,7 @@ function vipImg(level, cls) {
     hud.classList.add('on');
   };
 
-  // Оружие в руках (только ПК, bastion_ui.asi): BastionUI.weapon(тип, в обойме, всего), -1 — убрать строку.
+  // Оружие в руках. BastionUI.weapon(тип, в обойме, всего), -1 — убрать строку.
   // Значки — ui/weapons/<модель>.png, те же, что в HUD игры и в выписке тира.
   var WPN = ['fist', 'brassknuckle', 'golfclub', 'nitestick', 'knifecur', 'bat', 'shovel', 'poolcue', 'katana', 'chnsaw',
     'gun_dildo1', 'gun_dildo2', 'gun_vibe1', 'gun_vibe2', 'flowera', 'gun_cane', 'grenade', 'teargas', 'molotov', '', '', '',
@@ -1820,6 +1826,19 @@ function vipImg(level, cls) {
     hudBar('h-breath', p, 100, p <= 20 ? 'var(--red)' : '#4fc3f7'); setText('h-breathv', p + '%');
     breathLn.classList.toggle('low', p <= 20);
     breathLn.classList.add('on');
+  };
+
+  // На Android сохраняется область смены оружия в правом верхнем углу.
+  window.BastionUI.playerInfo = function (type, clip, total, air, wanted) {
+    if (!hud.classList.contains('mobile')) {
+      hud.classList.add('mobile');
+      var fitHud = function () { hud.style.setProperty('--hud-scale', String(innerHeight / 500)); };
+      fitHud();
+      addEventListener('resize', fitHud);
+    }
+    window.BastionUI.weapon(type, clip, total);
+    window.BastionUI.breath(air);
+    setText('h-wanted', '★★★★★★'.slice(0, Math.max(0, Math.min(6, wanted))));
   };
 
   // ПК (bastion_ui.asi): крупнее на больших экранах, Esc закрывает окно

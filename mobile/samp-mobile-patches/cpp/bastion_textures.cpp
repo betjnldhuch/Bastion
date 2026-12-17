@@ -16,6 +16,7 @@
 #include <ctype.h>
 #include <string>
 #include <unordered_map>
+#include "bastion_profiles.h"
 
 static std::unordered_map<std::string, RwTexture*> s_bastionTex;
 static bool s_bastionTexLoaded = false;
@@ -45,6 +46,20 @@ static RwTexture* BastionTexFromFile(const char* path, const std::string& name)
             && uncompress((Bytef*)&rgba[0], &outLen, (const Bytef*)packed.data(), packed.size()) == Z_OK
             && outLen == rgba.size())
         {
+            // Preserve the map, radar and weapon art at their authored sizes and colours.
+            if (!name.starts_with("radar") && !name.ends_with("icon") && !name.starts_with("hud")) {
+                static const unsigned limit = Bastion::textureLimit();
+                static const bool grade = [] {
+                    const char* value = std::getenv("BASTION_GRADE");
+                    return !value || std::strcmp(value, "0") != 0;
+                }();
+                auto* pixels = reinterpret_cast<uint8_t*>(rgba.data());
+                Bastion::reduce(pixels, w, h, limit);
+                if (grade) {
+                    static const Bastion::Grade remaster;
+                    remaster.apply(pixels, w * h);
+                }
+            }
             RwImage* img = RwImageCreate(w, h, 32);
             if (img && RwImageAllocatePixels(img))
             {
