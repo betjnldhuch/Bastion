@@ -564,7 +564,7 @@ struct RoleplayView: View {
                 } else {
                     connection
                 }
-                MapFilesButton(map: localMap, details: true)
+                MapFilesButton(map: localMap, location: .game)
                     .disabled(session.state == nil && session.busy)
                 if !session.message.isEmpty { Text(session.message).font(.callout).foregroundStyle(.orange) }
             }.frame(maxWidth: 640, alignment: .leading).padding().frame(maxWidth: .infinity)

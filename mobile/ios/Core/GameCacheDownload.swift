@@ -19,7 +19,7 @@ enum CacheTransferError: LocalizedError {
     }
 }
 
-struct GameCachePackage: Sendable, Equatable {
+struct GameCachePackage: Equatable {
     let url: URL
     let offset, bytes, sourceBytes, unpackedBytes: Int64
     let sha256: String

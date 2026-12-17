@@ -185,7 +185,7 @@ struct LauncherView: View {
                 }.buttonStyle(.plain)
                  .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            if store.current != nil { MapFilesButton(map: store.map, details: false) }
+            if store.current != nil { MapFilesButton(map: store.map, location: .launcher) }
         }
     }
 
@@ -302,8 +302,20 @@ private struct MapLaunchLock: ViewModifier {
 }
 
 struct MapFilesButton: View {
+    enum Location { case launcher, settings, game }
     @ObservedObject var map: LocalMapSession
-    let details: Bool
+    let location: Location
+    private var details: Bool { location != .launcher }
+
+    // The launcher remains in the accessibility tree beneath a full-screen cover.
+    private func identifier(_ action: String) -> String {
+        switch location {
+        case .launcher: return "launcher." + action
+        case .settings: return "settings." + action
+        case .game: return action
+        }
+    }
+
     @State private var choosing = false
     @State private var archive = true
     @State private var errorText = ""
@@ -325,7 +337,7 @@ struct MapFilesButton: View {
                         Spacer()
                         Button(progress.isCancelled ? "Отмена…" : "Отменить") { progress.cancel() }
                             .buttonStyle(.borderless).disabled(progress.isCancelled)
-                            .accessibilityIdentifier("cancelGameInstall")
+                            .accessibilityIdentifier(identifier("cancelGameInstall"))
                     }
                 }
             } else if map.opening {
@@ -348,7 +360,7 @@ struct MapFilesButton: View {
                         }.font(.subheadline).frame(minHeight: 34)
                     }
                     .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                    .accessibilityIdentifier("downloadGameCache")
+                    .accessibilityIdentifier(identifier("downloadGameCache"))
                     if package == .peace {
                         Text("Базовый кэш Peace. Для полных текстур выбери свой ZIP.")
                             .font(.footnote).foregroundStyle(.secondary)
@@ -405,14 +417,14 @@ struct MapFilesButton: View {
             choosing = true
         } label: {
             Label("Установить ZIP", systemImage: "archivebox").frame(minHeight: 32)
-        }.buttonStyle(.bordered).accessibilityIdentifier("installGameZip")
+        }.buttonStyle(.bordered).accessibilityIdentifier(identifier("installGameZip"))
         Button {
             errorText = ""
             archive = false
             choosing = true
         } label: {
             Label("Папка", systemImage: "folder").frame(minHeight: 44)
-        }.buttonStyle(.borderless).accessibilityIdentifier("selectGameMap")
+        }.buttonStyle(.borderless).accessibilityIdentifier(identifier("selectGameMap"))
     }
 }
 
@@ -430,7 +442,7 @@ private struct LauncherSettings: View {
     var body: some View {
         Form {
             Section("Файлы игры") {
-                MapFilesButton(map: map, details: true)
+                MapFilesButton(map: map, location: .settings)
                 Button("Проверить файлы заново") { Task { await map.restore(recheck: true) } }
                     .disabled(map.opening || map.assets == nil)
             }

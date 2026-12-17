@@ -40,6 +40,9 @@ final class LauncherUITests: XCTestCase {
 
     func testOpensFirstPartyGameConnection() {
         let app = openLauncherWithNickname()
+        let download = app.buttons["launcher.downloadGameCache"]
+        XCTAssertTrue(download.waitForExistence(timeout: 8))
+        XCTAssertTrue(download.isEnabled)
         let online = app.buttons["enterOnline"]
         if !online.isHittable { app.swipeUp() }
         online.tap()
