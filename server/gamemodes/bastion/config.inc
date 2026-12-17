@@ -94,7 +94,7 @@
 #define SMS_PRICE           Cfg(CFG_SMS_PRICE) // цена одного SMS (по умолчанию 5, /srvset)
 
 // Бизнесы (business.inc)
-#define MAX_BUSINESSES      100
+#define MAX_BUSINESSES      160
 #define BIZ_PAYDAY_INCOME   200              // доход бизнеса в кассу каждый PayDay
 #define BIZ_SALE_SHARE      50               // % от каждой покупки, который идёт в кассу владельцу
 

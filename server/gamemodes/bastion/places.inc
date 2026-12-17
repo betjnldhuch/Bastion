@@ -212,6 +212,21 @@ static Place_Insert(kind, arg, Float:x, Float:y, Float:z, Float:a, world, interi
 	return Place_AddMem(dbid, kind, arg, x, y, z, a, world, interior);
 }
 
+// Пост новой охраны не включает режим заключения и не перемещает существующие камеры.
+stock Place_RegionalGuard()
+{
+	if (!CityProperty_Exec("BEGIN IMMEDIATE")) return;
+	new query[400];
+	format(query,sizeof query,"INSERT INTO places(kind,x,y,z) SELECT %d,812,-609,16.34 WHERE EXISTS(SELECT 1 FROM city_property_seeds WHERE seed='org-v2-guard-pending') AND NOT EXISTS(SELECT 1 FROM places WHERE kind=%d) AND (SELECT COUNT(*) FROM places)<%d",PL_PGUARD,PL_PGUARD,MAX_PLACES);
+	if (!CityProperty_Exec(query)) { CityProperty_Exec("ROLLBACK"); return; }
+	new DBResult:r = DB_ExecuteQuery(gDB, "SELECT last_insert_rowid(), changes()");
+	if (r == DBResult:0) { CityProperty_Exec("ROLLBACK"); return; }
+	new row = DB_GetFieldInt(r,0), inserted = DB_GetFieldInt(r,1);
+	DB_FreeResultSet(r);
+	if (District_Finish(CityProperty_Exec("DELETE FROM city_property_seeds WHERE seed='org-v2-guard-pending'")) && inserted)
+		Place_AddMem(row,PL_PGUARD,0,812.0,-609.0,16.34,0.0,0,0);
+}
+
 stock Places_Init()
 {
 	for (new i = 0; i < MAX_PLACES; i++)

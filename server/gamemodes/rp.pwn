@@ -117,6 +117,10 @@
 #include "bastion/auction.inc"    // аукцион домов: /auction, /bid
 #include "bastion/rental.inc"     // аренда мопедов: /addmoped, ALT у точки
 #include "bastion/gates.inc"
+#include "bastion/districts.inc"
+#include "bastion/private_garages.inc"
+#include "bastion/automarket.inc"
+#include "bastion/treasure.inc"
 #include "bastion/keys.inc"
 #include "bastion/fps.inc"
 #include "bastion/hud.inc"        // свой HUD: панель статуса и спидометр
@@ -188,6 +192,7 @@ public OnGameModeInit()
 	Kidnap_Init();        // подвалы банд (после Factions_Init)
 	Places_Init();        // точки новых систем (places.inc)
 	Drugs_Init();
+	Place_RegionalGuard();
 	WorkLife_Init();      // после Places_Init: машины работ стоят в точках
 	Casino_Init();
 	Prison_Init();
@@ -202,6 +207,9 @@ public OnGameModeInit()
 	Auction_Init();        // аукцион домов (auction.inc), после Houses_Load
 	PhoneApp_Init();       // SMS, контакты, звонки (phoneapp.inc)
 	Rental_Init();         // точки проката мопедов (rental.inc)
+	PrivateGarage_Init();
+	AutoMarket_Init();
+	Treasure_Init();
 	AC_Init();            // античит (anticheat.inc)
 	Social_Init();        // таблицы для ботов ВК/Telegram (social.inc)
 	Backup_Init();        // копия базы, если сегодняшней ещё нет
@@ -264,6 +272,9 @@ public OnPlayerDisconnect(playerid, reason)
 {
 	Log_OnDisconnect(playerid, reason);
 	Law_OnDisconnect(playerid, reason); // метка задержания: вышел из игры — деморган (law.inc)
+	AutoMarket_OnDisconnect(playerid);
+	PrivateGarage_Reset(playerid);
+	Treasure_Reset(playerid);
 	Prison_OnDisconnect(playerid);      // до сохранения: сорванный побег добавляет срок
 	Spawns_SaveExit(playerid);
 	Drugs_OnDisconnect(playerid);
@@ -496,6 +507,12 @@ public OnDialogResponse(playerid, dialogid, response, listitem, inputtext[])
 	if (Account_OnDialog(playerid, dialogid, response, listitem, inputtext)) return 1;
 	if (Spawns_OnDialog(playerid, dialogid, response, listitem)) return 1;
 	if (Spawns_LoginPending(playerid)) return 1;
+	if (Player[playerid][pLogged])
+	{
+		if (PrivateGarage_OnDialog(playerid, dialogid, response, listitem)) return 1;
+		if (AutoMarket_OnDialog(playerid, dialogid, response, listitem, inputtext)) return 1;
+		if (Treasure_OnDialog(playerid, dialogid, response)) return 1;
+	}
 	if (Admin_OnDialog(playerid, dialogid, response, listitem, inputtext)) return 1;
 	if (Vehicles_OnDialog(playerid, dialogid, response, listitem)) return 1;
 	if (Props_OnDialog(playerid, dialogid, response, listitem)) return 1;

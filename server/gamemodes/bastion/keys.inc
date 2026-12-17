@@ -234,6 +234,9 @@ stock Keys_Interact(playerid)
 	if (Kidnap_TryAlt(playerid)) return;       // подвал банды (kidnap.inc)
 	// 0б. Прокат мопедов (rental.inc)
 	if (Rental_TryAlt(playerid)) return;
+	if (PrivateGarage_TryAlt(playerid)) return;
+	if (Treasure_TryAlt(playerid)) return;
+	if (AutoMarket_TryAlt(playerid)) return;
 
 	// 1. Внутри дома у двери — выйти
 	new h = Player[playerid][pHouseInside];
