@@ -1714,6 +1714,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             camera.camera = SCNCamera()
             camera.camera?.usesOrthographicProjection = !followCamera
             camera.camera?.fieldOfView = 65
+            if followCamera { camera.camera?.zNear = 0.05 }
             camera.camera?.orthographicScale = 15
             camera.camera?.zFar = 250
             camera.position = SCNVector3(0, 18, 24)
@@ -1759,8 +1760,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
-        private func unobstructedCamera(from focus: SCNVector3, to desired: SCNVector3) -> SCNVector3 {
-            guard let geometry = placedModels else { return desired }
+        private func cameraContact(from focus: SCNVector3, to desired: SCNVector3) -> Float? {
+            guard let geometry = placedModels else { return nil }
             let start = geometry.convertPosition(focus, from: scene.rootNode)
             let end = geometry.convertPosition(desired, from: scene.rootNode)
             let options: [String: Any] = [
@@ -1768,13 +1769,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
             ]
             guard let hit = geometry.hitTestWithSegment(from: start, to: end, options: options).first else {
-                return desired
+                return nil
             }
-            let delta = SIMD3<Float>(desired.x - focus.x, desired.y - focus.y, desired.z - focus.z)
             let contact = hit.worldCoordinates
-            let length = simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
-            let offset = simd_normalize(delta) * max(0.05, length - 0.25)
-            return SCNVector3(focus.x + offset.x, focus.y + offset.y, focus.z + offset.z)
+            return simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
         }
 
         func update(_ world: WorldSnapshot, gestureHeading: Double?, orbit: CameraOrbit?, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
@@ -1820,8 +1818,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let radius: Float = driving ? 10.5 : 4.7
                 let distance = radius * cos(angle)
                 let focus = SCNVector3(0, 0.5, 0)
-                let desired = SCNVector3(distance * sin(yaw), focus.y + radius * sin(angle), distance * cos(yaw))
-                camera.position = unobstructedCamera(from: focus, to: desired)
+                func position(_ offset: FollowCameraOffset) -> SCNVector3 {
+                    SCNVector3(offset.back * sin(yaw), focus.y + offset.up, offset.back * cos(yaw))
+                }
+                let desired = FollowCameraOffset(back: distance, up: radius * sin(angle))
+                let resolved = desired.resolved(driving: driving) { ray in
+                    cameraContact(from: focus, to: position(ray))
+                }
+                camera.position = position(resolved)
                 camera.look(at: focus)
             }
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)

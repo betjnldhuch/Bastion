@@ -556,6 +556,37 @@ struct WalkIntent: Equatable {
     }
 }
 
+// Coordinates in the vertical plane through the requested camera heading.
+// Both candidate segments start at the same focus. Never move a camera
+// straight up from the first collision without checking the new sightline.
+struct FollowCameraOffset: Equatable {
+    let back: Float
+    let up: Float
+    var distance: Float { hypot(back, up) }
+
+    func resolved(driving: Bool, contact: (Self) -> Float?) -> Self {
+        func clipped(_ ray: Self, hit: Float) -> Self {
+            let length = ray.distance
+            let clearance = min(0.25, hit * 0.5)
+            let ratio = min(1, max(0.001, hit - clearance) / length)
+            return Self(back: ray.back * ratio, up: ray.up * ratio)
+        }
+        guard distance.isFinite, distance > 0, let hit = contact(self),
+              hit.isFinite, hit >= 0 else { return self }
+        let direct = clipped(self, hit: hit)
+        let minimum: Float = driving ? 3.8 : 2.15
+        guard direct.distance < minimum else { return direct }
+        // Lift progressively as the wall gets closer. A small horizontal
+        // component keeps look-at orientation well-defined against a wall.
+        let lift = sqrt(max(0, minimum * minimum - direct.distance * direct.distance))
+        let higher = Self(back: max(0.01, direct.back), up: hypot(direct.up, lift))
+        guard let overhead = contact(higher) else { return higher }
+        guard overhead.isFinite, overhead >= 0 else { return direct }
+        let limited = clipped(higher, hit: overhead)
+        return limited.distance > direct.distance ? limited : direct
+    }
+}
+
 struct CameraOrbit: Equatable {
     let heading: Double
     let elevation: Double
