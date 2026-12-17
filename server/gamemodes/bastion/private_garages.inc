@@ -96,6 +96,7 @@ static bool:Box_Shell()
 static Box_Label(g)
 {
 	new text[144];
+	Marker_SetDefaultModel(gBoxMk[g],gBoxOwner[g] ? 1272 : 1273);
 	if (gBoxOwner[g])
 		format(text,sizeof text,"√араж є%d Х %s\n{FFFFFF}„астна€ собственность\nALT или /garage",g+1,gPrivateBoxes[g][pgArea]);
 	else
@@ -120,7 +121,7 @@ stock PrivateGarage_Init()
 		gBoxOwner[g] = DB_GetFieldInt(r,0);
 		DB_FreeResultSet(r);
 		format(name,sizeof name,"√араж %d Х %s",g+1,gPrivateBoxes[g][pgArea]);
-		gBoxMk[g] = Marker_Create(MK_PRIVATE_GARAGE,g+1,name,1277,x,y,z,0,0,GPS_TRANSPORT,gPrivateBoxes[g][pgAngle]);
+		gBoxMk[g] = Marker_Create(MK_PRIVATE_GARAGE,g+1,name,gBoxOwner[g] ? 1272 : 1273,x,y,z,0,0,GPS_TRANSPORT,gPrivateBoxes[g][pgAngle]);
 		if (gBoxMk[g] < 0) continue;
 		Box_Label(g);
 		count++;

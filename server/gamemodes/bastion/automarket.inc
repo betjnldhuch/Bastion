@@ -26,7 +26,7 @@ stock AutoMarket_Init()
 	for (new i; i < sizeof gAutoSites; i++)
 	{
 		new Float:x = gAutoSites[i][0], Float:y = gAutoSites[i][1], Float:z = gAutoSites[i][2];
-		gAutoMk[i] = Marker_Create(MK_AUTOMARKET,i+1,gAutoSiteNames[i],1239,x,y,z,0,0,GPS_TRANSPORT);
+		gAutoMk[i] = Marker_Create(MK_AUTOMARKET,i+1,gAutoSiteNames[i],1274,x,y,z,0,0,GPS_TRANSPORT);
 		Marker_SetLabel(gAutoMk[i],"јвторынок Х /automarket\n{FFFFFF}«а рулЄм Ч выставить\nѕешком Ч выбрать авто",COLOR_GREEN,25.0);
 	}
 }

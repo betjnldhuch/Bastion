@@ -163,17 +163,18 @@ stock Markers_Init()
 // ---------------------------------------------------------------------
 //  Создание и правка маркера
 // ---------------------------------------------------------------------
-static Marker_DefaultIcon(type, ref)
+static Marker_DefaultIcon(type, ref, const name[], Float:x, Float:y, Float:z)
 {
 	switch (type)
 	{
-		case MK_HOUSE: return 31;
-		case MK_BIZ: return 24;
+		case MK_HOUSE, MK_BIZ: return CityProperty_Icon(type,name,x,y,z);
+		case MK_FACTION: return RegionalOrgs_Icon(ref,name,x,y,z);
 		case MK_ATM: return 52;
 		case MK_STATION: return 44;
-		case MK_PRIVATE_GARAGE: return 36;
-		case MK_AUTOMARKET: return 55;
-		case MK_TREASURE: return 52;
+		// Общие спрайты ПК и Android из client-mods/tools/build_radar.py.
+		case MK_PRIVATE_GARAGE: return 16; // prop_garage
+		case MK_AUTOMARKET: return 43;     // prop_car
+		case MK_TREASURE: return 46;       // ящик, job_loader
 		case MK_FUEL: return 13;
 		case MK_GARAGE: return 27;
 		case MK_DEALER: return 55;
@@ -213,7 +214,7 @@ stock Marker_Create(type, ref, const name[], model, &Float:x, &Float:y, &Float:z
 	gMarker[m][mkInterior] = gMarker[m][mkDefInterior] = interior;
 	gMarker[m][mkMoved] = false;
 	gMarker[m][mkZOff] = 0.0;
-	gMarker[m][mkIcon] = gMarker[m][mkDefIcon] = Marker_DefaultIcon(type, ref);
+	gMarker[m][mkIcon] = gMarker[m][mkDefIcon] = Marker_DefaultIcon(type, ref, name, x, y, z);
 	gMarker[m][mkGps] = gMarker[m][mkDefGps] = gps;
 	gMarker[m][mkPickup] = -1;
 	gMarker[m][mkLabel] = INVALID_3DTEXT_ID;
