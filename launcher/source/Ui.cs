@@ -1651,11 +1651,13 @@ namespace BastionLauncher
             if (installing) return;
 
             installing = true;
+            packChecked = false;
             string label = play.Text;
             play.Text = "ПРОВЕРКА…"; play.Enabled = false; play.Invalidate();
             Thread th = new Thread(delegate ()
             {
-                string error = null, info = null;
+                Exception error = null;
+                string info = null;
                 bool offline = false;
                 try
                 {
@@ -1674,7 +1676,7 @@ namespace BastionLauncher
                     ClientPack.SyncWorld(gta, delegate (string msg) { BeginInvoke(new MethodInvoker(delegate { SetStatus(msg); })); });
                     if (info == null) info = "Текстуры карты обновлены.";
                 }
-                catch (Exception ex) { error = ex.Message; }
+                catch (Exception ex) { error = ex; }
                 try
                 {
                     BeginInvoke(new MethodInvoker(delegate
@@ -1683,18 +1685,25 @@ namespace BastionLauncher
                         play.Enabled = true;
                         play.Text = label; play.Invalidate();
                         UpdatePlayLabel();
-                        if (offline) SetStatus("Нет связи с сервером обновлений, файлы не проверены.");
-                        else if (error == null) SetStatus(info);
                         if (error != null)
                         {
                             SetStatus("Файлы игры не обновились.");
-                            string q = "Не получилось обновить файлы игры: " + error +
-                                       "\r\nЕсли игра в Program Files — запусти лаунчер от имени администратора.";
+                            if (error is GameArchiveBusyException)
+                            {
+                                DialogResult retry = MessageBox.Show(this, error.Message, cfg.Title,
+                                    MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning);
+                                if (retry == DialogResult.Retry) SyncPack(gta, full, thenPlay);
+                                return;
+                            }
+                            string q = "Не получилось обновить файлы игры: " + error.Message;
+                            if (error is UnauthorizedAccessException)
+                                q += "\r\nЕсли игра в Program Files — запусти лаунчер от имени администратора.";
                             if (!thenPlay) { Warn(q); return; }
                             DialogResult r = MessageBox.Show(this, q + "\r\n\r\nЗапустить игру без обновления?",
                                 cfg.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                             if (r != DialogResult.Yes) return;
                         }
+                        else SetStatus(offline ? "Нет связи с сервером обновлений, файлы не проверены." : info);
                         packChecked = true;
                         if (thenPlay) Play();
                     }));

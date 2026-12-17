@@ -25,6 +25,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace BastionLauncher
@@ -45,6 +46,14 @@ namespace BastionLauncher
         public int Version;
         public List<PackFile> Files = new List<PackFile>();
         public long TotalSize { get { long t = 0; foreach (PackFile f in Files) t += f.Size; return t; } }
+    }
+
+    sealed class GameArchiveBusyException : IOException
+    {
+        public GameArchiveBusyException(string path, IOException innerException)
+            : base("Файл " + Path.GetFileName(path) + " занят. Закрой GTA San Andreas и другие программы, использующие этот файл.", innerException)
+        {
+        }
     }
 
     static partial class ClientPack
@@ -205,6 +214,24 @@ namespace BastionLauncher
         }
 
         // ---------- IMG v2 ----------
+        static FileStream OpenGameArchive(string path, FileAccess access)
+        {
+            const int SharingViolation = unchecked((int)0x80070020);
+            const int LockViolation = unchecked((int)0x80070021);
+            const int RetryCount = 12;
+            FileShare share = access == FileAccess.Read ? FileShare.Read : FileShare.None;
+            for (int attempt = 0; ; attempt++)
+            {
+                try { return new FileStream(path, FileMode.Open, access, share); }
+                catch (IOException ex)
+                {
+                    if (ex.HResult != SharingViolation && ex.HResult != LockViolation) throw;
+                    if (attempt == RetryCount) throw new GameArchiveBusyException(path, ex);
+                    Thread.Sleep(250);
+                }
+            }
+        }
+
         // Каталог: "VER2", число записей, затем по 32 байта: offset (секторы), size (секторы, ushort),
         // archiveSize (ushort), имя (24 байта). Сектор — 2048 байт.
         class ImgEntry { public int Index; public uint Offset; public uint Sectors; public string Name; }
@@ -240,7 +267,7 @@ namespace BastionLauncher
 
         static byte[] ReadImgEntry(string img, string name, long size)
         {
-            using (FileStream fs = new FileStream(img, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (FileStream fs = OpenGameArchive(img, FileAccess.Read))
             {
                 int count;
                 ImgEntry e = FindEntry(ReadDir(fs, out count), name);
@@ -331,7 +358,7 @@ namespace BastionLauncher
 
         static byte[] ReadWholeEntry(string img, string name)
         {
-            using (FileStream fs = new FileStream(img, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (FileStream fs = OpenGameArchive(img, FileAccess.Read))
             {
                 int count;
                 ImgEntry e = FindEntry(ReadDir(fs, out count), name);
@@ -350,7 +377,7 @@ namespace BastionLauncher
             if (!File.Exists(img)) throw new Exception("нет файла " + f.Path + " — переустанови игру.");
             uint need = SectorsFor(data.Length);
             if (need > 65535) throw new Exception("запись " + f.Name + " слишком большая для IMG.");
-            using (FileStream fs = new FileStream(img, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            using (FileStream fs = OpenGameArchive(img, FileAccess.ReadWrite))
             {
                 int count;
                 List<ImgEntry> dir = ReadDir(fs, out count);
