@@ -21,6 +21,18 @@ namespace BastionLauncher
         public const string DefaultUrl = "gh://betjnldhuch/bastion/bastion-ui/BastionUI-PC.zip";
         const string Mark = "bastion_ui\\installed.sha256";
 
+        // Не предлагать отключить собственные окна после Sync. Чужой загрузчик
+        // с тем же именем не получает исключение по одному имени файла.
+        public static bool IsInstalledFile(string path)
+        {
+            string name = Path.GetFileName(path).ToLowerInvariant();
+            if (name != "bastion_ui.asi" && name != "dinput8.dll") return false;
+            string stamp = Path.Combine(Path.GetDirectoryName(path), "bastion_ui", name + ".sha256");
+            try { return File.Exists(stamp) && File.Exists(path) && File.ReadAllText(stamp).Trim() == ClientPack.Sha256File(path); }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
         public static string Effective(string fromIni)
         {
             if (fromIni == "-") return "";
@@ -48,7 +60,9 @@ namespace BastionLauncher
             if (want.Length != 64) throw new Exception("в релизе bastion-ui нет правильной контрольной суммы.");
 
             string mark = Path.Combine(gta, Mark);
-            bool have = File.Exists(Path.Combine(gta, "bastion_ui.asi")) && File.Exists(mark) &&
+            bool have = IsInstalledFile(Path.Combine(gta, "bastion_ui.asi")) && File.Exists(mark) &&
+                        File.Exists(Path.Combine(gta, "dinput8.dll")) &&
+                        File.Exists(Path.Combine(gta, @"bastion_ui\ui\index.html")) &&
                         File.ReadAllText(mark).Trim() == want;
             if (have) return null;
 
@@ -93,6 +107,7 @@ namespace BastionLauncher
         {
             string root = Path.GetFullPath(gta).TrimEnd('\\') + "\\";
             bool loader = File.Exists(Path.Combine(gta, "dinput8.dll"));
+            Directory.CreateDirectory(Path.Combine(gta, "bastion_ui"));
             using (ZipArchive a = ZipFile.OpenRead(zip))
             {
                 foreach (ZipArchiveEntry e in a.Entries)
@@ -110,6 +125,9 @@ namespace BastionLauncher
                     try { e.ExtractToFile(dest, true); }
                     catch (IOException) { throw new Exception("файл " + rel + " занят. Закрой игру и попробуй снова."); }
                     catch (UnauthorizedAccessException) { throw new Exception("нет доступа к папке игры. Запусти лаунчер от имени администратора."); }
+                    string name = rel.ToLowerInvariant();
+                    if (name == "bastion_ui.asi" || name == "dinput8.dll")
+                        File.WriteAllText(Path.Combine(gta, "bastion_ui", name + ".sha256"), ClientPack.Sha256File(dest), Encoding.ASCII);
                 }
             }
         }

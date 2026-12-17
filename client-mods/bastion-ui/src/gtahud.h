@@ -1,13 +1,18 @@
 #pragma once
+#include "profile.h"
 
-// Стандартный HUD GTA SA 1.0 US: прячем полоски здоровья/брони и деньги,
-// когда сервер прислал свою панель (BastionUI.hud в index.html).
 namespace gtahud {
-bool Install();             // после MH_Initialize; false — адреса не похожи на 1.0 US
-void SetReplaced(bool on);  // true — рисуем свою панель, стандартные полоски и деньги не нужны
-bool Drawn();               // игра рисует HUD игрока или открыто меню паузы
+bool Install();
+void SetReplaced(bool on);
+bool Drawn();
+bool Playing();
+bool ControlsAvailable();
+bool InputFree();
+profile::Keys Defaults();
+extern profile::Settings settings;
+bool Position(float& x, float& y);
+int Clock();
+int Wanted(); // -1 when the game draws its own stars
 int Breath();
-// Оружие в руках для панели (значок и патроны стандартного HUD тогда не рисуются).
-// false — не показывать: панели нет, HUD не виден или exe не 1.0 US (тогда значок стандартный)
-bool Weapon(int& type, int& clip, int& total);               // кислород под водой 0..100 (вместо стандартной полоски), -1 — полоски нет
+bool Weapon(int& type, int& clip, int& total);
 }

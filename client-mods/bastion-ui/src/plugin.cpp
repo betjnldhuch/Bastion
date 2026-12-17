@@ -30,6 +30,7 @@
 
 #include "MinHook.h"
 #include "browser.h"
+#include "desktop.h"
 #include "log.h"
 #include "gtahud.h"
 #include "overlay.h"
@@ -70,9 +71,10 @@ int g_dialogId = -1;
 int g_dialogStyle = 0;
 int g_photoSkin = -1;    // "[bastion:photo]": снять кадр для паспорта на следующем Present    // стиль открытого диалога: у не-списков пункт в ответе всегда -1
 bool g_helloSent = false;
+bool g_waitingHello = false;
 bool g_hudOn = false;    // сервер прислал свою панель HUD
+bool g_session = false;  // /hud off hides both panels, but leaves local settings available
 int g_breathSent = -1;   // что последним ушло в BastionUI.breath
-std::string g_weaponSent = "-1";   // что последним ушло в BastionUI.weapon ("-1" — значка нет)
 bool g_recArmed = false; // /rec: ждём кика, чтобы подключиться заново
 DWORD g_recSince = 0;
 DWORD g_lastClick = 0;
@@ -99,6 +101,7 @@ void CloseWindowUi(bool tellPage) {
 // ---------------- диалоги ----------------
 void __fastcall HookShow(void* self, void*, int id, int type, const char* caption, const char* txt, const char* b1,
                          const char* b2, BOOL serverside) {
+    desktop::Dismiss();
     if (serverside && caption && strcmp(caption, "[bastion:rec]") == 0) {
         // Проверяем смещение: сейчас игрок точно в игре. Иначе /rec не трогаем.
         int st = samp::GetGameState();
@@ -120,19 +123,17 @@ void __fastcall HookShow(void* self, void*, int id, int type, const char* captio
         // панель HUD: окна нет, ответа нет; без страницы просто молчим
         if (!browser::PageLoaded()) return;
         std::string body = text::Cp1251ToUtf8(txt);
+        g_session = true;
         g_hudOn = body.find("\"off\"") == std::string::npos;
-        gtahud::SetReplaced(g_hudOn);
+        gtahud::SetReplaced(desktop::Ready());
         browser::ExecJs("window.BastionUI && BastionUI.hud && BastionUI.hud(" + text::JsonQuote(body) + ")");
         return;
     }
+    desktop::Close();
+    if (serverside && !g_helloSent) g_waitingHello = true;
     if (!serverside || !browser::PageLoaded()) {
         g_origShow(self, id, type, caption, txt, b1, b2, serverside);
         return;
-    }
-    if (!g_helloSent) {
-        g_helloSent = true;
-        samp::SendCommand("/__bui 4");  // сервер включит HTML-окна (ui.inc) и перешлёт окно входа;
-                                          // версия: 2 — скрытая панель "[hud]" (hud.inc), 3 — /rec, 4 — фото на паспорт
     }
 
     std::string cap = text::Cp1251ToUtf8(caption);
@@ -229,10 +230,15 @@ bool SavePhoto(IDirect3DDevice9* dev, int skin) {
 HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     if (!g_cefTried) {
         g_cefTried = true;  // CefInitialize — в главном потоке игры
+        desktop::Init(g_dir);
         if (!browser::Init(g_hwnd, g_dir)) Log("CEF не запустился: HTML-окна выключены");
     }
     browser::Response resp;
     while (browser::PopResponse(resp)) {
+        if (resp.local) {
+            desktop::Local(resp);
+            continue;
+        }
         if (g_dialogId < 0) continue;
         int id = g_dialogId;
         // у INPUT/PASSWORD/MSGBOX обычный клиент SA-MP шлёт пункт -1; open.mp сверяет ответ, другой пункт мог не пройти
@@ -244,12 +250,19 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
         else
             Log("ответ окну %d: кнопка %d, пункт %d, текст %u байт", id, resp.button, item, static_cast<unsigned>(resp.text.size()));
     }
+    // Login may arrive before the first CEF paint. Announce support once the
+    // page is ready, even if the first dialog went through the native fallback.
+    if (g_waitingHello && browser::PageLoaded()) {
+        g_waitingHello = false;
+        g_helloSent = samp::SendCommand("/__bui 4");
+    }
     if (g_recArmed) {
         int st = samp::GetGameState();
         if (st != samp::kStateConnected && st != samp::kStateWaitConnect && st != samp::kStateConnecting &&
             st != samp::kStateAwaitJoin && st != -1) {
             g_recArmed = false;
-            g_hudOn = false;
+            g_session = g_hudOn = false;
+            g_helloSent = g_waitingHello = false;
             gtahud::SetReplaced(false);
             CloseWindowUi(true);
             samp::SetGameState(samp::kStateWaitConnect);  // SA-MP сам подключится заново через ~3 с
@@ -259,6 +272,8 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
             Log("rec: кика не было, отбой");
         }
     }
+    gtahud::SetReplaced(g_session && desktop::Ready() && browser::PageLoaded());
+    desktop::Tick(g_session);
     int breath = g_hudOn ? gtahud::Breath() : -1;
     if (breath != g_breathSent) {
         g_breathSent = breath;
@@ -266,16 +281,19 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
     }
     int wt = -1, wc = 0, wa = 0;
     if (!g_hudOn || !gtahud::Weapon(wt, wc, wa)) wt = -1;
-    std::string weapon = wt < 0 ? "-1" : std::to_string(wt) + "," + std::to_string(wc) + "," + std::to_string(wa);
-    if (weapon != g_weaponSent) {
-        g_weaponSent = weapon;
+    static int prevType = -1, prevClip = 0, prevAmmo = 0;
+    if (wt != prevType || wc != prevClip || wa != prevAmmo) {
+        prevType = wt; prevClip = wc; prevAmmo = wa;
+        std::string weapon = wt < 0 ? "-1" : std::to_string(wt) + "," + std::to_string(wc) + "," + std::to_string(wa);
         browser::ExecJs("window.BastionUI && BastionUI.weapon && BastionUI.weapon(" + weapon + ")");
     }
     if (g_photoSkin >= 0) {
         SavePhoto(dev, g_photoSkin);   // до overlay: на фото только игра
         g_photoSkin = -1;
     }
-    overlay::Present(dev, g_visible || (g_hudOn && gtahud::Drawn()));
+    bool playing = g_session && gtahud::Drawn();
+    overlay::Present(dev, desktop::Loading() || desktop::Menu() || g_visible, playing && g_hudOn,
+                     playing && !desktop::Menu() && !g_visible ? gtahud::settings.quality : 0);
     return g_origPresent(dev, a, b, w, r);
 }
 
@@ -298,9 +316,20 @@ void ToView(LPARAM lp, int& x, int& y) {
 }
 
 LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_KEYDOWN && desktop::Loading()) desktop::Dismiss();
+    // Windows normally delivers F10 as WM_SYSKEYDOWN.
+    bool f10 = wp == VK_F10 && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && !(lp & (1L << 29));
+    if ((msg == WM_KEYDOWN || f10) && !g_visible) {
+        if (desktop::Menu() && f10) {
+            if (!(lp & (1L << 30))) desktop::Close();
+            return 0;
+        }
+        bool shortcut = f10 || (wp == VK_ESCAPE && !(GetKeyState(VK_SHIFT) & 0x8000));
+        if (!desktop::Menu() && shortcut && !(lp & (1L << 30)) && g_session && desktop::Open()) return 0;
+    }
     // If Alt opened the locker, GTA saw the press before CEF took focus.
     // Deliver the matching release to GTA as well, or walking stays held.
-    if (wp == VK_MENU && (msg == WM_SYSKEYDOWN || msg == WM_KEYDOWN) && !g_visible)
+    if (wp == VK_MENU && (msg == WM_SYSKEYDOWN || msg == WM_KEYDOWN) && !g_visible && !desktop::Menu())
         g_gameAltDown = true;
     if (wp == VK_MENU && (msg == WM_SYSKEYUP || msg == WM_KEYUP) && g_gameAltDown) {
         g_gameAltDown = false;
@@ -308,7 +337,7 @@ LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return CallWindowProcA(g_origWndProc, hwnd, msg, wp, lp);
     }
     if (msg == WM_KILLFOCUS) g_gameAltDown = false;
-    if (g_visible) {
+    if (g_visible || desktop::Menu()) {
         int x, y;
         switch (msg) {
         case WM_MOUSEMOVE:

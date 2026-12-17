@@ -1,0 +1,245 @@
+(() => {
+  'use strict';
+  const native = window.BastionNative;
+  if (!native || native.platform !== 'pc' || !native.local) return;
+  const hud = document.getElementById('hud');
+  const clock = document.createElement('span');
+  clock.id = 'b-clock';
+  hud.querySelector('.hd').after(clock);
+  hud.classList.add('desktop');
+  const root = document.createElement('div');
+  root.id = 'b-desktop';
+  root.innerHTML = `
+    <div id="b-load" hidden>
+      <div class="b-logo">BASTION<span> / ONLINE</span></div>
+      <div class="b-start"><div class="b-kicker">SAN ANDREAS</div>
+      <strong>Подключение к миру</strong><div class="b-line"></div>
+      <span>Любая клавиша скроет заставку</span></div>
+    </div>
+    <div id="b-pause" hidden>
+      <header><div class="b-logo">BASTION<span> / ONLINE</span></div>
+        <nav><button data-tab="map">Карта</button><button data-tab="video">Графика</button><button data-tab="keys">Управление</button></nav>
+        <button id="b-back">В игру <kbd>Esc</kbd></button>
+      </header>
+      <main>
+        <section id="b-map">
+          <div id="b-world"><img alt="Карта штата" draggable="false"><i id="b-me" hidden></i><i id="b-pin" hidden></i></div>
+          <div class="b-compass">▲<br>С</div>
+          <div id="b-zoom"><button title="Приблизить" id="b-in">+</button><button title="Отдалить" id="b-out">−</button>
+            <button title="Показать весь штат" id="b-fit">⛶</button></div>
+          <aside><div class="b-kicker">НАВИГАЦИЯ</div><h2>Сан-Андреас</h2>
+            <div id="b-coords"></div><div id="b-distance"></div>
+            <button id="b-find">Моя позиция</button><button id="b-clear" hidden>Убрать метку</button>
+          </aside>
+        </section>
+        <section id="b-video" hidden>
+          <div class="b-kicker">ИЗОБРАЖЕНИЕ</div><h2>Режим рендера</h2>
+          <div id="b-modes">
+            <button data-quality="0">Экономия<small>Без постобработки</small></button>
+            <button data-quality="1">Авто<small>Подстройка под частоту кадров</small></button>
+            <button data-quality="2">Ремастер<small>Цвет, контраст и детализация</small></button>
+          </div>
+          <p id="b-render"></p>
+          <label>Масштаб HUD <output></output><input id="b-scale" type="range" min="75" max="130" step="5"></label>
+        </section>
+        <section id="b-keys" hidden>
+          <div class="b-kicker">МЫШЬ И КЛАВИАТУРА</div><h2>Управление</h2>
+          <p id="b-help"></p>
+          <label>Чувствительность мыши <output></output><input id="b-aim" type="range" min="25" max="250" step="5"></label>
+          <div id="b-bindings"><div><h3>Пешком</h3></div><div><h3>За рулём</h3></div></div>
+        </section>
+      </main>
+      <footer><span id="b-msg" role="status"></span><button id="b-reset">Сбросить</button><button id="b-apply">Сохранить</button></footer>
+    </div>`;
+  // Body is zoomed for legacy dialogs. Keep map coordinates in CEF pixels.
+  document.documentElement.append(root);
+  const el = id => root.querySelector('#b-' + id);
+  const map = el('map'), world = el('world'), pause = el('pause');
+  const labels = ['Вперёд','Назад','Влево','Вправо','Войти / выйти','Прыжок','Спринт','Присесть',
+                  'Поворот влево','Поворот вправо','Газ','Тормоз','Сигнал','Ручник'];
+  const codes = {Space:32, ArrowUp:1019, ArrowDown:1020, ArrowLeft:1021, ArrowRight:1022,
+                 ShiftLeft:1046, ShiftRight:1047, ControlLeft:1049, ControlRight:1050};
+  const names = {32:'Пробел',1019:'↑',1020:'↓',1021:'←',1022:'→',1046:'Лев. Shift',1047:'Пр. Shift',1048:'Shift',
+                 1049:'Лев. Ctrl',1050:'Пр. Ctrl',1051:'Лев. Alt',1052:'Пр. Alt',1056:'—'};
+  const keyName = n => names[n] || (n >= 33 && n < 127 ? String.fromCharCode(n) : n ? 'Код ' + n : '—');
+  const buttons = [];
+  let tab, defaults, draft, saved, capture = -1, available, saving = false;
+  let player = null, pin = null, drag = null, center = [.5,.5], zoom = 1, size = 1, follow = false;
+  function notice(msg) { el('msg').textContent = msg; }
+  function draw() {
+    if (map.hidden || pause.hidden) return;
+    const w = map.clientWidth, h = map.clientHeight;
+    size = Math.min(w,h) * zoom;
+    if (follow && player) center = player.slice();
+    center = center.map((v,i) => {
+      const bound = Math.min(.5,(i ? h : w) / (size * 2));
+      return Math.max(bound,Math.min(1-bound,v));
+    });
+    world.style.width = world.style.height = size + 'px';
+    world.style.transform = 'translate(' + (w/2-center[0]*size) + 'px,' + (h/2-center[1]*size) + 'px)';
+    for (const [id,pos] of [['me',player],['pin',pin]]) {
+      el(id).hidden = !pos;
+      if (pos) { el(id).style.left = pos[0]*100+'%'; el(id).style.top = pos[1]*100+'%'; }
+    }
+    el('find').disabled = !player;
+    el('clear').hidden = !pin;
+    el('distance').textContent = pin && player ? 'До метки по прямой  ·  ' +
+        Math.round(Math.hypot(pin[0]-player[0],pin[1]-player[1])*6000)+' м' : '';
+  }
+  function changeZoom(factor, dx = 0, dy = 0) {
+    follow = false;
+    const before = zoom;
+    zoom = Math.max(1, Math.min(10, zoom*factor));
+    center = center.map((v,i) => v + (i ? dy : dx) * (1-before/zoom) / size);
+    draw();
+  }
+  map.onwheel = e => {
+    e.preventDefault();
+    const r = map.getBoundingClientRect();
+    changeZoom(e.deltaY < 0 ? 1.25 : .8, e.clientX-r.left-r.width/2, e.clientY-r.top-r.height/2);
+  };
+  map.onpointerdown = e => {
+    if (e.target.closest('button,aside')) return;
+    if (e.button === 2) {
+      const r = world.getBoundingClientRect();
+      let p = [(e.clientX-r.left)/size,(e.clientY-r.top)/size];
+      if (p.every(v => v>=0 && v<=1)) { pin = p; draw(); }
+    } else if (e.button === 0) {
+      map.setPointerCapture(e.pointerId);
+      follow = false;
+      drag = [e.clientX,e.clientY,...center];
+    }
+  };
+  map.onpointermove = e => {
+    if (!drag) return;
+    center = [drag[2]+(drag[0]-e.clientX)/size,drag[3]+(drag[1]-e.clientY)/size];
+    draw();
+  };
+  map.onlostpointercapture = map.onpointercancel = map.onpointerup = () => { drag = null; };
+  map.oncontextmenu = e => e.preventDefault();
+  el('in').onclick = () => changeZoom(1.25);
+  el('out').onclick = () => changeZoom(.8);
+  el('fit').onclick = () => { follow = false; zoom = 1; draw(); };
+  el('find').onclick = () => { follow = true; zoom = Math.max(zoom,3); draw(); };
+  el('clear').onclick = () => { pin = null; draw(); };
+  addEventListener('resize',draw);
+  function refresh() {
+    const dirty = saved.join(' ') !== draft.join(' ');
+    el('apply').disabled = !dirty || saving;
+    el('reset').hidden = tab === 'map';
+    el('apply').hidden = !dirty && tab === 'map';
+    root.querySelectorAll('[data-quality]').forEach(b => {
+      b.setAttribute('aria-pressed', Number(b.dataset.quality) === draft[0]);
+    });
+    for (const [id,index] of [['aim',1],['scale',2]]) {
+      el(id).value = draft[index];
+      el(id).previousElementSibling.textContent = draft[index]+'%';
+    }
+    buttons.forEach((b,i) => {
+      b.disabled = !available;
+      b.setAttribute('aria-pressed', capture === i);
+      b.textContent = capture === i ? 'Нажмите…' : keyName(draft[3+i] || defaults[i]);
+    });
+    notice(dirty ? 'Есть несохранённые изменения' : tab === 'map' ?
+      'ЛКМ  ·  перемещение      Колесо  ·  масштаб      ПКМ  ·  метка' : 'Shift + Esc в игре откроет системное меню');
+  }
+  function select(name) {
+    tab = name;
+    capture = -1;
+    root.querySelectorAll('[data-tab]').forEach(b => {
+      const active = name === b.dataset.tab;
+      b.setAttribute('aria-pressed',active);
+      el(b.dataset.tab).hidden = !active;
+    });
+    refresh();
+    draw();
+  }
+  root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => select(b.dataset.tab));
+  root.querySelectorAll('[data-quality]').forEach(b => b.onclick = () => {
+    draft[0] = Number(b.dataset.quality); refresh();
+  });
+  labels.forEach((name,i) => {
+    const row = document.createElement('div'), b = document.createElement('button');
+    row.append(name,b);
+    b.setAttribute('aria-label',name);
+    b.onclick = () => { capture = capture === i ? -1 : i; refresh(); };
+    el('bindings').children[i<8 ? 0 : 1].append(row);
+    buttons.push(b);
+  });
+  root.addEventListener('pointerdown', e => {
+    if (capture >= 0 && e.target !== buttons[capture]) { capture = -1; refresh(); }
+  });
+  el('aim').oninput = () => { draft[1] = +el('aim').value; refresh(); };
+  el('scale').oninput = () => { draft[2] = +el('scale').value; refresh(); };
+  el('reset').onclick = () => {
+    if (tab === 'video') { draft[0] = 1; draft[2] = 100; }
+    if (tab === 'keys') { draft[1] = 100; draft.fill(0,3); }
+    refresh();
+  };
+  el('apply').onclick = () => {
+    capture = -1;
+    saving = true;
+    pause.inert = true;
+    native.local(2,0,draft.join(' '));
+  };
+  el('back').onclick = () => native.local(1,0,'');
+  addEventListener('keydown', e => {
+    if (pause.hidden || saving) return;
+    if (capture < 0 && e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (e.key === 'Escape') {
+      if (capture < 0) el('back').click();
+      else { capture = -1; refresh(); }
+      return;
+    }
+    const key = codes[e.code] || (/^(Key[A-Z]|Digit[0-9])$/.test(e.code) ? e.code.slice(-1).charCodeAt(0) : 0);
+    if (!key || key === 84) { notice('Выберите букву кроме T, цифру, стрелку, Ctrl, Shift или пробел'); return; }
+    const clash = labels.findIndex((_,j) => j !== capture && (capture === 4 || j === 4 || (j<8) === (capture<8))
+                    && (draft[j+3] || defaults[j]) === key);
+    if (clash >= 0) { notice('Клавиша занята  ·  '+labels[clash]); return; }
+    draft[3+capture] = key === defaults[capture] ? 0 : key;
+    capture = -1;
+    refresh();
+  },true);
+  window.BastionDesk = {
+    init(scale,loading) { hud.style.setProperty('--b-scale',scale/100); el('load').hidden = !loading; },
+    loaded() { el('load').hidden = true; },
+    status(minutes,wanted) {
+      const pad = n => String(n).padStart(2,'0');
+      clock.textContent = minutes < 0 ? '' : pad(Math.floor(minutes/60))+':'+pad(minutes%60);
+      clock.dataset.stars = '★'.repeat(Math.max(0,Math.min(6,wanted)));
+    },
+    locate(x,y) {
+      player = x === null ? null : [(x+3000)/6000,(3000-y)/6000];
+      el('coords').textContent = player ? 'X  '+x+'     Y  '+y : 'Позиция недоступна';
+      draw();
+    },
+    open(value,keys,controls,tier) {
+      saved = value.split(' ').map(Number);
+      draft = saved.slice();
+      available = controls;
+      defaults = keys;
+      el('aim').disabled = !available;
+      el('help').textContent = available ? 'Нажмите на клавишу и выберите новую. Esc отменяет назначение. T оставлена для чата.'
+                                      : 'Эта версия игры не поддерживает переназначение.';
+      el('render').textContent = tier < 0 ? 'Постобработка недоступна на этом устройстве.' :
+         'При открытии карты  ·  '+['без обработки','цветокоррекция','цвет и чёткость'][tier];
+      if (!world.firstElementChild.hasAttribute('src')) world.firstElementChild.src = 'atlas.png';
+      pause.hidden = false;
+      saving = pause.inert = false;
+      zoom = 2.2;
+      follow = true;
+      select('map');
+    },
+    close() { pause.hidden = true; drag = null; capture = -1; },
+    saved(ok) {
+      saving = pause.inert = false;
+      if (ok) { saved = draft.slice(); hud.style.setProperty('--b-scale',saved[2]/100); }
+      refresh();
+      notice(ok ? 'Настройки сохранены' : 'Не удалось сохранить. Проверьте назначения и доступ к player.ini');
+    }
+  };
+  native.local(0,0,'');
+})();

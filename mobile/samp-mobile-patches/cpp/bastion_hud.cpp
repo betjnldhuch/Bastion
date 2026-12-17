@@ -1,76 +1,53 @@
+// The server supplies vitals over [hud]. Replace the complete player-info
+// drawing pass, leaving the original weapon switching input area active.
+static int s_bastionHudMode = -1; // unknown server / disabled / enabled
+static int s_bastionWanted = 0;
 
-// ---------------------------------------------------------------------------
-// Bastion: own HUD panel (assets/ui/index.html, BastionUI.hud). When the server
-// sends it (dialog "[hud]", see netrpc.cpp), the stock health/armour bars and the
-// money line of CWidgetPlayerInfo are not drawn. The breath bar goes to the page
-// too (BastionUI.breath via SAMP.bastionBreath). Weapon icon, ammo and wanted
-// stars stay. The widget keeps its touch area (weapon switching).
-// ---------------------------------------------------------------------------
-volatile bool g_bastionHud = false;
-static bool s_bastionInPlayerInfo = false;
+void BastionHudMode(bool enabled) { s_bastionHudMode = enabled ? 1 : 0; }
+void BastionWanted(int level) { s_bastionWanted = level; }
 
-static bool s_bastionBreathDrawn = false;
-static int s_bastionBreathPct = -1;
-static int s_bastionBreathSent = -1;
-
-static void BastionSendBreath(int pct)
-{
-    if (pct == s_bastionBreathSent) return;
-    s_bastionBreathSent = pct;
-    if (pJavaWrapper) pJavaWrapper->SetBreath(pct);
-}
-
+static float (*BastionAirInLung)(int stat) = nullptr;
 static void (*BastionPlayerInfoDraw)(uintptr_t* thiz);
+
 static void BastionPlayerInfoDraw_hook(uintptr_t* thiz)
 {
-    s_bastionInPlayerInfo = true;
-    s_bastionBreathDrawn = false;
-    BastionPlayerInfoDraw(thiz);
-    s_bastionInPlayerInfo = false;
-    // The game draws the breath bar while under water or until the air is back
-    BastionSendBreath(g_bastionHud && s_bastionBreathDrawn ? s_bastionBreathPct : -1);
+    if (s_bastionHudMode < 0 || !pJavaWrapper || !pJavaWrapper->s_bastionInfo) {
+        BastionPlayerInfoDraw(thiz);
+        return;
+    }
+    if (s_bastionHudMode == 0) return; // /hud off also hides the original widget
+    auto* ped = FindPlayerPed(0);
+    if (!ped || ped->m_nActiveWeaponSlot >= 13) return;
+    const auto& weapon = ped->m_aWeapons[ped->m_nActiveWeaponSlot];
+    int air = -1;
+    if (ped->m_pPlayerData && BastionAirInLung) {
+        float maxAir = BastionAirInLung(8);
+        float breath = ped->m_pPlayerData->m_fBreath;
+        if (maxAir > 0.f && breath < maxAir)
+            air = breath <= 0.f ? 0 : static_cast<int>(breath * 100.f / maxAir + .5f);
+    }
+
+    // Do not allocate or cross the Java bridge for unchanged frames.
+    struct State {
+        int type, clip, total, air, wanted;
+        bool operator==(const State&) const = default;
+    };
+    static State previous{-1, 0, 0, -1, 0};
+    State info{(int)weapon.dwType, (int)weapon.dwAmmoInClip, (int)weapon.dwAmmo, air, s_bastionWanted};
+    if (previous == info) return;
+    if (pJavaWrapper->SetPlayerInfo(info.type, info.clip, info.total, info.air, info.wanted))
+        previous = info;
 }
 
-// Breath bar: same maths as the game (m_fBreath / CStats::GetFatAndMuscleModifier(STAT_MOD_AIR_IN_LUNG))
-static float (*BastionAirInLung)(int stat) = nullptr;
-static void (*BastionBreathBar)(uintptr_t* thiz, int player, float alpha);
-static void BastionBreathBar_hook(uintptr_t* thiz, int player, float alpha)
-{
-    if (!g_bastionHud) { BastionBreathBar(thiz, player, alpha); return; }
-    CPlayerPedGta* ped = FindPlayerPed(player);
-    if (!ped || !ped->m_pPlayerData || !BastionAirInLung) { BastionBreathBar(thiz, player, alpha); return; }
-    float max = BastionAirInLung(8);
-    int pct = max > 0.0f ? (int)(ped->m_pPlayerData->m_fBreath * 100.0f / max + 0.5f) : 100;
-    s_bastionBreathPct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
-    s_bastionBreathDrawn = true;
-}
-
-static void (*BastionHealthBar)(uintptr_t* thiz, int player, float alpha);
-static void BastionHealthBar_hook(uintptr_t* thiz, int player, float alpha)
-{
-    if (!g_bastionHud) BastionHealthBar(thiz, player, alpha);
-}
-
-static void (*BastionArmorBar)(uintptr_t* thiz, int player, float alpha);
-static void BastionArmorBar_hook(uintptr_t* thiz, int player, float alpha)
-{
-    if (!g_bastionHud) BastionArmorBar(thiz, player, alpha);
-}
-
-// Money is "$00001500" / "-$0001500" (GXT chars) printed inside CWidgetPlayerInfo::Draw
 static void (*BastionPrintString)(float x, float y, uint16_t* text);
 static void BastionPrintString_hook(float x, float y, uint16_t* text)
 {
-    if (g_bastionHud && s_bastionInPlayerInfo && text && (text[0] == '$' || (text[0] == '-' && text[1] == '$'))) return;
     BastionPrintString(x, y, text);
 }
 
 static void BastionInstallHudHooks()
 {
     CHook::InlineHook("_ZN17CWidgetPlayerInfo4DrawEv", &BastionPlayerInfoDraw_hook, &BastionPlayerInfoDraw);
-    CHook::InlineHook("_ZN17CWidgetPlayerInfo15RenderHealthBarEif", &BastionHealthBar_hook, &BastionHealthBar);
-    CHook::InlineHook("_ZN17CWidgetPlayerInfo14RenderArmorBarEif", &BastionArmorBar_hook, &BastionArmorBar);
     BastionAirInLung = (float (*)(int))CHook::getSym("_ZN6CStats23GetFatAndMuscleModifierE17eStatModAbilities");
-    CHook::InlineHook("_ZN17CWidgetPlayerInfo15RenderBreathBarEif", &BastionBreathBar_hook, &BastionBreathBar);
     CHook::InlineHook("_ZN5CFont11PrintStringEffPs", &BastionPrintString_hook, &BastionPrintString);
 }
