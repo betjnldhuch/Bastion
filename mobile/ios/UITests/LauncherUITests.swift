@@ -8,14 +8,21 @@ final class LauncherUITests: XCTestCase {
         add(image)
     }
 
-    private func openLauncherWithNickname(world: String? = nil) -> XCUIApplication {
+    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false) -> XCUIApplication {
+        XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         if let world { app.launchEnvironment["BASTION_UI_WORLD"] = world }
         app.launch()
         let nickname = app.textFields["nickname"]
         XCTAssertTrue(nickname.waitForExistence(timeout: 12))
         if nickname.value as? String != "Ivan_Petrov" {
+            XCTAssertTrue(nickname.isHittable)
             nickname.tap()
+            // A cold simulator can take several seconds to launch the input service.
+            if !app.keyboards.firstMatch.waitForExistence(timeout: 8) {
+                capture("nickname-focus")
+                nickname.tap()
+            }
             nickname.typeText("Ivan_Petrov\n")
         }
         XCTAssertEqual(nickname.value as? String, "Ivan_Petrov")
@@ -141,17 +148,17 @@ final class LauncherUITests: XCTestCase {
     }
 
     func testLandscapeLauncherAndInteriorOverview() {
-        XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         let snapshot = #"""
         {"nick":"Ivan_Petrov","x":2549,"y":-1287,"z":1060,"spawned":true,
          "virtualWorld":51,"interior":2,"sequence":5,"messages":[],"nearby":[]}
         """#
-        let app = openLauncherWithNickname(world: snapshot)
+        let app = openLauncherWithNickname(world: snapshot, landscape: true)
         let online = app.buttons["enterOnline"]
         XCTAssertTrue(online.waitForExistence(timeout: 6))
         XCTAssertTrue(online.isHittable)
         capture("landscape")
+        XCTAssertTrue(app.descendants(matching: .any)["launcher.banner"].exists)
         app.buttons["openSettings"].tap()
         let done = app.buttons["closeSettings"]
         XCTAssertTrue(done.waitForExistence(timeout: 8))

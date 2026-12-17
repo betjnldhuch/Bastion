@@ -1,10 +1,21 @@
 import SwiftUI
 import CoreText
+import UIKit
 import UniformTypeIdentifiers
 
 private enum Brand {
     static let orange = Color(red: 1, green: 122/255, blue: 26/255)
     static let panel = Color(red: 20/255, green: 22/255, blue: 26/255)
+    // These are loose files shared with Android and PC, outside Assets.xcassets.
+    // Decode the exact resource URL once, including its filename extension.
+    private static func artwork(_ name: String, _ ext: String) -> UIImage? {
+        guard let file = Bundle.main.url(forResource: name, withExtension: ext) else { return nil }
+        return UIImage(contentsOfFile: file.path)?.withRenderingMode(.alwaysOriginal)
+    }
+
+    static let pier = artwork("pier_sunset", "jpg")
+    static let shield = artwork("logo-shield", "png")
+    static let banner = artwork("logo_banner", "png")
     static let typeface: String? = {
         guard let url = Bundle.main.url(forResource: "RussoOne-Regular", withExtension: "ttf", subdirectory: "fonts"),
               let provider = CGDataProvider(url: url as CFURL), let font = CGFont(provider),
@@ -135,9 +146,11 @@ struct LauncherView: View {
         GeometryReader { proxy in
             ZStack {
                 Color(red: 11/255, green: 12/255, blue: 15/255)
-                Image("pier_sunset.jpg").resizable().scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
-                    .clipped().opacity(0.47)
+                if let image = Brand.pier {
+                    Image(uiImage: image).renderingMode(.original).resizable().scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
+                        .clipped().opacity(0.50)
+                }
                 LinearGradient(stops: [.init(color: .black.opacity(0.18), location: 0),
                                        .init(color: .black.opacity(0.20), location: 0.44),
                                        .init(color: Color(red: 0.043, green: 0.047, blue: 0.06), location: 0.79)],
@@ -153,7 +166,10 @@ struct LauncherView: View {
                     Text("НАСТРОЙКИ").font(Brand.title(18)).tracking(2.6)
                         .accessibilityIdentifier("settingsTitle")
                 } else {
-                    Image("logo-shield.png").resizable().scaledToFit().frame(width: 21, height: 24)
+                    if let image = Brand.shield {
+                        Image(uiImage: image).renderingMode(.original).resizable().scaledToFit()
+                            .frame(width: 21, height: 24)
+                    }
                     Text("BASTION ONLINE").font(Brand.title(12)).tracking(1.8)
                 }
                 Spacer(minLength: 2)
@@ -180,7 +196,7 @@ struct LauncherView: View {
             HStack(alignment: .top, spacing: gap) {
                 Group {
                     if settings { options }
-                    else { newsPanel(height: min(154, max(72, height * 0.29))) }
+                    else { newsPanel(height: min(154, max(72, height * 0.27))) }
                 }.frame(width: width - gap - right, alignment: .leading)
                 servers.frame(width: right, alignment: .leading)
             }
@@ -194,14 +210,19 @@ struct LauncherView: View {
         }
     }
 
-    private func banner(height: CGFloat) -> some View {
-        Image("logo_banner.png").resizable().scaledToFit()
-            .frame(maxWidth: .infinity, maxHeight: height, alignment: .leading)
-            .accessibilityLabel("Bastion Online")
+    @ViewBuilder private func banner(height: CGFloat) -> some View {
+        if let image = Brand.banner {
+            Image(uiImage: image).renderingMode(.original).resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: height, alignment: .leading)
+                .accessibilityLabel("Bastion Online")
+                .accessibilityIdentifier("launcher.banner")
+        } else {
+            Text("BASTION ONLINE").font(Brand.title(28)).foregroundStyle(Brand.orange)
+        }
     }
 
     private func newsPanel(height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
             banner(height: height)
             news
         }
@@ -218,6 +239,7 @@ struct LauncherView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.title).font(.body)
                         Text(item.body).font(.footnote).foregroundStyle(.secondary)
+                            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -462,7 +484,7 @@ private struct LauncherFooter: View {
         VStack(alignment: .leading, spacing: 4) {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: wide ? 18 : 10))
             layout {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 1) {
                     HStack {
                         Text("ТВОЙ НИК").font(Brand.title(10)).tracking(2.2)
                             .foregroundStyle(Color(white: 0.66))
@@ -478,7 +500,9 @@ private struct LauncherFooter: View {
                         .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .textContentType(.nickname).focused($editingNick)
                         .submitLabel(.done).onSubmit { editingNick = false }
-                        .font(.body).frame(minHeight: 26)
+                        .font(.body).frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(TapGesture().onEnded { editingNick = true })
                     Rectangle().fill(editingNick ? Brand.orange : Color.white.opacity(0.18)).frame(height: 1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if !editingOnly && store.current != nil {
