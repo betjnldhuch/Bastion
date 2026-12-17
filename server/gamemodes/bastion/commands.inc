@@ -121,7 +121,7 @@ static bool:Commands_IsAction(const cmd[])
 	static const list[][12] =
 	{
 		"/enter", "/exit", "/lock", "/house", "/buyhouse", "/sellhouse", "/rent",
-		"/work", "/getjob", "/taxi", "/exam", "/duty", "/capture", "/rob",
+		"/work", "/getjob", "/taxi", "/mechanic", "/gomech", "/repair", "/refill", "/exam", "/duty", "/capture", "/rob",
 		"/buy", "/buycar", "/sellcar", "/park", "/engine", "/fill", "/canister",
 		"/tune", "/unimpound", "/bank", "/atm", "/pay", "/fbank", "/fstorage",
 		"/buybiz", "/sellbiz", "/bizcash", "/bizmenu", "/biz", "/sell", "/inv", "/i", "/invlist", "/pickup",
@@ -236,6 +236,11 @@ stock Commands_Process(playerid, const input[], bool:quiet = false)
 	if (!strcmp(cmd, "/invlist", true))     { Inv_ShowList(playerid); return 1; }
 	if (!strcmp(cmd, "/hunger", true))      { Cmd_Hunger(playerid); return 1; }
 	if (!strcmp(cmd, "/pickup", true))      { Cmd_Pickup(playerid); return 1; }
+	if (!strcmp(cmd, "/sto", true))         { Cmd_GarageGps(playerid, GARAGE_TUNE); return 1; }
+	if (!strcmp(cmd, "/impoundgps", true))  { Cmd_GarageGps(playerid, GARAGE_IMPOUND); return 1; }
+	if (!strcmp(cmd, "/mechanic", true))    { Cmd_Mechanic(playerid); return 1; }
+	if (!strcmp(cmd, "/gomech", true))      { Cmd_GoMech(playerid, cmdtext[pos]); return 1; }
+	if (!strcmp(cmd, "/cancelmech", true))  { Cmd_CancelMech(playerid); return 1; }
 	if (!strcmp(cmd, "/gotaxi", true))      { Cmd_GoTaxi(playerid, cmdtext[pos]); return 1; }
 	if (!strcmp(cmd, "/repair", true))      { Cmd_Repair(playerid, cmdtext[pos]); return 1; }
 	if (!strcmp(cmd, "/refill", true))      { Cmd_Refill(playerid, cmdtext[pos]); return 1; }

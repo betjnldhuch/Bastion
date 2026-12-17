@@ -559,6 +559,7 @@ public OnPlayerEnterRaceCheckpoint(playerid)
 public OnPlayerStateChange(playerid, PLAYER_STATE:newstate, PLAYER_STATE:oldstate)
 {
 	AC_OnStateChange(playerid, newstate);
+	if (oldstate == PLAYER_STATE_DRIVER && newstate != PLAYER_STATE_DRIVER) Mech_LeftDriverSeat(playerid);
 	if (newstate == PLAYER_STATE_DRIVER)
 	{
 		Log_OnDriver(playerid);
