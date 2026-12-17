@@ -8,7 +8,7 @@ class Budget {
     uint32_t previous = 0, elapsed = 0, frames = 0;
     int good = 0, tier = 1;
 public:
-    int Step(uint32_t now) {
+    constexpr int Step(uint32_t now) {
         uint32_t dt = now - previous;
         previous = now;
         if (dt > 250) {

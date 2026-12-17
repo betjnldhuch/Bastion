@@ -73,6 +73,7 @@ int g_photoSkin = -1;    // "[bastion:photo]": снять кадр для пас
 bool g_helloSent = false;
 bool g_waitingHello = false;
 bool g_hudOn = false;    // сервер прислал свою панель HUD
+bool g_session = false;  // /hud off hides both panels, but leaves local settings available
 int g_breathSent = -1;   // что последним ушло в BastionUI.breath
 bool g_recArmed = false; // /rec: ждём кика, чтобы подключиться заново
 DWORD g_recSince = 0;
@@ -122,8 +123,9 @@ void __fastcall HookShow(void* self, void*, int id, int type, const char* captio
         // панель HUD: окна нет, ответа нет; без страницы просто молчим
         if (!browser::PageLoaded()) return;
         std::string body = text::Cp1251ToUtf8(txt);
+        g_session = true;
         g_hudOn = body.find("\"off\"") == std::string::npos;
-        gtahud::SetReplaced(g_hudOn && desktop::Ready());
+        gtahud::SetReplaced(desktop::Ready());
         browser::ExecJs("window.BastionUI && BastionUI.hud && BastionUI.hud(" + text::JsonQuote(body) + ")");
         return;
     }
@@ -259,7 +261,7 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
         if (st != samp::kStateConnected && st != samp::kStateWaitConnect && st != samp::kStateConnecting &&
             st != samp::kStateAwaitJoin && st != -1) {
             g_recArmed = false;
-            g_hudOn = false;
+            g_session = g_hudOn = false;
             g_helloSent = g_waitingHello = false;
             gtahud::SetReplaced(false);
             CloseWindowUi(true);
@@ -270,8 +272,8 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
             Log("rec: кика не было, отбой");
         }
     }
-    gtahud::SetReplaced(g_hudOn && desktop::Ready() && browser::PageLoaded());
-    desktop::Tick(g_hudOn);
+    gtahud::SetReplaced(g_session && desktop::Ready() && browser::PageLoaded());
+    desktop::Tick(g_session);
     int breath = g_hudOn ? gtahud::Breath() : -1;
     if (breath != g_breathSent) {
         g_breathSent = breath;
@@ -289,8 +291,8 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
         SavePhoto(dev, g_photoSkin);   // до overlay: на фото только игра
         g_photoSkin = -1;
     }
-    bool playing = g_hudOn && gtahud::Drawn();
-    overlay::Present(dev, desktop::Loading() || desktop::Menu() || g_visible || playing,
+    bool playing = g_session && gtahud::Drawn();
+    overlay::Present(dev, desktop::Loading() || desktop::Menu() || g_visible || (playing && g_hudOn),
                      playing && !desktop::Menu() && !g_visible ? gtahud::settings.quality : 0);
     return g_origPresent(dev, a, b, w, r);
 }
@@ -321,7 +323,7 @@ LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         bool shortcut = wp == VK_F10 || (wp == VK_ESCAPE && !(GetKeyState(VK_SHIFT) & 0x8000));
-        if (!desktop::Menu() && shortcut && !(lp & (1L << 30)) && g_hudOn && desktop::Open()) return 0;
+        if (!desktop::Menu() && shortcut && !(lp & (1L << 30)) && g_session && desktop::Open()) return 0;
     }
     // If Alt opened the locker, GTA saw the press before CEF took focus.
     // Deliver the matching release to GTA as well, or walking stays held.

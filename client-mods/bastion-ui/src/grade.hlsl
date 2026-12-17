@@ -7,8 +7,8 @@ float4 main(float2 uv : TEXCOORD0) : COLOR0 {
     float3 c = src;
     [branch] if (params.z > 0) {
         float2 x = float2(params.x, 0), y = float2(0, params.y);
-        float3 a = tex2D(scene, uv - x).rgb, b = tex2D(scene, uv + x).rgb;
-        float3 d = tex2D(scene, uv - y).rgb, e = tex2D(scene, uv + y).rgb;
+        float3 a = tex2Dlod(scene, float4(uv - x,0,0)).rgb, b = tex2Dlod(scene, float4(uv + x,0,0)).rgb;
+        float3 d = tex2Dlod(scene, float4(uv - y,0,0)).rgb, e = tex2Dlod(scene, float4(uv + y,0,0)).rgb;
         float3 lo = min(min(a,b), min(d,e)), hi = max(max(a,b), max(d,e));
         // Limit halos near hard edges, signs and fine foliage.
         float3 detail = c - (a+b+d+e) * 0.25;

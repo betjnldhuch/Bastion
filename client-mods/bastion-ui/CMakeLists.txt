@@ -13,6 +13,9 @@ endif ()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CONFIGURATION_TYPES Release)
+enable_testing()
+add_executable(profile_test tests/profile.cpp)
+add_test(NAME settings COMMAND profile_test)
 
 # --- CEF: libcef_dll_wrapper из дистрибутива ---
 list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")
