@@ -109,7 +109,7 @@ struct LauncherView: View {
                 } else { Spacer(minLength: 0) }
                 if !compact || addressFocus == nil {
                     LauncherFooter(store: store, map: store.map, nickname: $nickname,
-                                   launch: $launch, wide: wide, prepare: saveAddresses)
+                                   launch: $launch, wide: wide, compact: compact, prepare: saveAddresses)
                         .id(store.selection)
                 }
             }
@@ -413,6 +413,7 @@ private struct LauncherFooter: View {
     @Binding var nickname: String
     @Binding var launch: LaunchRequest?
     let wide: Bool
+    let compact: Bool
     let prepare: () -> Bool
     @FocusState private var editingNick: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -421,10 +422,13 @@ private struct LauncherFooter: View {
 
     private var name: String { nickname.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var primary: LauncherAction { .primary(assets: map.assets, package: map.package) }
+    private var editingOnly: Bool { compact && editingNick }
 
     private func enter() {
-        guard let server = store.current, store.map === map, !map.opening,
-              Catalog.validNickname(name), prepare() else { return }
+        // Saving an address can merge the custom row into a catalog server.
+        // Re-evaluate the selected row and its installer before launching.
+        guard Catalog.validNickname(name), prepare(), let server = store.current,
+              store.map === map, !map.opening else { return }
         editingNick = false
         nickname = name
         launch = LaunchRequest(server: store.connectionServer(for: server), nick: name, endpoint: store.roleplayEndpoint(for: server),
@@ -462,13 +466,13 @@ private struct LauncherFooter: View {
                     HStack {
                         Text("ТВОЙ НИК").font(Brand.title(10)).tracking(2.2)
                             .foregroundStyle(Color(white: 0.66))
-                        if wide, case .install(let package) = primary {
+                        if wide, !editingOnly, case .install(let package) = primary {
                             Spacer()
                             cacheSize(package)
                             manualEntry
                         }
                     }
-                    TextField("Ivan_Petrov", text: $nickname)
+                    TextField("Имя_Фамилия", text: $nickname)
                         .accessibilityLabel("Твой ник")
                         .accessibilityIdentifier("nickname")
                         .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -477,12 +481,12 @@ private struct LauncherFooter: View {
                         .font(.body).frame(minHeight: 26)
                     Rectangle().fill(editingNick ? Brand.orange : Color.white.opacity(0.18)).frame(height: 1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if store.current != nil {
+                if !editingOnly && store.current != nil {
                     Group {
                         switch primary {
                         case .install(let package):
                             Button {
-                                guard prepare() else { return }
+                                guard prepare(), store.map === map, primary == .install(package) else { return }
                                 editingNick = false
                                 pending = package
                                 confirmingInstall = true
@@ -496,10 +500,10 @@ private struct LauncherFooter: View {
                     }.buttonStyle(OrangeButton())
                 }
             }
-            if !wide, case .install(let package) = primary {
+            if !wide, !editingOnly, case .install(let package) = primary {
                 HStack { cacheSize(package); Spacer(); manualEntry }
             }
-            if !Catalog.validNickname(name) && !name.isEmpty {
+            if !editingOnly && !Catalog.validNickname(name) && !name.isEmpty {
                 Text("Например, Ivan_Petrov. Латиница, 6–24 символа.").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -756,6 +760,10 @@ private struct LauncherSettings: View {
                     .font(Brand.title(12)).tracking(0.7).foregroundStyle(.white)
                     .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 44)
             }.buttonStyle(OrangeButton()).accessibilityIdentifier("settings.files")
+            if map.hasError && !map.opening {
+                Text(map.message).font(.footnote).foregroundStyle(.orange)
+                    .accessibilityIdentifier("settings.installError")
+            }
             Toggle("Камера за персонажем", isOn: $followCamera)
             Toggle("Окна Android / ПК", isOn: $sharedDialogs)
             Button(action: openPort) {
