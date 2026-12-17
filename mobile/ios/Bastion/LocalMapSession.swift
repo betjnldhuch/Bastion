@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import SwiftUI
 import SceneKit
 
@@ -47,66 +48,155 @@ final class LocalMapSession: ObservableObject {
     private var restored = false
     private let bookmarkKey: String
 
-    init(server: String) { bookmarkKey = "bastion.map.folder." + server }
+    private let storage: GameCacheStorage
+    @Published private(set) var installation: Progress?
+
+    init(server: String) {
+        bookmarkKey = "bastion.map.folder." + server
+        let key = SHA256.hash(data: Data(server.utf8)).map { String(format: "%02x", $0) }.joined()
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("GameCaches", isDirectory: true)
+            .appendingPathComponent(key, isDirectory: true)
+        storage = GameCacheStorage(root: root)
+    }
 
     func restore(recheck: Bool = false) async {
         guard !opening, !restored || recheck else { return }
-        restored = true
-        if recheck {
-            selection = UUID()
-            releaseScene()
-            reader = nil
-            assets = nil
+        await load(.saved(UserDefaults.standard.data(forKey: bookmarkKey)))
+        if reader == nil, let folder = Bundle.main.url(forResource: "BastionGameCache", withExtension: nil) {
+            await load(.bundled(folder))
         }
-        if let data = UserDefaults.standard.data(forKey: bookmarkKey) {
-            var stale = false
-            do {
-                let url = try URL(resolvingBookmarkData: data, options: [],
-                                  relativeTo: nil, bookmarkDataIsStale: &stale)
-                await open(url, save: stale)
-            } catch {
-                hasError = true
-                message = "Выбери папку карты повторно."
-            }
-        }
-        guard reader == nil, !opening,
-              let folder = Bundle.main.url(forResource: "BastionGameCache", withExtension: nil) else { return }
-        await open(folder, save: false)
     }
 
-    func open(_ url: URL, save: Bool = true) async {
+    func open(_ url: URL, archive: Bool) async {
+        guard !opening else { return }
+        await load(archive ? .zip(url) : .folder(url))
+    }
+
+    private enum Input: Sendable {
+        case saved(Data?), bundled(URL), folder(URL), zip(URL)
+    }
+
+    private struct Opened {
+        let reader: LocalMapReader
+        let assets: GameAssets
+        let label: String
+        let record: GameCacheStorage.Source?
+    }
+
+    private func load(_ input: Input) async {
         restored = true
-        let request = UUID()
-        selection = request
         opening = true
         hasError = false
-        message = "Читаю каталог карты…"
+        message = ""
+        defer { installation = nil; opening = false }
+        let progress = Progress(totalUnitCount: -1)
+        if case .zip = input { installation = progress }
+        let storage = self.storage
+        let request = selection
+        let preserveCompleteMap = assets?.ready == true
         do {
-            let candidate = try await Task.detached(priority: .userInitiated) { try LocalMapReader(url) }.value
-            let index = await candidate.assets
-            guard request == selection else { return }
-            guard index.placements > 0 else { throw CocoaError(.fileReadCorruptFile) }
-            if save {
-                let bookmark = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil,
-                                                    relativeTo: nil)
-                UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
+            let opened = try await Task.detached(priority: .userInitiated) {
+                try await Self.index(input, storage: storage, progress: progress,
+                                     preserveCompleteMap: preserveCompleteMap)
+            }.value
+            guard let opened, selection == request else { return }
+            if let record = opened.record {
+                installation = nil
+                try await Task.detached(priority: .userInitiated) {
+                    do {
+                        if progress.isCancelled { throw CancellationError() }
+                        try storage.commit(record)
+                    } catch {
+                        if case .archive(let id) = record { storage.discard(id) }
+                        throw error
+                    }
+                }.value
+                UserDefaults.standard.removeObject(forKey: bookmarkKey)
             }
-            models.removeAll()
-            reader = candidate
-            assets = index
-            region = nil
-            regionKey = nil
+            selection = UUID()
+            releaseScene()
+            reader = opened.reader
+            assets = opened.assets
             version += 1
-            let source = url == Bundle.main.url(forResource: "BastionGameCache", withExtension: nil)
-                ? "Встроенная карта" : "Карта из папки"
-            message = "\(source) · объектов \(index.placements), скинов \(index.skins), машин \(index.vehicles)"
+            let index = opened.assets
+            message = "\(opened.label) · объектов \(index.placements), скинов \(index.skins), машин \(index.vehicles)"
         } catch {
-            guard request == selection else { return }
+            guard selection == request else { return }
             hasError = true
-            message = error.localizedDescription
+            message = progress.isCancelled ? "Установка отменена." : error.localizedDescription
             if reader != nil { message += " Осталась прежняя карта." }
         }
-        opening = false
+    }
+
+    private nonisolated static func index(_ input: Input, storage: GameCacheStorage, progress: Progress,
+                                          preserveCompleteMap: Bool) async throws -> Opened? {
+        var record: GameCacheStorage.Source?
+        var staged: UUID?
+        var saveBookmark = false
+        let url: URL
+        let label: String
+        defer {
+            if let staged { storage.discard(staged) }
+        }
+        switch input {
+        case .saved(let legacy):
+            guard let source = try storage.restore() ?? legacy.map(GameCacheStorage.Source.folder) else { return nil }
+            switch source {
+            case .archive(let id):
+                url = storage.directory(id)
+                label = "Установленная карта"
+            case .folder(let bookmark):
+                var stale = false
+                url = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil,
+                              bookmarkDataIsStale: &stale)
+                saveBookmark = stale || legacy != nil
+                label = "Карта из папки"
+            }
+        case .bundled(let folder):
+            url = folder
+            label = "Встроенная карта"
+        case .folder(let folder):
+            url = folder
+            saveBookmark = true
+            label = "Карта из папки"
+        case .zip(let file):
+            let id = UUID()
+            try storage.prepare()
+            url = storage.directory(id)
+            staged = id
+            try unpack(file, to: url, progress: progress)
+            record = .archive(id)
+            label = "Установленная карта"
+        }
+        if progress.isCancelled { throw CancellationError() }
+        let candidate = try LocalMapReader(url)
+        let index = await candidate.assets
+        if progress.isCancelled { throw CancellationError() }
+        if !index.ready && (index.placements == 0 || staged != nil || preserveCompleteMap) {
+            throw NSError(domain: "Bastion.Cache", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "В кэше не найдены \(index.missing.joined(separator: ", "))."
+            ])
+        }
+        if saveBookmark {
+            record = .folder(try url.bookmarkData(options: [.minimalBookmark],
+                                                  includingResourceValuesForKeys: nil, relativeTo: nil))
+        }
+        staged = nil
+        return Opened(reader: candidate, assets: index, label: label, record: record)
+    }
+
+    private nonisolated static func unpack(_ file: URL, to folder: URL, progress: Progress) throws {
+        let access = file.startAccessingSecurityScopedResource()
+        defer { if access { file.stopAccessingSecurityScopedResource() } }
+        var coordinationError: NSError?
+        var result: Result<Void, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &coordinationError) { url in
+            result = Result { try BastionMapFiles.unpack(url, to: folder, progress: progress) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        try result.get()
     }
 
     func showModels(_ ids: [StreamedModel]) async {

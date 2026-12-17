@@ -267,6 +267,14 @@ struct BastionMapProjection {
     static let maximum = 3000.0
     static let extent = maximum - minimum
 
+    // Clip the whole ray at the first radar edge so a distant marker keeps its bearing.
+    static func radarOffset(dx: Double, dy: Double, halfWidth: Double, halfHeight: Double)
+        -> (x: Double, y: Double) {
+        guard halfWidth > 0, halfHeight > 0, dx.isFinite, dy.isFinite else { return (0, 0) }
+        let divisor = max(1, abs(dx) / halfWidth, abs(dy) / halfHeight)
+        return (dx / divisor, dy / divisor)
+    }
+
     static func normalized(x: Double, y: Double) -> (u: Double, v: Double)? {
         guard x.isFinite, y.isFinite, (minimum...maximum).contains(x),
               (minimum...maximum).contains(y) else { return nil }

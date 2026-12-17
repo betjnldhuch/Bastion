@@ -11,6 +11,18 @@ import Glibc
 #endif
 
 final class BastionCoreTests: XCTestCase {
+    func testDistantRadarMarkersPreserveBearing() {
+        let east = BastionMapProjection.radarOffset(dx: 800, dy: -100, halfWidth: 80, halfHeight: 50)
+        XCTAssertEqual(east.x, 80)
+        XCTAssertEqual(east.y, -10)
+        let south = BastionMapProjection.radarOffset(dx: -200, dy: 500, halfWidth: 80, halfHeight: 50)
+        XCTAssertEqual(south.x, -20)
+        XCTAssertEqual(south.y, 50)
+        let near = BastionMapProjection.radarOffset(dx: 0, dy: -25, halfWidth: 80, halfHeight: 50)
+        XCTAssertEqual(near.x, 0)
+        XCTAssertEqual(near.y, -25)
+    }
+
     func testProjectCatalogAndNickname() {
         let text = "\u{feff}; конфигурация\r\nserver = Мир | 127.0.0.1 | 7777 | Тест\r\n" +
             "link = Форум | https://example.org\nserver = Повтор | 127.0.0.1 | 7777\nserver = Ошибка | host | 70000"

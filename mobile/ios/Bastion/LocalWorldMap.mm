@@ -3,6 +3,7 @@
 #import <ImageIO/ImageIO.h>
 #import <zlib.h>
 #include "../WorldAssets/DatabaseImage.hpp"
+#include "../WorldAssets/CacheArchive.hpp"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -95,6 +96,45 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     NSCache<NSString*,UIImage*> *_images;
     NSURL *_directory;
     BOOL _holdsAccess;
+}
+
++ (BOOL)unpackArchive:(NSURL *)archive toDirectory:(NSURL *)directory
+             progress:(NSProgress *)progress error:(NSError **)error {
+    using Error = bastion::cache::Error;
+    NSString *message = @"Не удалось установить карту. Проверь свободное место и доступ к ZIP.";
+    try {
+        const char *input = archive.fileSystemRepresentation;
+        const char *output = directory.fileSystemRepresentation;
+        if (!input || !output) throw Error{Error::unreadable};
+        bastion::cache::extract(input, output, [progress](std::uint64_t done, std::uint64_t total) {
+            if (progress.cancelled) return false;
+            if (total && progress.totalUnitCount != (int64_t)total)
+                progress.totalUnitCount = (int64_t)total;
+            if (total && (done == total || (int64_t)done - progress.completedUnitCount >= 1024 * 1024))
+                progress.completedUnitCount = (int64_t)done;
+            return true;
+        });
+        return YES;
+    } catch (const Error &failure) {
+        switch (failure.code) {
+            case Error::unreadable: message = @"Скачай ZIP на iPhone и выбери его повторно."; break;
+            case Error::invalid: message = @"ZIP повреждён или не содержит файлов карты."; break;
+            case Error::unsupported: message = @"Нужен обычный ZIP без пароля и разделения на части."; break;
+            case Error::unsafe: message = @"В ZIP есть недопустимые пути или ссылки."; break;
+            case Error::tooLarge: message = @"В ZIP больше 8192 файлов или объём карты превышает 2 ГиБ."; break;
+            case Error::noSpace:
+                message = [NSString stringWithFormat:@"Не хватает места. Для установки нужно %llu МиБ.",
+                           (unsigned long long)((failure.bytesNeeded + 1048575) / 1048576)];
+                break;
+            case Error::write: break;
+            case Error::cancelled: message = @"Установка отменена."; break;
+        }
+    } catch (const std::exception &) {
+        // Keep C++ exceptions inside the bridge.
+    }
+    if (error) *error = [NSError errorWithDomain:@"Bastion.Cache" code:1
+        userInfo:@{NSLocalizedDescriptionKey:message}];
+    return NO;
 }
 
 - (nullable instancetype)initWithDirectory:(NSURL *)directory error:(NSError **)error {

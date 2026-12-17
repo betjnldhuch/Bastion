@@ -15,6 +15,8 @@ final class LauncherStore: ObservableObject {
     @Published private(set) var updating = false
     @Published private(set) var catalogNotice: String?
     private var queryID = UUID()
+    // Rejoining a server during an import must reuse its single in-flight installer.
+    private let mapSessions = NSMapTable<NSString, LocalMapSession>.strongToWeakObjects()
     private let defaults = UserDefaults.standard
     private let base = URL(string: "https://raw.githubusercontent.com/betjnldhuch/Bastion/main/launcher/remote/")!
     private let catalogSession: URLSession = {
@@ -48,7 +50,9 @@ final class LauncherStore: ObservableObject {
         if selection != server.id {
             queryID = UUID()
             status = .idle
-            map = LocalMapSession(server: server.id)
+            let key = server.id as NSString
+            map = mapSessions.object(forKey: key) ?? LocalMapSession(server: server.id)
+            mapSessions.setObject(map, forKey: key)
         }
         selection = server.id
         defaults.set(selection, forKey: "serverID")

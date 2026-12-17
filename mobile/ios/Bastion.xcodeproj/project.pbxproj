@@ -7,6 +7,9 @@
 	objects = {
 		0A1DE1556E5795309741050B = { isa = PBXFileReference; lastKnownFileType = "sourcecode.swift"; path = "Core/PeaceChannel.swift"; sourceTree = "<group>"; };
 		62042A0350DAF40551619B68 = { isa = PBXBuildFile; fileRef = 0A1DE1556E5795309741050B; };
+		E428D70993460F3396ED2501 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.swift"; path = "Core/GameCacheStorage.swift"; sourceTree = "<group>"; };
+		E428D70993460F3396ED2502 = { isa = PBXBuildFile; fileRef = E428D70993460F3396ED2501; };
+		E428D70993460F3396ED2503 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.h"; path = "WorldAssets/CacheArchive.hpp"; sourceTree = "<group>"; };
 		C02160F94DEB8F61B52B10E1 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.h"; path = "WorldAssets/DatabaseImage.hpp"; sourceTree = "<group>"; };
 		9EEEDA590D113C2C1B891FC6 = { isa = PBXFileReference; lastKnownFileType = "folder"; path = "../../client-mods/streets/src"; sourceTree = "<group>"; };
 		20BEFAA89ADCD93A963631BD = { isa = PBXBuildFile; fileRef = 9EEEDA590D113C2C1B891FC6; };
@@ -264,6 +267,8 @@
 				70A07413BD64FD7A8C2D85F1,
 				2581C6EEBC26263ADF05FA09,
 				0A1DE1556E5795309741050B,
+				E428D70993460F3396ED2501,
+				E428D70993460F3396ED2503,
 				26A3FA222183F990CA1BDCB3,
 				9EEEDA590D113C2C1B891FC6,
 				CFEB64E378B2F081B7C4B10F,
@@ -304,6 +309,7 @@
 				AE4B5D8FE3B0E94027682BBE,
 				60E1052D376659E3FCD286A5,
 				62042A0350DAF40551619B68,
+				E428D70993460F3396ED2502,
 				332EB0C25901AF82E7B87C26,
 				62B7A53E4D7013B19A1062A7,
 				98886F07D3192051B4C00F58,

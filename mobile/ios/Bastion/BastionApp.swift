@@ -234,6 +234,7 @@ struct LauncherView: View {
                     .buttonStyle(.borderedProminent).foregroundStyle(.black)
                     .accessibilityIdentifier("enterOnline")
                     .disabled(!Catalog.validNickname(nickname))
+                    .modifier(MapLaunchLock(map: store.map))
                 }
             }
             if !Catalog.validNickname(nickname) {
@@ -292,55 +293,98 @@ private struct ServerPicker: View {
     }
 }
 
+private struct MapLaunchLock: ViewModifier {
+    @ObservedObject var map: LocalMapSession
+
+    func body(content: Content) -> some View {
+        content.disabled(map.opening)
+    }
+}
+
 struct MapFilesButton: View {
     @ObservedObject var map: LocalMapSession
     let details: Bool
     @State private var choosing = false
+    @State private var archive = true
     @State private var errorText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button {
-                errorText = ""
-                choosing = true
-            } label: {
-                HStack {
-                    if map.opening { ProgressView().controlSize(.small) }
-                    else { Image(systemName: map.assets?.ready == true ? "checkmark.circle.fill" : "folder.badge.plus") }
-                    Text(map.opening ? "Проверка файлов…" : title)
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption)
-                }.font(.subheadline.weight(.semibold)).frame(minHeight: 40).contentShape(Rectangle())
-            }.buttonStyle(.borderless).disabled(map.opening).accessibilityIdentifier("selectGameMap")
+            if let progress = map.installation {
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    let fraction = progress.fractionCompleted
+                    HStack {
+                        if progress.totalUnitCount <= 0 {
+                            ProgressView("Проверка ZIP…")
+                        } else {
+                            ProgressView(value: fraction) {
+                                Text(fraction >= 1 ? "Проверка карты…" : "Установка · \(Int(fraction * 100)) %")
+                                    .monospacedDigit()
+                            }.progressViewStyle(.linear)
+                        }
+                        Spacer()
+                        Button(progress.isCancelled ? "Отмена…" : "Отменить") { progress.cancel() }
+                            .buttonStyle(.borderless).disabled(progress.isCancelled)
+                            .accessibilityIdentifier("cancelGameInstall")
+                    }
+                }
+            } else if map.opening {
+                HStack { ProgressView(); Text("Проверка файлов…") }
+            } else {
+                if map.assets?.ready == true {
+                    Label("Карта подключена", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { importButtons }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading) { importButtons }
+                }
+            }
             if !errorText.isEmpty { Text(errorText).font(.footnote).foregroundStyle(.orange) }
             if let assets = map.assets, !assets.ready {
                 Text("Не найдены \(assets.missing.joined(separator: ", ")).").font(.footnote).foregroundStyle(.orange)
             }
-            if details || map.assets == nil || map.hasError {
-                if !map.message.isEmpty { Text(map.message).font(.footnote).foregroundStyle(.secondary) }
+            if !map.opening {
+                if (details || map.hasError), !map.message.isEmpty {
+                    Text(map.message).font(.footnote).foregroundStyle(map.hasError ? Color.orange : Color.secondary)
+                }
                 if let assets = map.assets, !assets.interiorTextures || !assets.vehicleTextures {
                     let folders: [String?] = [assets.interiorTextures ? nil : "gta_int", assets.vehicleTextures ? nil : "txd"]
-                    Text("Для полных текстур помещений и транспорта добавь в texdb папки \(folders.compactMap { $0 }.joined(separator: ", ")) из своего кэша.")
+                    Text("Дополнительные текстуры не найдены в texdb (\(folders.compactMap { $0 }.joined(separator: ", "))).")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                if map.assets == nil && !map.opening {
-                    Text("Для 3D-мира распакуй кэш в «Файлах» и выбери папку с data и texdb.")
+                if map.assets == nil {
+                    Text("Выбери ZIP с кэшем игры или папку с data и texdb.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
+        .fileImporter(isPresented: $choosing, allowedContentTypes: archive ? [.zip] : [.folder]) { result in
             switch result {
-            case .success(let url): Task { await map.open(url) }
+            case .success(let url):
+                let selectedMap = map
+                let isArchive = archive
+                Task { await selectedMap.open(url, archive: isArchive) }
             case .failure(let error):
                 if (error as NSError).code != NSUserCancelledError { errorText = error.localizedDescription }
             }
         }
     }
 
-    private var title: String {
-        guard let assets = map.assets else { return "Подключить папку карты" }
-        return assets.ready ? "Карта подключена" : "Выбрать полную папку игры"
+    @ViewBuilder private var importButtons: some View {
+        Button {
+            errorText = ""
+            archive = true
+            choosing = true
+        } label: {
+            Label("Установить ZIP", systemImage: "archivebox").frame(minHeight: 32)
+        }.buttonStyle(.bordered).accessibilityIdentifier("installGameZip")
+        Button {
+            errorText = ""
+            archive = false
+            choosing = true
+        } label: {
+            Label("Папка", systemImage: "folder").frame(minHeight: 44)
+        }.buttonStyle(.borderless).accessibilityIdentifier("selectGameMap")
     }
 }
 
@@ -359,7 +403,7 @@ private struct LauncherSettings: View {
         Form {
             Section("Файлы игры") {
                 MapFilesButton(map: map, details: true)
-                Button("Проверить папку заново") { Task { await map.restore(recheck: true) } }
+                Button("Проверить файлы заново") { Task { await map.restore(recheck: true) } }
                     .disabled(map.opening || map.assets == nil)
             }
             Section("Графика и управление") {

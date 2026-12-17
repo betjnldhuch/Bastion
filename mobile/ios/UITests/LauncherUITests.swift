@@ -47,6 +47,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(app.textFields["onlineAddress"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["connectOnline"].isEnabled)
         XCTAssertTrue(app.buttons["selectGameMap"].exists)
+        XCTAssertTrue(app.buttons["installGameZip"].exists)
         app.buttons["Выйти"].tap()
         XCTAssertTrue(online.waitForExistence(timeout: 6))
     }

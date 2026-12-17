@@ -395,6 +395,7 @@ struct RoleplayView: View {
 
     private func runSession() async {
         var lastPoll = Date.distantPast
+        var stoppedForRegion = false
         while !Task.isCancelled {
             if phase == .active, session.state?.drive?.canControl == true, session.state?.dialog == nil,
                steering != 0 || throttle != 0 || driveStop {
@@ -408,6 +409,7 @@ struct RoleplayView: View {
                 do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
             } else if stopPending && !session.busy {
                 stopPending = false
+                stoppedForRegion = false
                 _ = await session.move(dx: 0, dy: 0)
             } else if phase == .active, inGame, let intent = walkingIntent,
                (session.state?.walkingAvailable == true || session.state?.vehicleControl?.canControl == true),
@@ -416,7 +418,20 @@ struct RoleplayView: View {
                     let ok: Bool
                     if session.state?.vehicleControl?.canControl == true {
                         ok = await session.drive("step", dx: intent.dx, dy: intent.dy)
+                    } else if let world = session.state, localMap.assets != nil,
+                              MapRegionKey(world) != nil, localMap.visibleRegion(for: world) == nil {
+                        // Pause once while the next cell loads. Keep a held stick until release.
+                        if !stoppedForRegion && world.canMove == true {
+                            stoppedForRegion = true
+                            if !(await session.move(dx: 0, dy: 0)) { resetControls() }
+                        } else if Date().timeIntervalSince(lastPoll) >= world.pollInterval {
+                            await session.poll()
+                            lastPoll = Date()
+                        }
+                        do { try await Task.sleep(nanoseconds: 90_000_000) } catch { return }
+                        continue
                     } else {
+                        stoppedForRegion = false
                         guard let world = session.state, let step = walkStep(intent, in: world) else {
                             resetControls()
                             continue
@@ -545,9 +560,8 @@ struct RoleplayView: View {
                 } else {
                     connection
                 }
-                if !session.busy {
-                    MapFilesButton(map: localMap, details: true)
-                }
+                MapFilesButton(map: localMap, details: true)
+                    .disabled(session.state == nil && session.busy)
                 if !session.message.isEmpty { Text(session.message).font(.callout).foregroundStyle(.orange) }
             }.frame(maxWidth: 640, alignment: .leading).padding().frame(maxWidth: .infinity)
         }.scrollDismissesKeyboard(.interactively)
@@ -561,7 +575,7 @@ struct RoleplayView: View {
                 HStack { ProgressView(); Text("Подключаемся к серверу…") }
             } else {
                 if localMap.assets?.ready != true {
-                    Label("Без полной папки игры часть объектов может отображаться схематично.",
+                    Label("Без полного кэша игры часть объектов может отображаться схематично.",
                           systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
                 }
                 TextField("HTTPS-адрес игрового модуля", text: $address)
@@ -1245,11 +1259,16 @@ private struct Radar: View {
                 ctx.fill(Path(ellipseIn: CGRect(x:px-3,y:py-3,width:6,height:6)),with:.color(.cyan))
                 ctx.draw(Text(other.displayName).font(.caption2).foregroundColor(.white), at:CGPoint(x:px,y:py-10))
             }
+            func marker(_ offset: (east: Double, north: Double)) -> CGPoint {
+                let dx = offset.east * Double(scale), dy = -offset.north * Double(scale)
+                // A panned map has a different origin. Let the canvas clip the true line.
+                if focus != nil { return CGPoint(x: center.x + CGFloat(dx), y: center.y + CGFloat(dy)) }
+                let delta = BastionMapProjection.radarOffset(dx: dx, dy: dy,
+                    halfWidth: Double(screenCenter.x) - 10, halfHeight: Double(screenCenter.y) - 10)
+                return CGPoint(x: center.x + CGFloat(delta.x), y: center.y + CGFloat(delta.y))
+            }
             if let gps = world.gps, let offset = gps.offset(from: world) {
-                let dx = CGFloat(offset.east)*step/20, dy = -CGFloat(offset.north)*step/20
-                // Keep distant markers on the edge rather than drawing outside the radar.
-                let target = CGPoint(x:min(max(10,center.x+dx),max(10,size.width-10)),
-                                     y:min(max(10,center.y+dy),max(10,size.height-10)))
+                let target = marker(offset)
                 var path = Path()
                 path.move(to: center); path.addLine(to: target)
                 ctx.stroke(path, with: .color(.green.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4,4]))
@@ -1258,9 +1277,7 @@ private struct Radar: View {
             for checkpoint in [world.checkpoint, world.raceCheckpoint].compactMap({ $0 }) {
                 guard let delta = checkpoint.waypoint.offset(from: world),
                       checkpoint.distance(from: world) != nil else { continue }
-                let dx = CGFloat(delta.east)*step/20, dy = -CGFloat(delta.north)*step/20
-                let target = CGPoint(x:min(max(10,center.x+dx),max(10,size.width-10)),
-                                     y:min(max(10,center.y+dy),max(10,size.height-10)))
+                let target = marker(delta)
                 let radius = min(18,max(4,CGFloat(checkpoint.radius)*step/20))
                 ctx.stroke(Path(ellipseIn: CGRect(x:target.x-radius,y:target.y-radius,width:radius*2,height:radius*2)),
                            with:.color(.red),lineWidth:2)
@@ -1282,7 +1299,7 @@ private struct Radar: View {
             } else {
                 ctx.fill(Path(ellipseIn: CGRect(x:center.x-5,y:center.y-5,width:10,height:10)),with:.color(.orange))
             }
-            ctx.draw(Text("С").font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:center.x,y:12))
+            ctx.draw(Text("С").font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:screenCenter.x,y:12))
         }
         .background(Color(red:0.10,green:0.15,blue:0.16),in: RoundedRectangle(cornerRadius:12))
         .clipShape(RoundedRectangle(cornerRadius:12))
