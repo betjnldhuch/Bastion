@@ -9,21 +9,38 @@ final class GameCacheDownloadTests: XCTestCase {
     private let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     private let address = URL(string: "https://cache.example.org/files/test.zip")!
     private var package: GameCachePackage {
-        GameCachePackage(url: address, offset: 4, bytes: 3, sourceBytes: 9, unpackedBytes: 128, sha256: digest)
+        GameCachePackage(url: address, bytes: 3, unpackedBytes: 128, sha256: digest)
     }
 
     private func response(_ status: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {
         HTTPURLResponse(url: address, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
     }
 
-    func testOnlyMapBytesRequestedFromBundledRelease() {
+    func testPeaceUsesFullArchiveAndResumesAfterRedirect() throws {
         let item = GameCachePackage.peace
-        XCTAssertEqual(item.request(received: 0).value(forHTTPHeaderField: "Range"), "bytes=81151520-452437981")
+        XCTAssertEqual(item.url.host, "github.com")
+        XCTAssertEqual(item.url.lastPathComponent, "Bastion-iPhone-Full-Textures-cd648c2b.zip")
+        XCTAssertNil(item.request(received: 0).value(forHTTPHeaderField: "Range"))
         let redirect = item.request(received: 1_048_576, redirect: address)
         XCTAssertEqual(redirect.url, address)
-        XCTAssertEqual(redirect.value(forHTTPHeaderField: "Range"), "bytes=82200096-452437981")
+        XCTAssertEqual(redirect.value(forHTTPHeaderField: "Range"), "bytes=1048576-440147387")
         XCTAssertEqual(redirect.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
-        XCTAssertEqual(item.requiredSpace(received: 0), 371_286_462 + 612_666_049 + (64 << 20))
+        XCTAssertEqual(item.requiredSpace(received: 0), 440_147_388 + 784_446_507 + (64 << 20))
+        let window = try item.window(response(200, ["Content-Length": "440147388"]), received: 0)
+        XCTAssertEqual(window.remaining, item.bytes)
+        XCTAssertThrowsError(try item.window(response(200, ["Content-Length": "371286462"]), received: 0))
+    }
+
+    func testBaseMapIsPlayableButStillNeedsTheFullDownload() {
+        var assets = GameAssets(placements: 45_107, skins: 310, vehicles: 212, textureDatabase: true)
+        XCTAssertTrue(assets.ready)
+        XCTAssertFalse(assets.readyWithTextures)
+        assets.interiorTextures = true
+        XCTAssertFalse(assets.readyWithTextures)
+        assets.vehicleTextures = true
+        XCTAssertTrue(assets.readyWithTextures)
+        assets.interiorTextures = false
+        XCTAssertFalse(assets.readyWithTextures)
     }
 
     func testCatalogDirectArchiveResumesAtSavedSize() throws {
@@ -48,25 +65,26 @@ final class GameCacheDownloadTests: XCTestCase {
 
     func testInvalidResponseCannotAppend() throws {
         for response in [response(404), response(403), response(206),
-                         response(206, ["Content-Range": "bytes 4-6/9"]),
-                         response(206, ["Content-Range": "bytes 5-6/10"]),
+                         response(206, ["Content-Range": "bytes 0-2/3"]),
+                         response(206, ["Content-Range": "bytes 1-2/4"]),
                          response(200, ["Content-Encoding": "gzip"])] {
             XCTAssertThrowsError(try package.window(response, received: 1))
         }
-        var part = try package.window(response(206, ["Content-Range": "bytes 5-6/9"]), received: 1)
+        var part = try package.window(response(206, ["Content-Range": "bytes 1-2/3"]), received: 1)
         XCTAssertThrowsError(try part.take(Data("oops".utf8)))
         XCTAssertEqual(try part.take(Data("bc".utf8)), Data("bc".utf8))
         XCTAssertEqual(part.remaining, 0)
     }
 
-    func testMirrorIgnoringRangeSkipsWrapperAndPartial() throws {
+    func testMirrorIgnoringRangeSkipsSavedBytes() throws {
         var part = try package.window(response(200), received: 1)
         var out = Data("a".utf8)
-        for chunk in ["012", "3ab", "c!!"] {
+        for chunk in ["ab", "c"] {
             out.append(try part.take(Data(chunk.utf8)))
         }
         XCTAssertEqual(out, Data("abc".utf8))
-        XCTAssertEqual(part.body, 0)
+        XCTAssertEqual(part.remaining, 0)
+        XCTAssertThrowsError(try part.take(Data([0])))
         XCTAssertEqual(part.remaining, 0)
     }
 
@@ -87,14 +105,16 @@ final class GameCacheDownloadTests: XCTestCase {
     }
 
     #if canImport(CryptoKit)
-    func testDownloadPersistsOnlyVerifiedInnerPayload() async throws {
+    func testDirectDownloadAndResumePersistOnlyVerifiedData() async throws {
         let storage = GameCacheStorage(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         try storage.prepare()
         defer { try? FileManager.default.removeItem(at: storage.root) }
         let part = storage.partial(digest)
-        try Data("a".utf8).write(to: part)
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [CacheFixtureProtocol.self]
+        let fresh = try await package.download(in: storage, progress: Progress(totalUnitCount: 3), configuration: config)
+        XCTAssertEqual(try Data(contentsOf: fresh), Data("abc".utf8))
+        try Data("a".utf8).write(to: part)
         let progress = Progress(totalUnitCount: 3)
         let file = try await package.download(in: storage, progress: progress, configuration: config)
         XCTAssertEqual(try Data(contentsOf: file), Data("abc".utf8))
@@ -123,14 +143,16 @@ private final class CacheFixtureProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        guard request.value(forHTTPHeaderField: "Range") == "bytes=5-6" else {
+        let range = request.value(forHTTPHeaderField: "Range")
+        guard range == nil || range == "bytes=1-2" else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
-        let response = HTTPURLResponse(url: request.url!, statusCode: 206, httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Range": "bytes 5-6/9", "Content-Length": "2"])!
+        let headers = range == nil ? ["Content-Length": "3"] : ["Content-Range": "bytes 1-2/3", "Content-Length": "2"]
+        let response = HTTPURLResponse(url: request.url!, statusCode: range == nil ? 200 : 206,
+                                       httpVersion: "HTTP/1.1", headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("bc".utf8))
+        client?.urlProtocol(self, didLoad: Data((range == nil ? "abc" : "bc").utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}

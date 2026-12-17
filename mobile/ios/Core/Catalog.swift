@@ -53,6 +53,7 @@ struct GameAssets: Equatable {
     }
 
     var ready: Bool { missing.isEmpty }
+    var readyWithTextures: Bool { ready && interiorTextures && vehicleTextures }
 }
 
 enum Catalog {

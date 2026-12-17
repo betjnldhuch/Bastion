@@ -21,15 +21,14 @@ enum CacheTransferError: LocalizedError {
 
 struct GameCachePackage: Equatable {
     let url: URL
-    let offset, bytes, sourceBytes, unpackedBytes: Int64
+    let bytes, unpackedBytes: Int64
     let sha256: String
 
-    // This immutable release stores Bastion-Map.zip without outer compression.
-    // Request only that entry. Never import or execute the old IPA in the same release.
+    // Also works with older or cached catalogs that don't specify ios_cache.
     static let peace = GameCachePackage(
-        url: URL(string: "https://github.com/betjnldhuch/Bastion/releases/download/ios-peace-test-55efd01f/Bastion-Peace-iPhone-Test.zip")!,
-        offset: 81_151_520, bytes: 371_286_462, sourceBytes: 452_438_185, unpackedBytes: 612_666_049,
-        sha256: "29974f9a6b3c295b0cee11975c00736e3e23c37408285f5226343ad6e3dd3271")
+        url: URL(string: "https://github.com/betjnldhuch/Bastion/releases/download/ios-cache-b9468159/Bastion-iPhone-Full-Textures-cd648c2b.zip")!,
+        bytes: 440_147_388, unpackedBytes: 784_446_507,
+        sha256: "b9468159c317ffbc26e1e53824635e9926e9b61f21f245bb74374592a8c0b12a")
 
     static func trustedURL(_ url: URL?) -> Bool {
         guard let url, url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
@@ -53,7 +52,7 @@ struct GameCachePackage: Equatable {
                   let size = Int64(fields[2]), (1...limit).contains(size),
                   let unpacked = Int64(fields[3]), (1...limit).contains(unpacked),
                   fields[4].utf8.count == 64, fields[4].allSatisfy(\.isHexDigit) else { continue }
-            packages[server.address] = Self(url: url, offset: 0, bytes: size, sourceBytes: size,
+            packages[server.address] = Self(url: url, bytes: size,
                                             unpackedBytes: unpacked, sha256: fields[4].lowercased())
         }
         return packages
@@ -66,8 +65,8 @@ struct GameCachePackage: Equatable {
     func request(received: Int64, redirect: URL? = nil) -> URLRequest {
         var request = URLRequest(url: redirect ?? url)
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        if received > 0 || sourceBytes != bytes {
-            request.setValue("bytes=\(offset + received)-\(offset + bytes - 1)", forHTTPHeaderField: "Range")
+        if received > 0 {
+            request.setValue("bytes=\(received)-\(bytes - 1)", forHTTPHeaderField: "Range")
         }
         return request
     }
@@ -82,30 +81,28 @@ struct GameCachePackage: Equatable {
         let remaining = bytes - received
         switch response.statusCode {
         case 206:
-            let expected = "bytes \(offset + received)-\(offset + bytes - 1)/\(sourceBytes)"
+            let expected = "bytes \(received)-\(bytes - 1)/\(bytes)"
             guard response.value(forHTTPHeaderField: "Content-Range") == expected,
                   length == -1 || length == remaining else { throw CacheTransferError.response }
-            return CacheResponseWindow(skip: 0, remaining: remaining, body: remaining)
+            return CacheResponseWindow(skip: 0, remaining: remaining)
         case 200:
-            guard length == -1 || length == sourceBytes else { throw CacheTransferError.response }
-            return CacheResponseWindow(skip: offset + received, remaining: remaining, body: sourceBytes)
+            guard length == -1 || length == bytes else { throw CacheTransferError.response }
+            return CacheResponseWindow(skip: received, remaining: remaining)
         default: throw CacheTransferError.response
         }
     }
 }
 
 struct CacheResponseWindow {
-    var skip, remaining, body: Int64
+    var skip, remaining: Int64
 
     mutating func take(_ data: Data) throws -> Data {
         let count = Int64(data.count)
-        guard count <= body else { throw CacheTransferError.response }
-        body -= count
+        guard count <= skip + remaining else { throw CacheTransferError.response }
         let ignored = min(skip, count)
         skip -= ignored
-        let kept = min(remaining, count - ignored)
-        remaining -= kept
-        return data.dropFirst(Int(ignored)).prefix(Int(kept))
+        remaining -= count - ignored
+        return data.dropFirst(Int(ignored))
     }
 }
 
@@ -241,7 +238,7 @@ private final class GameCacheTransfer: NSObject, URLSessionDataDelegate, @unchec
         guard let completion else { return }
         self.completion = nil
         if let error = failure ?? error { completion.resume(throwing: error) }
-        else if window?.remaining != 0 || window?.body != 0 { completion.resume(throwing: CacheTransferError.interrupted) }
+        else if window?.remaining != 0 { completion.resume(throwing: CacheTransferError.interrupted) }
         else { completion.resume() }
     }
 }

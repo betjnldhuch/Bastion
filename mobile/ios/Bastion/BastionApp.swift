@@ -345,6 +345,10 @@ struct MapFilesButton: View {
             } else {
                 if map.assets?.ready == true {
                     Label("Карта подключена", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    if map.assets?.readyWithTextures == true {
+                        Text("Текстуры интерьеров и транспорта подключены.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 if let package = map.offeredDownload {
                     Button {
@@ -362,7 +366,9 @@ struct MapFilesButton: View {
                     .buttonStyle(.borderedProminent).foregroundStyle(.black)
                     .accessibilityIdentifier(identifier("downloadGameCache"))
                     if package == .peace {
-                        Text("Базовый кэш Peace. Для полных текстур выбери свой ZIP.")
+                        Text(map.assets?.ready == true
+                             ? "Обнови кэш, чтобы подключить текстуры интерьеров и транспорта."
+                             : "Полный кэш Peace с текстурами интерьеров и транспорта.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -379,7 +385,8 @@ struct MapFilesButton: View {
                 if (details || map.hasError), !map.message.isEmpty {
                     Text(map.message).font(.footnote).foregroundStyle(map.hasError ? Color.orange : Color.secondary)
                 }
-                if let assets = map.assets, !assets.interiorTextures || !assets.vehicleTextures {
+                if let assets = map.assets, map.offeredDownload != .peace,
+                   !assets.interiorTextures || !assets.vehicleTextures {
                     let folders: [String?] = [assets.interiorTextures ? nil : "gta_int", assets.vehicleTextures ? nil : "txd"]
                     Text("Дополнительные текстуры не найдены в texdb (\(folders.compactMap { $0 }.joined(separator: ", "))).")
                         .font(.footnote).foregroundStyle(.secondary)

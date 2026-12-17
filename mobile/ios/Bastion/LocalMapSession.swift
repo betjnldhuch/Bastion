@@ -76,10 +76,7 @@ final class LocalMapSession: ObservableObject {
     }
 
     var offeredDownload: GameCachePackage? {
-        guard let package else { return nil }
-        guard let assets, assets.ready else { return package }
-        // Never suggest replacing an installed map with the older base cache.
-        return package != .peace && (!assets.interiorTextures || !assets.vehicleTextures) ? package : nil
+        assets?.readyWithTextures == true ? nil : package
     }
 
     func downloadAndInstall(_ package: GameCachePackage) async {
@@ -126,7 +123,8 @@ final class LocalMapSession: ObservableObject {
                     defer { try? FileManager.default.removeItem(at: file) }
                     if transfer.isCancelled { throw CancellationError() }
                     return try await Self.index(.zip(file), storage: storage, progress: progress,
-                                                preserveCompleteMap: preserveCompleteMap)
+                                                preserveCompleteMap: preserveCompleteMap,
+                                                requireTextures: package.sha256 == GameCachePackage.peace.sha256)
                 }.value
             } else {
                 opened = try await Task.detached(priority: .userInitiated) {
@@ -164,7 +162,7 @@ final class LocalMapSession: ObservableObject {
     }
 
     private nonisolated static func index(_ input: Input, storage: GameCacheStorage, progress: Progress,
-                                          preserveCompleteMap: Bool) async throws -> Opened? {
+                                          preserveCompleteMap: Bool, requireTextures: Bool = false) async throws -> Opened? {
         var record: GameCacheStorage.Source?
         var staged: UUID?
         var saveBookmark = false
@@ -212,6 +210,11 @@ final class LocalMapSession: ObservableObject {
         if !index.ready && (index.placements == 0 || staged != nil || preserveCompleteMap) {
             throw NSError(domain: "Bastion.Cache", code: 2, userInfo: [
                 NSLocalizedDescriptionKey: "В кэше не найдены \(index.missing.joined(separator: ", "))."
+            ])
+        }
+        if requireTextures && !index.readyWithTextures {
+            throw NSError(domain: "Bastion.Cache", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "Не удалось подключить текстуры интерьеров и транспорта."
             ])
         }
         if saveBookmark {
