@@ -529,6 +529,27 @@ struct ChatRequest: Encodable {
         return text
     }
 }
+// The last button pressed wins until released. Lifting a finger from
+// another button must not cancel the one still held.
+struct DriveInput {
+    enum Button { case left, right, brake, gas }
+    private var held: [Button] = []
+
+    mutating func set(_ button: Button, pressed: Bool) {
+        if !pressed { held.removeAll { $0 == button } }
+        else if !held.contains(button) { held.append(button) }
+    }
+
+    private func axis(_ negative: Button, _ positive: Button) -> Double {
+        guard let last = held.last(where: { $0 == negative || $0 == positive }) else { return 0 }
+        return last == negative ? -1 : 1
+    }
+
+    var steering: Double { axis(.left, .right) }
+    var throttle: Double { axis(.brake, .gas) }
+    var idle: Bool { held.isEmpty }
+}
+
 // Screen stick uses x right / z down; open.mp uses x east / y north.
 struct WalkIntent: Equatable {
     let dx, dy: Double
@@ -557,11 +578,18 @@ struct WalkIntent: Equatable {
 }
 
 // Coordinates in the vertical plane through the requested camera heading.
-// Both candidate segments start at the same focus. Never move a camera
-// straight up from the first collision without checking the new sightline.
+// Check each candidate from its own look-at point.
 struct FollowCameraOffset: Equatable {
     let back: Float
     let up: Float
+    let focusHeight: Float
+
+    init(back: Float, up: Float, focusHeight: Float = 0.5) {
+        self.back = back
+        self.up = up
+        self.focusHeight = focusHeight
+    }
+
     var distance: Float { hypot(back, up) }
 
     func resolved(driving: Bool, contact: (Self) -> Float?) -> Self {
@@ -569,7 +597,7 @@ struct FollowCameraOffset: Equatable {
             let length = ray.distance
             let clearance = min(0.25, hit * 0.5)
             let ratio = min(1, max(0.001, hit - clearance) / length)
-            return Self(back: ray.back * ratio, up: ray.up * ratio)
+            return Self(back: ray.back * ratio, up: ray.up * ratio, focusHeight: ray.focusHeight)
         }
         guard distance.isFinite, distance > 0, let hit = contact(self),
               hit.isFinite, hit >= 0 else { return self }
@@ -579,11 +607,19 @@ struct FollowCameraOffset: Equatable {
         // Lift progressively as the wall gets closer. A small horizontal
         // component keeps look-at orientation well-defined against a wall.
         let lift = sqrt(max(0, minimum * minimum - direct.distance * direct.distance))
-        let higher = Self(back: max(0.01, direct.back), up: hypot(direct.up, lift))
+        let higher = Self(back: max(0.01, direct.back), up: hypot(direct.up, lift), focusHeight: focusHeight)
         guard let overhead = contact(higher) else { return higher }
         guard overhead.isFinite, overhead >= 0 else { return direct }
         let limited = clipped(higher, hit: overhead)
-        return limited.distance > direct.distance ? limited : direct
+        let best = limited.distance > direct.distance ? limited : direct
+        // A prop may surround the shoulder point. Only try a level view
+        // from the player origin when both previous rays end inside the body.
+        guard best.distance < 0.5 else { return best }
+        let level = Self(back: minimum, up: 0, focusHeight: 0)
+        guard let obstacle = contact(level) else { return level }
+        guard obstacle.isFinite, obstacle >= 0 else { return best }
+        let lower = clipped(level, hit: obstacle)
+        return lower.distance > best.distance ? lower : best
     }
 }
 

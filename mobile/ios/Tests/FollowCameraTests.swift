@@ -39,6 +39,26 @@ final class FollowCameraTests: XCTestCase {
         XCTAssertGreaterThan(result.up, 0.5)
     }
 
+    func testSurroundedShoulderUsesLowerSightlineAndChecksItsWall() {
+        for driving in [true, false] {
+            var heights = [Float]()
+            let result = desired.resolved(driving: driving) { ray in
+                heights.append(ray.focusHeight)
+                return ray.focusHeight == 0 ? 1.8 : 0.4
+            }
+            XCTAssertEqual(heights, [0.5, 0.5, 0])
+            XCTAssertEqual(result.focusHeight, 0)
+            XCTAssertEqual(result.back, 1.55, accuracy: 0.001)
+            XCTAssertEqual(result.up, 0)
+        }
+    }
+
+    func testLowerObstacleDoesNotForceCameraCloser() {
+        let result = desired.resolved(driving: false) { $0.focusHeight == 0 ? 0.1 : 0.4 }
+        XCTAssertEqual(result.focusHeight, 0.5)
+        XCTAssertEqual(result.distance, 0.2, accuracy: 0.001)
+    }
+
     func testLowerBeamCannotMakeOriginalViewWorse() {
         var calls = 0
         let result = desired.resolved(driving: false) { _ in

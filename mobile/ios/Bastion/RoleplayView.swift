@@ -273,8 +273,7 @@ struct RoleplayView: View {
     private let automaticEndpoint: RoleplayEndpoint?
     private let requiresPassword: Bool
     @State private var triedAutomaticJoin = false
-    @State private var steering = 0.0
-    @State private var throttle = 0.0
+    @State private var driveInput = DriveInput()
     @State private var driveStop = false
     @State private var stopPending = false
     @State private var gestureHeading: Double?
@@ -307,15 +306,21 @@ struct RoleplayView: View {
         ModelRequest(version: localMap.version, models: session.state?.visibleModels ?? [])
     }
 
+    private func setDriveButton(_ button: DriveInput.Button, _ pressed: Bool) {
+        if pressed && (phase != .active || !inGame || session.state?.drive?.canControl != true) { return }
+        let wasIdle = driveInput.idle
+        driveInput.set(button, pressed: pressed)
+        if !wasIdle || !driveInput.idle { driveStop = driveInput.idle }
+    }
+
     private func resetControls() {
         actions.cancel()
         feedback = nil
         if walkingIntent != nil && session.state?.canMove == true { stopPending = true }
-        if steering != 0 || throttle != 0 { driveStop = true }
+        if !driveInput.idle { driveStop = true }
         gestureHeading = nil
         walkingIntent = nil
-        steering = 0
-        throttle = 0
+        driveInput = DriveInput()
     }
 
     private func request(_ action: WorldAction) {
@@ -473,7 +478,7 @@ struct RoleplayView: View {
                 if phase == .active {
                     session.activate()
                 } else {
-                    let moving = walkingIntent != nil || steering != 0 || throttle != 0 || stopPending || driveStop
+                    let moving = walkingIntent != nil || !driveInput.idle || stopPending || driveStop
                     resetControls()
                     dragStart = nil
                     stopPending = false
@@ -536,12 +541,12 @@ struct RoleplayView: View {
             } else if actions.pending && session.readyForAction {
                 await sendPendingAction()
             } else if session.state?.drive?.canControl == true, session.state?.dialog == nil,
-               steering != 0 || throttle != 0 || driveStop {
+               !driveInput.idle || driveStop {
                 if !session.busy {
                     driveStop = false
-                    if !(await session.drive("step", dx: steering, dy: throttle)) {
-                        steering = 0
-                        throttle = 0
+                    if !(await session.drive("step", dx: driveInput.steering, dy: driveInput.throttle)) {
+                        if !driveInput.idle { driveStop = true }
+                        driveInput = DriveInput()
                     }
                 }
                 do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
@@ -810,16 +815,14 @@ struct RoleplayView: View {
                         WalkStick(size: controlSize == 0 ? 96 : controlSize == 2 ? 128 : 112, changed: updateStick)
                     } else if world.drive?.canControl == true {
                         HStack(spacing: 4) {
-                            DriveButton("◀", label: "Руль влево") { steering = $0 ? -1 : 0 }
-                            DriveButton("▶", label: "Руль вправо") { steering = $0 ? 1 : 0 }
+                            DriveButton("◀", label: "Руль влево") { setDriveButton(.left, $0) }
+                            DriveButton("▶", label: "Руль вправо") { setDriveButton(.right, $0) }
                         }
                     }
                     Spacer(minLength: 0)
                     interactions(world)
                         .controlSize(controlSize == 0 ? .small : controlSize == 2 ? .large : .regular)
                 }
-                .onChange(of: steering) { _ in driveStop = steering == 0 && throttle == 0 }
-                .onChange(of: throttle) { _ in driveStop = steering == 0 && throttle == 0 }
             }
             .padding(12)
             .foregroundStyle(.white)
@@ -862,8 +865,8 @@ struct RoleplayView: View {
                     }
                     if world.drive?.canControl == true {
                         HStack(spacing: 4) {
-                            DriveButton("Тормоз", label: "Тормоз и задний ход") { throttle = $0 ? -1 : 0 }
-                            DriveButton("Газ", label: "Газ") { throttle = $0 ? 1 : 0 }
+                            DriveButton("Тормоз", label: "Тормоз и задний ход") { setDriveButton(.brake, $0) }
+                            DriveButton("Газ", label: "Газ") { setDriveButton(.gas, $0) }
                         }
                     }
                 } else {
@@ -1817,16 +1820,15 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let angle = Float(orbit?.elevation ?? (driving ? 20 : 16)) * .pi / 180
                 let radius: Float = driving ? 10.5 : 4.7
                 let distance = radius * cos(angle)
-                let focus = SCNVector3(0, 0.5, 0)
                 func position(_ offset: FollowCameraOffset) -> SCNVector3 {
-                    SCNVector3(offset.back * sin(yaw), focus.y + offset.up, offset.back * cos(yaw))
+                    SCNVector3(offset.back * sin(yaw), offset.focusHeight + offset.up, offset.back * cos(yaw))
                 }
                 let desired = FollowCameraOffset(back: distance, up: radius * sin(angle))
                 let resolved = desired.resolved(driving: driving) { ray in
-                    cameraContact(from: focus, to: position(ray))
+                    cameraContact(from: SCNVector3(0, ray.focusHeight, 0), to: position(ray))
                 }
                 camera.position = position(resolved)
-                camera.look(at: focus)
+                camera.look(at: SCNVector3(0, resolved.focusHeight, 0))
             }
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
             own.isHidden = driving

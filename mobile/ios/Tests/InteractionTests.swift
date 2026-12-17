@@ -3,6 +3,27 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testReleasingOppositeDriveButtonsPreservesStillHeldInput() {
+        var input = DriveInput()
+        input.set(.gas, pressed: true)
+        input.set(.left, pressed: true)
+        input.set(.brake, pressed: true)
+        input.set(.right, pressed: true)
+        input.set(.gas, pressed: true)
+        XCTAssertEqual(input.throttle, -1)
+        XCTAssertEqual(input.steering, 1)
+        input.set(.brake, pressed: false)
+        input.set(.left, pressed: false)
+        XCTAssertEqual(input.throttle, 1)
+        XCTAssertEqual(input.steering, 1)
+        input.set(.right, pressed: false)
+        XCTAssertEqual(input.steering, 0)
+        XCTAssertFalse(input.idle)
+        input.set(.gas, pressed: false)
+        XCTAssertTrue(input.idle)
+        XCTAssertEqual(input.throttle, 0)
+    }
+
     private func snapshot(world: Int = 0, interior: Int = 0, spawned: Bool = true, canKey: Bool = true,
                           car: Int? = nil, seat: Int = 0, canEnter: Bool = true) throws -> WorldSnapshot {
         let vehicle = car.map { String($0) } ?? "null"
