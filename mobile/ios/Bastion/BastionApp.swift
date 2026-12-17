@@ -35,6 +35,7 @@ private struct LaunchRequest: Identifiable {
     let server: GameServer
     let nick: String
     let endpoint: RoleplayEndpoint?
+    let requiresPassword: Bool
     let map: LocalMapSession
 }
 
@@ -44,7 +45,6 @@ struct LauncherView: View {
     @State private var showingServers = false
     @State private var playing = false
     @State private var launch: LaunchRequest?
-    @FocusState private var editingNick: Bool
     @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
 
     var body: some View {
@@ -68,7 +68,8 @@ struct LauncherView: View {
                             }.padding(.vertical, 12)
                         }
                     }
-                    footer(wide: wide)
+                    LauncherFooter(store: store, map: store.map, nickname: $nickname, launch: $launch, wide: wide)
+                        .id(store.selection)
                 }
                 .frame(maxWidth: 1050)
                 .padding(.horizontal, wide ? 22 : 16)
@@ -97,7 +98,6 @@ struct LauncherView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     NavigationLink {
                         LauncherSettings(nickname: nickname, map: store.map) {
-                            editingNick = false
                             playing = true
                         }
                     } label: {
@@ -113,7 +113,7 @@ struct LauncherView: View {
             .fullScreenCover(isPresented: $playing) { PortView(nickname: nickname) }
             .fullScreenCover(item: $launch) { request in
                 RoleplayView(server: request.server, nick: request.nick,
-                             published: request.endpoint, map: request.map)
+                             published: request.endpoint, requiresPassword: request.requiresPassword, map: request.map)
             }
         }
     }
@@ -197,6 +197,9 @@ struct LauncherView: View {
         case let .received(info):
             HStack(spacing: 6) {
                 Circle().fill(.green).frame(width: 7, height: 7)
+                if info.hasPassword {
+                    Image(systemName: "lock.fill").accessibilityLabel("Закрытый сервер")
+                }
                 Text("\(info.players) / \(info.capacity) игроков")
                 Spacer()
                 Text("\(info.latencyMS) мс").foregroundStyle(Brand.orange)
@@ -205,9 +208,54 @@ struct LauncherView: View {
         }
     }
 
-    private func footer(wide: Bool) -> some View {
+}
+
+private struct LauncherFooter: View {
+    @ObservedObject var store: LauncherStore
+    @ObservedObject var map: LocalMapSession
+    @Binding var nickname: String
+    @Binding var launch: LaunchRequest?
+    let wide: Bool
+    @FocusState private var editingNick: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var confirmingInstall = false
+    @State private var pending: GameCachePackage?
+
+    private var name: String { nickname.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var primary: LauncherAction { .primary(assets: map.assets, package: map.package) }
+
+    private func enter() {
+        guard let server = store.current, store.map === map, !map.opening,
+              Catalog.validNickname(name) else { return }
+        editingNick = false
+        nickname = name
+        launch = LaunchRequest(server: server, nick: name, endpoint: store.roleplayEndpoint(for: server),
+                               requiresPassword: store.requiresPassword, map: map)
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Divider()
+            if map.opening {
+                MapInstallStatus(map: map, cancelID: "launcher.cancelGameInstall")
+            } else {
+                actions
+            }
+        }.padding(.vertical, 8)
+        .alert("Установить кэш игры?", isPresented: $confirmingInstall, presenting: pending) { package in
+            Button("Скачать и установить") {
+                guard store.map === map, primary == .install(package) else { return }
+                Task { await map.downloadAndInstall(package) }
+            }
+            Button("Отменить", role: .cancel) {}
+        } message: { package in
+            let size = (package.requiredSpace(received: 0) + 999_999) / 1_000_000
+            Text("Загрузка — \(package.bytes / 1_000_000) МБ. Для установки нужно \(size) МБ свободного места. Оставь приложение открытым.")
+        }
+    }
+
+    private var actions: some View {
+        VStack(alignment: .leading, spacing: 6) {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
             layout {
                 HStack(spacing: 8) {
@@ -222,25 +270,45 @@ struct LauncherView: View {
                     .background(Brand.panel, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10)
                         .stroke(editingNick ? Brand.orange : Color.white.opacity(0.15)))
-                if let server = store.current {
-                    Button {
-                        editingNick = false
-                        launch = LaunchRequest(server: server, nick: nickname,
-                                               endpoint: store.roleplayEndpoint(for: server), map: store.map)
-                    } label: {
-                        Label("ИГРАТЬ", systemImage: "play.fill").font(Brand.title(16))
-                            .frame(minWidth: wide ? 190 : 100, minHeight: 34)
+                if store.current != nil {
+                    switch primary {
+                    case .install(let package):
+                        Button {
+                            editingNick = false
+                            pending = package
+                            confirmingInstall = true
+                        } label: {
+                            Text("УСТАНОВИТЬ").font(Brand.title(15))
+                                .frame(minWidth: wide ? 190 : 105, minHeight: 34)
+                        }
+                        .buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        .accessibilityIdentifier("launcher.downloadGameCache")
+                    case .play, .connect:
+                        Button(action: enter) {
+                            Label(primary == .play ? "ИГРАТЬ" : "ВОЙТИ", systemImage: "play.fill")
+                                .font(Brand.title(16)).frame(minWidth: wide ? 190 : 100, minHeight: 34)
+                        }
+                        .buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        .accessibilityIdentifier("enterOnline")
+                        .disabled(!Catalog.validNickname(name))
                     }
-                    .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                    .accessibilityIdentifier("enterOnline")
-                    .disabled(!Catalog.validNickname(nickname))
-                    .modifier(MapLaunchLock(map: store.map))
                 }
             }
-            if !Catalog.validNickname(nickname) {
+            if case .install(let package) = primary {
+                HStack {
+                    Text("Кэш игры · \(package.bytes / 1_000_000) МБ").foregroundStyle(.secondary)
+                        .accessibilityIdentifier("launcher.cacheSize")
+                    Spacer()
+                    Button("Ручной вход", action: enter)
+                        .accessibilityIdentifier("enterOnline")
+                        .frame(minHeight: 34)
+                        .disabled(!Catalog.validNickname(name))
+                }.font(.subheadline)
+            }
+            if !Catalog.validNickname(name) {
                 Text("Например, Ivan_Petrov. Латиница, 6–24 символа.").font(.caption).foregroundStyle(.secondary)
             }
-        }.padding(.vertical, 8)
+        }
     }
 }
 
@@ -293,11 +361,39 @@ private struct ServerPicker: View {
     }
 }
 
-private struct MapLaunchLock: ViewModifier {
+private struct MapInstallStatus: View {
     @ObservedObject var map: LocalMapSession
+    let cancelID: String
 
-    func body(content: Content) -> some View {
-        content.disabled(map.opening)
+    var body: some View {
+        if let progress = map.installation {
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                let fraction = min(1, max(0, progress.fractionCompleted))
+                HStack {
+                    if progress.totalUnitCount <= 0 {
+                        ProgressView("Проверка ZIP…")
+                    } else {
+                        ProgressView(value: fraction) {
+                            Text(progressLabel(progress, fraction: fraction)).monospacedDigit()
+                        }.progressViewStyle(.linear)
+                    }
+                    Spacer()
+                    Button(progress.isCancelled ? "Отмена…" : "Отменить") { progress.cancel() }
+                        .buttonStyle(.borderless).disabled(progress.isCancelled)
+                        .accessibilityIdentifier(cancelID)
+                }
+            }
+        } else {
+            HStack { ProgressView(); Text("Проверка файлов…") }
+        }
+    }
+
+    private func progressLabel(_ progress: Progress, fraction: Double) -> String {
+        if map.downloading {
+            if fraction >= 1 { return "Проверка SHA-256…" }
+            return "Загрузка · \(progress.completedUnitCount / 1_000_000) из \(progress.totalUnitCount / 1_000_000) МБ"
+        }
+        return fraction >= 1 ? "Проверка карты…" : "Установка · \(Int(fraction * 100)) %"
     }
 }
 
@@ -322,26 +418,8 @@ struct MapFilesButton: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let progress = map.installation {
-                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                    let fraction = min(1, max(0, progress.fractionCompleted))
-                    HStack {
-                        if progress.totalUnitCount <= 0 {
-                            ProgressView("Проверка ZIP…")
-                        } else {
-                            ProgressView(value: fraction) {
-                                Text(progressLabel(progress, fraction: fraction))
-                                    .monospacedDigit()
-                            }.progressViewStyle(.linear)
-                        }
-                        Spacer()
-                        Button(progress.isCancelled ? "Отмена…" : "Отменить") { progress.cancel() }
-                            .buttonStyle(.borderless).disabled(progress.isCancelled)
-                            .accessibilityIdentifier(identifier("cancelGameInstall"))
-                    }
-                }
-            } else if map.opening {
-                HStack { ProgressView(); Text("Проверка файлов…") }
+            if map.opening {
+                if details { MapInstallStatus(map: map, cancelID: identifier("cancelGameInstall")) }
             } else {
                 if map.assets?.ready == true {
                     Label("Карта подключена", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -350,7 +428,7 @@ struct MapFilesButton: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                if let package = map.offeredDownload {
+                if let package = map.offeredDownload, details || map.assets?.ready == true {
                     Button {
                         errorText = ""
                         let selected = map
@@ -365,12 +443,12 @@ struct MapFilesButton: View {
                     }
                     .buttonStyle(.borderedProminent).foregroundStyle(.black)
                     .accessibilityIdentifier(identifier("downloadGameCache"))
-                    if package == .peace {
-                        Text(map.assets?.ready == true
-                             ? "Обнови кэш, чтобы подключить текстуры интерьеров и транспорта."
-                             : "Полный кэш Peace с текстурами интерьеров и транспорта.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
+                }
+                if map.offeredDownload == .peace {
+                    Text(map.assets?.ready == true
+                         ? "Обнови кэш, чтобы подключить текстуры интерьеров и транспорта."
+                         : "Полный кэш Peace с текстурами интерьеров и транспорта.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { importButtons }.fixedSize(horizontal: true, vertical: false)
@@ -407,14 +485,6 @@ struct MapFilesButton: View {
                 if (error as NSError).code != NSUserCancelledError { errorText = error.localizedDescription }
             }
         }
-    }
-
-    private func progressLabel(_ progress: Progress, fraction: Double) -> String {
-        if map.downloading {
-            if fraction >= 1 { return "Проверка SHA-256…" }
-            return "Загрузка · \(progress.completedUnitCount / 1_000_000) из \(progress.totalUnitCount / 1_000_000) МБ"
-        }
-        return fraction >= 1 ? "Проверка карты…" : "Установка · \(Int(fraction * 100)) %"
     }
 
     @ViewBuilder private var importButtons: some View {

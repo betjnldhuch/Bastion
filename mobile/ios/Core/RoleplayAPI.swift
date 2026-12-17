@@ -511,6 +511,48 @@ enum PlayerOrientation {
 
 struct MoveRequest: Encodable { let dx, dy: Double; let sequence: Int }
 struct DriveRequest: Encodable { let action: String; let dx, dy: Double; let sequence: Int }
+
+// Keep no credentials or user commands here. Only a neutral input may be
+// sent during suspension, and only a fresh server snapshot unlocks play.
+enum SessionResume: Equatable {
+    enum Stop: Equatable { case walk, drive }
+    case playing
+    case paused(Stop?)
+    case checking
+    case disconnected
+
+    var pending: Bool {
+        switch self {
+        case .paused, .checking: return true
+        case .playing, .disconnected: return false
+        }
+    }
+
+    mutating func pause(world: WorldSnapshot, moving: Bool) {
+        guard self == .playing || self == .checking else { return }
+        let stop: Stop?
+        if !moving || !world.spawned || world.dialog != nil { stop = nil }
+        else if world.vehicleControl?.canControl == true { stop = .drive }
+        else if world.walkingAvailable { stop = .walk }
+        else { stop = nil }
+        self = .paused(stop)
+    }
+
+    mutating func takeStop() -> Stop? {
+        guard case .paused(let stop?) = self else { return nil }
+        self = .paused(nil)
+        return stop
+    }
+
+    mutating func activate() {
+        if case .paused = self { self = .checking }
+    }
+
+    mutating func confirm(sequence: Int, previous: Int) {
+        if self == .checking && sequence >= previous { self = .playing }
+    }
+}
+
 struct GameLogin: Decodable {
     let token: String
     let signingKey: String?

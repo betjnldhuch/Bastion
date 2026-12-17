@@ -38,8 +38,8 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertNotNil(ServerEndpoint(host: "test.local", port: "65535"))
     }
 
-    private static func answer(_ header: [UInt8]) -> [UInt8] {
-        var reply = header + [0, 2, 0, 50, 0]
+    private static func answer(_ header: [UInt8], passwordFlag: UInt8 = 0) -> [UInt8] {
+        var reply = header + [passwordFlag, 2, 0, 50, 0]
         for text in ["Bastion Peace", "Roleplay", "Russian"] {
             let b = Array(text.utf8)
             reply += [UInt8(b.count), 0, 0, 0] + b
@@ -480,7 +480,7 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(header, [83,65,77,80,127,0,0,1,97,30,105])
         let valid = Self.answer(header)
         XCTAssertEqual(try ServerQuery.parse(valid, request: header, latencyMS: 8),
-                       ServerInfo(players: 2, capacity: 50, name: "Bastion Peace", latencyMS: 8))
+                       ServerInfo(players: 2, capacity: 50, name: "Bastion Peace", latencyMS: 8, hasPassword: false))
         for n in 0..<valid.count { XCTAssertThrowsError(try ServerQuery.parse(Array(valid.prefix(n)), request: header, latencyMS: 0)) }
         var stale = valid
         stale[10] = 112
@@ -488,6 +488,16 @@ final class BastionCoreTests: XCTestCase {
         var invalid = valid
         invalid[19] = 255
         XCTAssertThrowsError(try ServerQuery.parse(invalid, request: header, latencyMS: 0))
+    }
+
+    func testQueryPasswordFlag() throws {
+        let header = ServerQuery.request(address: [127, 0, 0, 1], port: 7777)
+        func parse(_ flag: UInt8) throws -> ServerInfo {
+            try ServerQuery.parse(Self.answer(header, passwordFlag: flag), request: header, latencyMS: 8)
+        }
+        XCTAssertFalse(try parse(0).hasPassword)
+        XCTAssertTrue(try parse(1).hasPassword)
+        XCTAssertThrowsError(try parse(2))
     }
 
     func testActualUDPRoundTrip() throws {
@@ -534,7 +544,7 @@ final class BastionCoreTests: XCTestCase {
                     guard received == 11 else { return }
                     let header = Array(packet.prefix(received))
                     guard header == ServerQuery.request(address: [127,0,0,1], port: port) else { return }
-                    let reply = Self.answer(header)
+                    let reply = Self.answer(header, passwordFlag: 1)
                     _ = reply.withUnsafeBytes { sendto(fd, $0.baseAddress, $0.count, 0, ptr, peerLength) }
                 }
             }
@@ -543,6 +553,7 @@ final class BastionCoreTests: XCTestCase {
         let result = try ServerQuery.read(endpoint)
         XCTAssertEqual(result.players, 2)
         XCTAssertEqual(result.capacity, 50)
+        XCTAssertTrue(result.hasPassword)
         wait(for: [sent], timeout: 3)
     }
 

@@ -32,13 +32,19 @@ final class GameCacheDownloadTests: XCTestCase {
     }
 
     func testBaseMapIsPlayableButStillNeedsTheFullDownload() {
+        XCTAssertEqual(LauncherAction.primary(assets: nil, package: .peace), .install(.peace))
+        XCTAssertEqual(LauncherAction.primary(assets: nil, package: nil), .connect)
+        let incomplete = GameAssets(placements: 1, skins: 0, vehicles: 0, textureDatabase: false)
+        XCTAssertEqual(LauncherAction.primary(assets: incomplete, package: .peace), .install(.peace))
         var assets = GameAssets(placements: 45_107, skins: 310, vehicles: 212, textureDatabase: true)
         XCTAssertTrue(assets.ready)
+        XCTAssertEqual(LauncherAction.primary(assets: assets, package: .peace), .play)
         XCTAssertFalse(assets.readyWithTextures)
         assets.interiorTextures = true
         XCTAssertFalse(assets.readyWithTextures)
         assets.vehicleTextures = true
         XCTAssertTrue(assets.readyWithTextures)
+        XCTAssertEqual(LauncherAction.primary(assets: assets, package: .peace), .play)
         assets.interiorTextures = false
         XCTAssertFalse(assets.readyWithTextures)
     }

@@ -56,6 +56,18 @@ struct GameAssets: Equatable {
     var readyWithTextures: Bool { ready && interiorTextures && vehicleTextures }
 }
 
+enum LauncherAction: Equatable {
+    case install(GameCachePackage)
+    case connect
+    case play
+
+    static func primary(assets: GameAssets?, package: GameCachePackage?) -> Self {
+        if assets?.ready == true { return .play }
+        if let package { return .install(package) }
+        return .connect
+    }
+}
+
 enum Catalog {
     static func lines(_ text: String) -> [String] {
         text.trimmingCharacters(in: CharacterSet(charactersIn: "\u{feff}"))

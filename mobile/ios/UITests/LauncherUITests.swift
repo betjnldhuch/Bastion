@@ -43,8 +43,18 @@ final class LauncherUITests: XCTestCase {
         let download = app.buttons["launcher.downloadGameCache"]
         XCTAssertTrue(download.waitForExistence(timeout: 8))
         XCTAssertTrue(download.isEnabled)
+        XCTAssertEqual(download.label, "УСТАНОВИТЬ")
+        XCTAssertTrue(app.staticTexts["launcher.cacheSize"].label.contains("440"))
         XCTAssertTrue(app.staticTexts["Полный кэш Peace с текстурами интерьеров и транспорта."].exists)
+        download.tap()
+        let confirmation = app.alerts["Установить кэш игры?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
+        XCTAssertTrue(confirmation.buttons["Скачать и установить"].isEnabled)
+        confirmation.buttons["Отменить"].tap()
+        XCTAssertTrue(download.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["launcher.cancelGameInstall"].exists)
         let online = app.buttons["enterOnline"]
+        XCTAssertEqual(online.label, "Ручной вход")
         if !online.isHittable { app.swipeUp() }
         online.tap()
         XCTAssertTrue(app.textFields["onlineAddress"].waitForExistence(timeout: 6))

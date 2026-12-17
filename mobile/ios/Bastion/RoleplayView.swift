@@ -10,6 +10,8 @@ final class RoleplaySession: ObservableObject {
     @Published var state: WorldSnapshot?
     @Published var message = ""
     @Published private(set) var busy = false
+    @Published private(set) var recovery = SessionResume.playing
+    private(set) var active = false
     private var api: RoleplayAPI?
     private var token: String?
     private var generation = UUID()
@@ -24,7 +26,7 @@ final class RoleplaySession: ObservableObject {
     #endif
 
     func join(_ endpoint: RoleplayEndpoint, nick: String, password: String) async {
-        guard !busy, token == nil else { return }
+        guard active, !busy, token == nil, !Task.isCancelled else { return }
         let id = UUID()
         generation = id
         needsRefresh = false
@@ -42,17 +44,56 @@ final class RoleplaySession: ObservableObject {
                 return
             }
             token = reply.token
+            recovery = .playing
             state = reply.state
         } catch { if id == generation { show(error) } }
         if id == generation { busy = false }
     }
 
+    func pause(moving: Bool, background: Bool) {
+        active = false
+        guard let state, state.spawned, token != nil else {
+            if background && (busy || token != nil) {
+                leave()
+                message = "Вход прерван. Подключись ещё раз."
+            }
+            return
+        }
+        // A pre-pause poll must never unlock the controls after activation.
+        // Let an in-flight mutation finish before assigning the next sequence.
+        if !busy { generation = UUID() }
+        recovery.pause(world: state, moving: moving)
+    }
+
+    func stopWhilePaused() async {
+        guard !active, !busy, !needsRefresh, let state, state.spawned, state.dialog == nil,
+              let stop = recovery.takeStop() else { return }
+        switch stop {
+        case .walk where state.walkingAvailable:
+            await act("move", MoveRequest(dx: 0, dy: 0, sequence: state.sequence + 1), neutral: true)
+        case .drive where state.vehicleControl?.canControl == true:
+            await act("drive", DriveRequest(action: "step", dx: 0, dy: 0, sequence: state.sequence + 1), neutral: true)
+        default: break
+        }
+    }
+
+    func activate() {
+        active = true
+        recovery.activate()
+        if recovery == .checking { message = "" }
+    }
+
     func poll() async {
-        guard !busy, let api, let token else { return }
+        guard active, !busy, let api, let token else { return }
+        if case .paused = recovery { return }
         let id = generation
         do {
             let result = try await api.post("state", token: token, body: EmptyRequest(), as: WorldSnapshot.self)
             if id == generation && !busy && result.sequence >= (state?.sequence ?? 0) {
+                if recovery == .checking {
+                    recovery.confirm(sequence: result.sequence, previous: state?.sequence ?? 0)
+                    message = ""
+                }
                 state = result
                 if needsRefresh {
                     needsRefresh = false
@@ -103,8 +144,8 @@ final class RoleplaySession: ObservableObject {
     }
 
     @discardableResult
-    private func act<Body: Encodable>(_ name: String, _ body: Body) async -> Bool {
-        guard !busy, let api, let token else { return false }
+    private func act<Body: Encodable>(_ name: String, _ body: Body, neutral: Bool = false) async -> Bool {
+        guard !busy, let api, let token, (active && recovery == .playing) || neutral else { return false }
         // A lost response can leave the server one sequence ahead. A different
         // action must never reuse that sequence and appear to have succeeded.
         if needsRefresh {
@@ -148,9 +189,9 @@ final class RoleplaySession: ObservableObject {
                     message = "Изменилась сеть. Проверяем подключение…"
                     try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
                 }
-                guard generation == id, !Task.isCancelled else { return }
+                guard active, generation == id, !Task.isCancelled else { return }
                 let fresh = try await api.post("state", token: token, body: EmptyRequest(), as: WorldSnapshot.self)
-                guard generation == id, !Task.isCancelled else { return }
+                guard active, generation == id, !Task.isCancelled else { return }
                 if fresh.sequence >= (state?.sequence ?? 0) { state = fresh }
                 message = operation == "state" || operation == "move" ? "" : "Действие отклонено. Повтори его при необходимости."
                 return
@@ -168,7 +209,10 @@ final class RoleplaySession: ObservableObject {
     private func show(_ error: Error) {
         if let failure = error as? GameFailure {
             message = failure.text
-            if failure.code == 401 { api = nil; token = nil; state = nil }
+            if failure.code == 401 {
+                api = nil; token = nil; state = nil
+                recovery = .disconnected
+            }
         } else if let failure = error as? URLError {
             switch failure.code {
             case .cancelled: return
@@ -192,6 +236,8 @@ final class RoleplaySession: ObservableObject {
     func leave() {
         let previous = api, secret = token
         generation = UUID()
+        active = false
+        recovery = .disconnected
         api = nil; token = nil; state = nil; busy = false
         if let previous, let secret {
             Task { _ = try? await previous.post("leave", token: secret, body: EmptyRequest(), as: EmptyResponse.self) }
@@ -219,6 +265,7 @@ struct RoleplayView: View {
     @AppStorage("ios.controls") private var controlSize = 1
     @ObservedObject private var localMap: LocalMapSession
     private let automaticEndpoint: RoleplayEndpoint?
+    private let requiresPassword: Bool
     @State private var triedAutomaticJoin = false
     @State private var steering = 0.0
     @State private var throttle = 0.0
@@ -232,17 +279,19 @@ struct RoleplayView: View {
     @Environment(\.scenePhase) private var phase
     private let key: String
 
-    init(server: GameServer, nick: String, published: RoleplayEndpoint?, map: LocalMapSession) {
+    init(server: GameServer, nick: String, published: RoleplayEndpoint?, requiresPassword: Bool, map: LocalMapSession) {
         self.server = server; self.nick = nick
         self.localMap = map
-        automaticEndpoint = published
+        self.requiresPassword = requiresPassword
+        automaticEndpoint = requiresPassword ? nil : published
         let key = "roleplay.endpoint." + server.id
         self.key = key
         _address = State(initialValue: published?.url.absoluteString ?? UserDefaults.standard.string(forKey: key) ?? "")
     }
 
     private var inGame: Bool {
-        session.state?.spawned == true && session.state?.dialog == nil && panel == .world
+        session.recovery == .playing && session.state?.spawned == true &&
+            session.state?.dialog == nil && panel == .world
     }
 
     private var modelRequest: ModelRequest {
@@ -259,6 +308,7 @@ struct RoleplayView: View {
     }
 
     private func updateStick(x: Double, down: Double) {
+        guard phase == .active, session.recovery == .playing else { return }
         // Keep the basis fixed during one drag, even as the player turns.
         let heading = gestureHeading ?? (followCamera ? orbit?.heading ?? session.state?.heading ?? 0 : 0)
         let intent = WalkIntent(x: x, down: down, cameraHeading: heading)
@@ -285,7 +335,14 @@ struct RoleplayView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                if let dialog = session.state?.dialog {
+                if session.recovery.pending {
+                    VStack(spacing: 12) {
+                        ProgressView("Проверяем соединение с сервером…")
+                        if !session.message.isEmpty {
+                            Text(session.message).font(.footnote).foregroundStyle(.orange)
+                        }
+                    }.padding().accessibilityIdentifier("resumingOnline")
+                } else if let dialog = session.state?.dialog {
                     serverDialog(dialog).id(dialog.revision)
                 } else if let world = session.state, world.spawned {
                     switch panel {
@@ -306,11 +363,11 @@ struct RoleplayView: View {
             .toolbar(inGame ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Выйти") { dismiss() } }
-                if let dialog = session.state?.dialog, SharedDialogPayload.canPresent(dialog) {
+                if session.recovery == .playing, let dialog = session.state?.dialog, SharedDialogPayload.canPresent(dialog) {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(sharedDialogs ? "Вид iOS" : "Вид ПК") { sharedDialogs.toggle() }
                     }
-                } else if session.state?.spawned == true && session.state?.dialog == nil && panel != .world {
+                } else if session.recovery == .playing && session.state?.spawned == true && session.state?.dialog == nil && panel != .world {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("К игре") { panel = .world }.accessibilityIdentifier("resumeOnline")
                     }
@@ -343,6 +400,11 @@ struct RoleplayView: View {
                 latestLine = nil
             }
             .task {
+                // The cover can appear before the app becomes active. Do not
+                // consume the single automatic join while iOS is interrupted.
+                while !session.active {
+                    do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
+                }
                 if !triedAutomaticJoin, session.state == nil, !localMap.opening,
                    localMap.assets?.ready == true, let endpoint = automaticEndpoint {
                     triedAutomaticJoin = true
@@ -359,9 +421,23 @@ struct RoleplayView: View {
                 stopPending = false
                 driveStop = false
             }
+            .onAppear {
+                if phase == .active { session.activate() }
+                else { session.pause(moving: false, background: phase == .background) }
+            }
             .onChange(of: phase) { phase in
-                if phase != .active { resetControls() }
-                if phase == .background { session.leave() }
+                if phase == .active {
+                    session.activate()
+                } else {
+                    let moving = walkingIntent != nil || steering != 0 || throttle != 0 || stopPending || driveStop
+                    resetControls()
+                    dragStart = nil
+                    stopPending = false
+                    driveStop = false
+                    if phase == .background { serverPassword = "" }
+                    session.pause(moving: moving, background: phase == .background)
+                    if moving { Task { await session.stopWhilePaused() } }
+                }
             }
             .onDisappear {
                 resetControls()
@@ -401,7 +477,19 @@ struct RoleplayView: View {
         var lastPoll = Date.distantPast
         var stoppedForRegion = false
         while !Task.isCancelled {
-            if phase == .active, session.state?.drive?.canControl == true, session.state?.dialog == nil,
+            if !session.active || session.recovery.pending {
+                stoppedForRegion = false
+                if case .paused(.some) = session.recovery {
+                    await session.stopWhilePaused()
+                } else if session.active, session.recovery == .checking, !session.busy {
+                    // This is the only request allowed on wake. Never resend a
+                    // chat message, dialog response or a held control.
+                    await session.poll()
+                    lastPoll = Date()
+                }
+                let retry = session.recovery == .checking && !session.busy
+                do { try await Task.sleep(nanoseconds: retry ? 1_000_000_000 : 80_000_000) } catch { return }
+            } else if session.state?.drive?.canControl == true, session.state?.dialog == nil,
                steering != 0 || throttle != 0 || driveStop {
                 if !session.busy {
                     driveStop = false
@@ -415,7 +503,7 @@ struct RoleplayView: View {
                 stopPending = false
                 stoppedForRegion = false
                 _ = await session.move(dx: 0, dy: 0)
-            } else if phase == .active, inGame, let intent = walkingIntent,
+            } else if inGame, let intent = walkingIntent,
                (session.state?.walkingAvailable == true || session.state?.vehicleControl?.canControl == true),
                session.state?.dialog == nil {
                 if !session.busy {
@@ -449,7 +537,7 @@ struct RoleplayView: View {
             } else {
                 if walkingIntent != nil { resetControls() }
                 let interval = session.state?.pollInterval ?? 1
-                if phase == .active && Date().timeIntervalSince(lastPoll) >= interval {
+                if Date().timeIntervalSince(lastPoll) >= interval {
                     await session.poll()
                     lastPoll = Date()
                 }
@@ -590,17 +678,23 @@ struct RoleplayView: View {
                     Text("Укажи адрес модуля iOS, который выдал владелец сервера.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                SecureField("Пароль закрытого сервера (если задан)", text: $serverPassword)
+                if requiresPassword {
+                    Label("Для входа нужен пароль сервера.", systemImage: "lock.fill")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
+                SecureField(requiresPassword ? "Пароль сервера" : "Пароль закрытого сервера (если задан)", text: $serverPassword)
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("serverPassword")
                 Button {
-                    guard let endpoint = RoleplayEndpoint(address) else { return }
+                    guard let endpoint = RoleplayEndpoint(address), !requiresPassword || !serverPassword.isEmpty else { return }
                     UserDefaults.standard.set(endpoint.url.absoluteString, forKey: key)
                     let pwd = serverPassword
                     serverPassword = ""
                     Task { await session.join(endpoint, nick: nick, password: pwd) }
                 } label: {
                     Label("Подключиться", systemImage: "network").frame(maxWidth: .infinity, minHeight: 32)
-                }.buttonStyle(.borderedProminent).disabled(localMap.opening || RoleplayEndpoint(address) == nil)
+                }.buttonStyle(.borderedProminent)
+                    .disabled(localMap.opening || RoleplayEndpoint(address) == nil || (requiresPassword && serverPassword.isEmpty))
                     .accessibilityIdentifier("connectOnline")
             }
         }

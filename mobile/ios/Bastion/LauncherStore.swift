@@ -12,10 +12,12 @@ final class LauncherStore: ObservableObject {
     @Published private(set) var selection = ""
     @Published private(set) var map = LocalMapSession(server: "")
     @Published private(set) var status = QueryState.idle
+    @Published private(set) var requiresPassword = false
     @Published private(set) var updating = false
     @Published private(set) var catalogNotice: String?
     private var queryID = UUID()
     private var packages: [String: GameCachePackage] = [:]
+    private var endpoints: [String: RoleplayEndpoint] = [:]
     // Rejoining a server during an import must reuse its single in-flight installer.
     private let mapSessions = NSMapTable<NSString, LocalMapSession>.strongToWeakObjects()
     private let defaults = UserDefaults.standard
@@ -49,7 +51,10 @@ final class LauncherStore: ObservableObject {
 
     private func readServers(_ text: String) -> [GameServer] {
         let parsed = Catalog.servers(text)
-        if !parsed.isEmpty { packages = GameCachePackage.catalog(text) }
+        if !parsed.isEmpty {
+            packages = GameCachePackage.catalog(text)
+            endpoints = RoleplayEndpoint.catalog(text)
+        }
         return parsed
     }
 
@@ -65,6 +70,7 @@ final class LauncherStore: ObservableObject {
         if selection != server.id {
             queryID = UUID()
             status = .idle
+            requiresPassword = false
             let key = server.id as NSString
             map = mapSessions.object(forKey: key) ?? LocalMapSession(server: server.id)
             mapSessions.setObject(map, forKey: key)
@@ -91,13 +97,7 @@ final class LauncherStore: ObservableObject {
     }
 
     func roleplayEndpoint(for server: GameServer) -> RoleplayEndpoint? {
-        let urls = [cacheURL("servers.ini"), Bundle.main.url(forResource: "servers.ini", withExtension: nil)]
-        for url in urls.compactMap({ $0 }) {
-            if let text = try? String(contentsOf: url, encoding: .utf8), !Catalog.servers(text).isEmpty {
-                return RoleplayEndpoint.catalog(text)[server.id]
-            }
-        }
-        return nil
+        endpoints[server.id]
     }
 
     private func cached<T>(_ name: String, parser: (String) -> [T]) -> [T] {
@@ -124,9 +124,9 @@ final class LauncherStore: ObservableObject {
             data.append(byte)
         }
         guard let text = String(data: data, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
+        try Task.checkCancellation()
         let items = parser(text)
         guard !items.isEmpty else { throw URLError(.cannotParseResponse) }
-        try Task.checkCancellation()
         try? data.write(to: cacheURL(name), options: .atomic)
         return items
     }
@@ -165,6 +165,7 @@ final class LauncherStore: ObservableObject {
         status = .checking
         let info = await Task.detached(priority: .utility) { try? ServerQuery.read(server.endpoint) }.value
         guard queryID == id, current?.endpoint == server.endpoint else { return }
+        if let info { requiresPassword = info.hasPassword }
         status = info.map(QueryState.received) ?? .noReply
     }
 }
