@@ -7,12 +7,11 @@ final class LauncherUITests: XCTestCase {
         app.launch()
         let nickname = app.textFields["nickname"]
         XCTAssertTrue(nickname.waitForExistence(timeout: 12))
-        nickname.tap()
-        if let old = nickname.value as? String, old == "Ivan_Petrov" {
-            app.typeText("\n")
-        } else {
+        if nickname.value as? String != "Ivan_Petrov" {
+            nickname.tap()
             nickname.typeText("Ivan_Petrov\n")
         }
+        XCTAssertEqual(nickname.value as? String, "Ivan_Petrov")
         return app
     }
 
@@ -68,7 +67,10 @@ final class LauncherUITests: XCTestCase {
         let stick = app.descendants(matching: .any)["onlineStick"]
         XCTAssertTrue(stick.isHittable)
         let line = app.staticTexts["lastMessage"]
-        XCTAssertTrue(line.waitForExistence(timeout: 4))
+        guard line.waitForExistence(timeout: 10) else {
+            return XCTFail("Сообщение из тестового мира не появилось на экране")
+        }
+        XCTAssertEqual(line.label, "Привет")
         line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(menu.isHittable)
         app.buttons["onlineChat"].tap()

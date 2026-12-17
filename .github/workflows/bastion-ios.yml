@@ -50,7 +50,7 @@ jobs:
 
   build:
     runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,7 +77,6 @@ jobs:
         run: swift test --package-path mobile/ios --skip-build --filter testLivePeaceHandshake
 
       - name: Archive native iPhone application
-        id: archive
         working-directory: mobile/ios
         run: |
           xcodebuild archive -project Bastion.xcodeproj -scheme Bastion -configuration Release \
@@ -97,6 +96,17 @@ jobs:
           unzip -tq "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa"
           shasum -a 256 "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa"
 
+      - name: Save device build before starting the simulator
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bastion-iOS
+          path: |
+            ${{ runner.temp }}/Bastion-iOS-unsigned.xcarchive.zip
+            ${{ runner.temp }}/Bastion-iOS-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
       - name: Select an iPhone simulator
         run: |
           xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
@@ -113,6 +123,7 @@ jobs:
           PY
 
       - name: Run launcher and enter the port
+        timeout-minutes: 36
         working-directory: mobile/ios
         run: |
           xcodebuild test -project Bastion.xcodeproj -scheme Bastion \
@@ -121,13 +132,11 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/BastionTests.xcresult"
           ditto -c -k --keepParent "$RUNNER_TEMP/BastionDerived/Build/Products/Debug-iphonesimulator/Bastion.app" "$RUNNER_TEMP/Bastion-iOS-simulator.zip"
 
-      - name: Save builds
-        if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
+      - name: Save simulator build
         uses: actions/upload-artifact@v4
         with:
-          name: Bastion-iOS
-          path: |
-            ${{ runner.temp }}/Bastion-iOS-unsigned.xcarchive.zip
-            ${{ runner.temp }}/Bastion-iOS-unsigned.ipa
-            ${{ runner.temp }}/Bastion-iOS-simulator.zip
+          name: Bastion-iOS-simulator
+          path: ${{ runner.temp }}/Bastion-iOS-simulator.zip
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 7

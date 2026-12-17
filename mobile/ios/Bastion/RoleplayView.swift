@@ -335,6 +335,10 @@ struct RoleplayView: View {
             }
             .task(id: session.state?.messages) {
                 latestLine = session.state?.messages.last
+                #if DEBUG && targetEnvironment(simulator)
+                // A fixed UI snapshot has no incoming messages. Hold its line for the tap test.
+                if ProcessInfo.processInfo.environment["BASTION_UI_WORLD"] != nil { return }
+                #endif
                 do { try await Task.sleep(nanoseconds: 7_000_000_000) } catch { return }
                 latestLine = nil
             }
