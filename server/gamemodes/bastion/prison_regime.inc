@@ -626,3 +626,24 @@ stock Pen_DefenseRoll(p,lawyer)
 	PrStaff_Log(lawyer,p,won ? ("Защита удовлетворена") : ("Защита отклонена"));
 	return won;
 }
+
+// Оба баланса, результат и отметка о попытке меняются в одной транзакции.
+// Отказ суда (0) оплачивается. Техническая ошибка (-1) не расходует попытку.
+stock Pen_PayDefense(p,lawyer,fee,bail)
+{
+	if (p == lawyer || fee < LAWYER_FEE_MIN || fee > LAWYER_FEE_MAX || bail < 0
+		|| GetMoney(p) < fee + bail || GetMoney(lawyer) > cellmax - fee
+		|| Econ_GetTreasury() > cellmax - bail || !CityProperty_Exec("BEGIN IMMEDIATE")) return -1;
+	new old = gPen[p][pnLawyer];
+	new result = Pen_DefenseRoll(p,lawyer);
+	new total = fee + (result == 1 ? bail : 0);
+	new bool:ok = result >= 0 && District_Balance(p,-total) && District_Balance(lawyer,fee);
+	if (!District_Finish(ok))
+	{
+		gPen[p][pnLawyer] = old;
+		return -1;
+	}
+	GiveMoney(p,-total,result ? ("адвокат и залог") : ("защита адвоката"));
+	GiveMoney(lawyer,fee,"гонорар адвоката");
+	return result;
+}

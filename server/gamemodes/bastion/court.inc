@@ -6,7 +6,7 @@
 //  заключённому (КПЗ или тюрьма) со сроком до LAWYER_MAX_TERM минут.
 //  Тот видит окно: гонорар адвокату + залог штату (COURT_BAIL_PER_MIN за
 //  каждую оставшуюся минуту). Одна попытка в КПЗ и одна после этапа.
-//  Оплата только при успехе. Число выигранных дел копится
+//  Гонорар за попытку, залог только при освобождении. Число выигранных дел копится
 //  (accounts.lawyer_cases) и видно в /lawyer.
 //
 //  Суд. Заключённый подаёт апелляцию: /appeal [текст] (одна открытая на
@@ -111,12 +111,12 @@ static Cmd_Lawyer(playerid)
 	if (gLawyer[playerid])
 	{
 		ShowPlayerDialog(playerid, DIALOG_LAWYER_INFO, DIALOG_STYLE_MSGBOX, "Адвокат",
-			"{FFFFFF}У тебя есть лицензия адвоката.\nВыиграно дел: {FFFF00}%d{FFFFFF}\n\n/free [id] [гонорар] — подать ходатайство (до %d мин.)\nПри успехе клиент освобождается, при отказе деньги остаются у него.\nГонорар от $%d до $%d, плюс клиент платит залог штату $%d за минуту срока.\n\nДела больше %d минут решает суд: заключённый пишет /appeal.",
+			"{FFFFFF}У тебя есть лицензия адвоката.\nВыиграно дел: {FFFF00}%d{FFFFFF}\n\n/free [id] [гонорар] — подать ходатайство (до %d мин.)\nКлиент платит за рассмотренное дело при любом исходе.\nГонорар от $%d до $%d. Только при освобождении штат получает залог $%d за минуту.\n\nДела больше %d минут решает суд: заключённый пишет /appeal.",
 			"Закрыть", "", gLawyerCases[playerid], LAWYER_MAX_TERM, LAWYER_FEE_MIN, LAWYER_FEE_MAX, COURT_BAIL_PER_MIN, LAWYER_MAX_TERM);
 		return;
 	}
 	ShowPlayerDialog(playerid, DIALOG_LAWYER_BUY, DIALOG_STYLE_MSGBOX, "Лицензия адвоката",
-		"{FFFFFF}Адвокат вытаскивает заключённых из КПЗ и тюрьмы за гонорар (/free).\n\nЛицензия: {FFFF00}$%d{FFFFFF}, с %d уровня. Купить?",
+		"{FFFFFF}Адвокат предлагает защиту в КПЗ и тюрьме через /free.\nГонорар выплачивается за рассмотренное дело при любом исходе.\n\nЛицензия: {FFFF00}$%d{FFFFFF}, с %d уровня. Купить?",
 		"Купить", "Отмена", LAWYER_LICENSE, LAWYER_MIN_LEVEL);
 }
 
@@ -171,7 +171,7 @@ static Cmd_Free(playerid, const params[])
 	gFreeAt[target] = gettime();
 	new bail = Court_Bail(target);
 	ShowPlayerDialog(target, DIALOG_LAWYER_OFFER, DIALOG_STYLE_MSGBOX, "Адвокат",
-		"{FFFFFF}Адвокат {33CCFF}%s{FFFFFF} (выиграно дел %d) предлагает защиту.\nШанс освобождения %d%%. Оплата только при успехе.\nОсталось сидеть %d мин.\nГонорар адвокату: {FFFF00}$%d{FFFFFF}\nЗалог штату: {FFFF00}$%d{FFFFFF}\nИтого: {FFFF00}$%d\n\n{FFFFFF}Согласен?",
+		"{FFFFFF}Адвокат {33CCFF}%s{FFFFFF} (выиграно дел %d) предлагает защиту.\nШанс освобождения %d%%. Осталось %d мин.\n\nГонорар при любом исходе — {FFFF00}$%d{FFFFFF}\nЗалог только при освобождении — {FFFF00}$%d{FFFFFF}\nВсего при успехе — {FFFF00}$%d{FFFFFF}\n\nПри отказе от предложения деньги останутся у тебя.\nСогласен на защиту?",
 		"Да", "Нет", GetRPName(playerid), gLawyerCases[playerid], chance, Pen_Remaining(target), fee, bail, fee + bail);
 	SendClientMessage(playerid, COLOR_WHITE, "Ты предложил защиту %s: гонорар $%d, залог $%d.", GetRPName(target), fee, bail);
 }
@@ -191,15 +191,19 @@ static Court_AcceptFree(playerid)
 	}
 	new bail = Court_Bail(playerid);
 	if (GetMoney(playerid) < fee + bail) { SendClientMessage(playerid, COLOR_GREY, "Не хватает денег: нужно $%d.", fee + bail); SendClientMessage(lawyer, COLOR_GREY, "%s не хватает денег на защиту.", GetRPName(playerid)); return; }
-	new result = Pen_DefenseRoll(playerid,lawyer);
-	if (result <= 0)
+	new result = Pen_PayDefense(playerid,lawyer,fee,bail);
+	if (result < 0)
 	{
-		SendClientMessage(playerid,COLOR_YELLOW,result ? ("Защита сейчас недоступна. Деньги не списаны.") : ("Защита отклонена. Деньги не списаны. Можно подать апелляцию через /appeal."));
-		SendClientMessage(lawyer,COLOR_GREY,"Освобождение не состоялось. Оплата не взималась.");
+		SendClientMessage(playerid,COLOR_YELLOW,"Рассмотрение не состоялось. Деньги не списаны, попытка сохранена.");
+		SendClientMessage(lawyer,COLOR_GREY,"Не удалось оформить защиту. Оплата не взималась.");
 		return;
 	}
-	GiveMoney(playerid, -(fee + bail), "адвокат и залог");
-	GiveMoney(lawyer, fee, "гонорар адвоката");
+	if (!result)
+	{
+		SendClientMessage(playerid,COLOR_YELLOW,"В освобождении отказано. Гонорар $%d выплачен. Залог не взимался. Апелляция — /appeal.",fee);
+		SendClientMessage(lawyer,COLOR_YELLOW,"Клиенту %s отказали в освобождении. Получен гонорар $%d.",GetRPName(playerid),fee);
+		return;
+	}
 	Econ_ToTreasury(bail);
 	gLawyerCases[lawyer]++;
 	Court_SaveLawyer(lawyer);

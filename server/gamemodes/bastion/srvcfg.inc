@@ -207,7 +207,7 @@ static const gCfgDef[CFG_COUNT][E_CFG_DEF] =
 	{ CFGC_TAX, "tax_car_min", "Налог на машину: не меньше, $ в час", 10, 0, 100000 },
 	{ CFGC_TAX, "tax_car_max", "Налог на машину: не больше, $ в час", 500, 0, 1000000 },
 	{ CFGC_PRISON, "pen_kpz", "КПЗ до этапа, мин.", 15, 1, 19 },
-	{ CFGC_PRISON, "pen_jobs", "Заданий за звезду после этапа", 2, 1, 10 },
+	{ CFGC_PRISON, "pen_jobs", "Заданий за звезду после этапа", 10, 1, 10 },
 	{ CFGC_PRISON, "pen_free_kpz", "Шанс адвоката в КПЗ, %", 50, 0, 100 },
 	{ CFGC_PRISON, "pen_free_prison", "Шанс адвоката в тюрьме, %", 25, 0, 100 },
 	{ CFGC_PRISON, "pen_low", "Шанс избежать ареста при 50-79 очках, %", 2, 0, 100 },
