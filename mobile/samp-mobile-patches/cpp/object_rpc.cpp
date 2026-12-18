@@ -1,17 +1,30 @@
-// Bastion: one material of SetObjectMaterial / CreateObject (type 1 = texture).
-// Returns false when the rest of the stream can not be read (text material: its
-// text is the last field, so nothing follows that we could still use).
+// Shared by CreateObject and SetObjectMaterial. Both carry the material type.
 static bool BastionReadObjectMaterial(RakNet::BitStream& bs, CObject* pObject)
 {
 	uint8_t byteType = 0, byteIndex = 0, byteLen = 0;
 	uint16_t wModel = 0;
 	uint32_t dwColor = 0;
 	char txd[256], tex[256];
-	if (!bs.Read(byteType) || byteType != 1) return false;
-	bs.Read(byteIndex);
-	bs.Read(wModel);
-	bs.Read(byteLen); bs.Read(txd, byteLen); txd[byteLen] = '\0';
-	bs.Read(byteLen); bs.Read(tex, byteLen); tex[byteLen] = '\0';
+	if (!bs.Read(byteType) || !bs.Read(byteIndex)) return false;
+	if (byteType == 2) {
+		uint8_t size, points, bold, align;
+		uint32_t foreground, background;
+		char text[2048];
+		if (!bs.Read(size) || !bs.Read(byteLen) || (byteLen && !bs.Read(txd, byteLen))
+			|| !bs.Read(points) || !bs.Read(bold) || !bs.Read(foreground)
+			|| !bs.Read(background) || !bs.Read(align) || !stringCompressor
+			|| !stringCompressor->DecodeString(text, sizeof text, &bs)) return false;
+		txd[byteLen] = '\0';
+		if (pObject && byteIndex < 16)
+			pObject->SetMaterialText(byteIndex, text, size, txd, points, bold != 0,
+				foreground, background, align);
+		return true;
+	}
+	if (byteType != 1 || !bs.Read(wModel)) return false;
+	if (!bs.Read(byteLen) || (byteLen && !bs.Read(txd, byteLen))) return false;
+	txd[byteLen] = '\0';
+	if (!bs.Read(byteLen) || (byteLen && !bs.Read(tex, byteLen))) return false;
+	tex[byteLen] = '\0';
 	if (!bs.Read(dwColor)) return false;
 	if (pObject && byteIndex < 16 && strlen(tex) < 32)
 		pObject->SetMaterial(wModel, byteIndex, txd, tex, dwColor);
@@ -40,7 +53,7 @@ void ScrCreateObject(RPCParameters* rpcParams)
 	bsData.Read(vecRot.z);
 	bsData.Read(fDrawDistance);
 	// Then: no-camera-col, attached vehicle/object, materials. Attachments are not
-	// supported by this client yet; material textures/colours are (text is skipped).
+	// supported by this client yet. Text and texture materials are supported.
 	uint8_t byteNoCameraCol = 0;
 	uint16_t wAttached1 = 0xFFFF, wAttached2 = 0xFFFF;
 	bsData.Read(byteNoCameraCol);

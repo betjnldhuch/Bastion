@@ -1,12 +1,10 @@
 # Собирает hud.txd с нашими значками фракций, бизнесов, работ и имущества на радаре и карте,
-# рамкой мини-карты, значком севера, стрелкой игрока и кулаком (HUD_ART).
+# рамкой мини-карты, значком севера, стрелкой игрока, меткой цели и кулаком (HUD_ART).
 # Берёт оригинальный models/hud.txd игрока и заменяет в нём иконки на ../radar/src/*.png.
 #   python build_radar.py <оригинальный hud.txd> <папка для результата>
 # Оригинальные файлы GTA в репозиторий не кладём.
 import os, sys
-from PIL import Image
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import rw, txdpatch
+HERE = os.path.dirname(os.path.abspath(__file__))
 S = os.path.join(HERE, '..', 'radar', 'src')
 # номер значка SA-MP (SetPlayerMapIcon) -> текстура в hud.txd -> наша картинка
 MAP = [
@@ -29,9 +27,16 @@ MAP = [
     (16, 'radar_CRASH1', 'prop_garage'), (43, 'radar_triads', 'prop_car'), (9, 'radar_boatyard', 'prop_boat'),
     (21, 'radar_girlfriend', 'prop_heli'),
 ]
-# рамка мини-карты (левая верхняя четверть кольца, игра рисует её 4 раза зеркально), «N», стрелка игрока, кулак
-HUD_ART = [('radardisc', 'radardisc'), ('radar_north', 'radar_north'), ('radar_centre', 'radar_centre'), ('fist', 'fist')]
+# Рамка мини-карты — левая верхняя четверть кольца, игра рисует её 4 раза зеркально.
+HUD_ART = [
+    ('radardisc', 'radardisc'), ('radar_north', 'radar_north'),
+    ('radar_centre', 'radar_centre'), ('radar_waypoint', 'radar_waypoint'), ('fist', 'fist'),
+]
 def main():
+    # Экспорт карты ESC использует только список значков и не требует Pillow.
+    from PIL import Image
+    import rw, txdpatch
+
     src, out_dir = sys.argv[1], sys.argv[2]
     names = [t[0] for t in rw.txd_list(open(src, 'rb').read())]
     real = {n.lower(): n for n in names}

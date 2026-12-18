@@ -72,6 +72,7 @@ int g_dialogStyle = 0;
 int g_photoSkin = -1;    // "[bastion:photo]": снять кадр для паспорта на следующем Present    // стиль открытого диалога: у не-списков пункт в ответе всегда -1
 bool g_helloSent = false;
 bool g_waitingHello = false;
+DWORD g_helloAttempt = 0;
 bool g_hudOn = false;    // сервер прислал свою панель HUD
 bool g_session = false;  // /hud off hides both panels, but leaves local settings available
 int g_breathSent = -1;   // что последним ушло в BastionUI.breath
@@ -226,6 +227,47 @@ bool SavePhoto(IDirect3DDevice9* dev, int skin) {
     return ok;
 }
 
+void SessionTick() {
+    if (!g_helloSent && !g_session && !g_recArmed && !g_waitingHello) return;
+    const DWORD now = GetTickCount();
+    const int state = samp::GetGameState();
+    if (g_helloSent || g_session || g_recArmed) {
+        const bool disconnected = state >= 0 && !samp::Joining(state) && samp::Disconnected();
+        const auto step = samp::CheckSession(state, disconnected, g_recArmed, now - g_recSince);
+        if (step == samp::SessionStep::Reset || step == samp::SessionStep::Reconnect) {
+            g_recArmed = g_session = g_hudOn = false;
+            g_helloSent = g_waitingHello = false;
+            g_helloAttempt = 0;
+            g_photoSkin = -1;
+            gtahud::SetReplaced(false);
+            desktop::Close();
+            CloseWindowUi(true);
+            browser::ExecJs("window.BastionUI && BastionUI.hud({off:1})");
+            if (step == samp::SessionStep::Reconnect) {
+                samp::SetGameState(samp::kStateWaitConnect);
+                Log("rec: связь закрыта (состояние %d), подключаемся заново", state);
+            } else {
+                Log("UI: соединение завершено (состояние %d), ожидаем новый вход", state);
+            }
+            return;
+        }
+        if (step == samp::SessionStep::Expire) {
+            g_recArmed = false;
+            Log("rec: кика не было, отбой");
+        }
+    }
+
+    // Login may arrive before InitGame or before CEF is ready. Don't lose the
+    // only announcement if RakNet rejects it during that transition.
+    if (g_waitingHello && state >= 0 && !samp::Joining(state) && browser::PageLoaded() &&
+        (!g_helloAttempt || now - g_helloAttempt >= 1500)) {
+        g_helloAttempt = now;
+        g_helloSent = samp::SendCommand("/__bui 4");
+        g_waitingHello = !g_helloSent;
+        Log("UI: /__bui %s", g_helloSent ? "sent" : "pending");
+    }
+}
+
 // ---------------- кадр ----------------
 HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     if (!g_cefTried) {
@@ -233,6 +275,7 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
         desktop::Init(g_dir);
         if (!browser::Init(g_hwnd, g_dir)) Log("CEF не запустился: HTML-окна выключены");
     }
+    SessionTick();
     browser::Response resp;
     while (browser::PopResponse(resp)) {
         if (resp.local) {
@@ -262,28 +305,6 @@ HRESULT __stdcall HookPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* 
             Log("DialogResponse %d не отправлен", id);
         else
             Log("ответ окну %d: кнопка %d, пункт %d, текст %u байт", id, resp.button, item, static_cast<unsigned>(resp.text.size()));
-    }
-    // Login may arrive before the first CEF paint. Announce support once the
-    // page is ready, even if the first dialog went through the native fallback.
-    if (g_waitingHello && browser::PageLoaded()) {
-        g_waitingHello = false;
-        g_helloSent = samp::SendCommand("/__bui 4");
-    }
-    if (g_recArmed) {
-        int st = samp::GetGameState();
-        if (st != -1 && st != samp::kStateWaitConnect && st != samp::kStateConnecting &&
-            st != samp::kStateAwaitJoin && samp::Disconnected()) {
-            g_recArmed = false;
-            g_session = g_hudOn = false;
-            g_helloSent = g_waitingHello = false;
-            gtahud::SetReplaced(false);
-            CloseWindowUi(true);
-            samp::SetGameState(samp::kStateWaitConnect);  // SA-MP сам подключится заново через ~3 с
-            Log("rec: связь закрыта (состояние %d), подключаемся заново", st);
-        } else if (GetTickCount() - g_recSince > 30000) {
-            g_recArmed = false;
-            Log("rec: кика не было, отбой");
-        }
     }
     gtahud::SetReplaced(g_session && desktop::Ready() && browser::PageLoaded());
     desktop::Tick(g_session);
@@ -351,6 +372,9 @@ LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_KILLFOCUS) g_gameAltDown = false;
     if (g_visible || desktop::Menu()) {
+        // Server dialogs never use right click. Only the pause map needs it.
+        if (msg == WM_CONTEXTMENU || msg == WM_RBUTTONDBLCLK ||
+            (g_visible && (msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP))) return 0;
         int x, y;
         switch (msg) {
         case WM_MOUSEMOVE:
@@ -362,9 +386,10 @@ LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_RBUTTONDOWN: {
             ToView(lp, x, y);
             DWORD now = GetTickCount();
-            bool same = now - g_lastClick < GetDoubleClickTime() && abs(x - g_lastClickX) < 4 && abs(y - g_lastClickY) < 4;
+            bool same = msg != WM_RBUTTONDOWN && g_lastClick && now - g_lastClick < GetDoubleClickTime() &&
+                        abs(x - g_lastClickX) < 4 && abs(y - g_lastClickY) < 4;
             g_clicks = same ? g_clicks + 1 : 1;
-            g_lastClick = now;
+            g_lastClick = msg == WM_RBUTTONDOWN ? 0 : now;
             g_lastClickX = x;
             g_lastClickY = y;
             browser::MouseButton(msg == WM_RBUTTONDOWN ? 1 : 0, false, x, y, g_clicks);

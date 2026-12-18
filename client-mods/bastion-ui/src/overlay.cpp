@@ -7,6 +7,7 @@
 #include "browser.h"
 #include "budget.h"
 #include "grade.h"
+#include "gtahud.h"
 #include "log.h"
 
 namespace overlay {
@@ -128,10 +129,14 @@ void Draw(IDirect3DDevice9* dev, bool ui) {
     };
     if (SUCCEEDED(dev->BeginScene())) {
         if (g_tier > 0) {
-            const float p[] = {1.f/g_bbW, 1.f/g_bbH, g_tier == 2 ? .55f : 0.f, g_tier == 2 ? 1.f : .8f};
+            const auto& s = gtahud::settings;
+            const float p[] = {
+                1.f/g_bbW, 1.f/g_bbH, g_tier == 2 ? s.sharpness / 100.f : 0.f, g_tier == 2 ? 1.f : .8f,
+                s.brightness / 100.f, s.contrast / 100.f, s.saturation / 100.f, 0.f
+            };
             dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
             if (SUCCEEDED(dev->SetTexture(0, g_scene)) && SUCCEEDED(dev->SetPixelShader(g_shader)) &&
-                SUCCEEDED(dev->SetPixelShaderConstantF(0, p, 1)))
+                SUCCEEDED(dev->SetPixelShaderConstantF(0, p, 2)))
                 dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(Vertex));
         }
         if (ui) {

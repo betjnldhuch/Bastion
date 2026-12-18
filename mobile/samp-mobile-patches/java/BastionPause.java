@@ -12,7 +12,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** The engine owns map gestures and waypoints. Only the tab strip takes touches on the map. */
 public final class BastionPause {
@@ -25,14 +28,55 @@ public final class BastionPause {
     private LinearLayout root, panel;
     private ScrollView scroll;
     private int tab;
+    private final Map<String, GameHelper> helpers = new LinkedHashMap<>();
 
     private static native void configure(int walk, int steering, int deadZone, int steerDead);
+    private static native int initialGameAudio();
+    private static native void configureAudio(int master, int effects, int music);
 
     public BastionPause(Activity activity) {
         this.activity = activity;
         prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         applyInput();
+        applyAudio();
         applyLight();
+    }
+
+    /** Helpers implement and persist their own behaviour. Register on the activity's UI thread. */
+    public interface GameHelper {
+        boolean isEnabled();
+        void setEnabled(boolean enabled);
+    }
+
+    public void registerHelper(String title, GameHelper helper) {
+        helpers.put(title, helper);
+        if (tab == 4 && root.isShown()) select(4);
+    }
+
+    private void showHelpers() {
+        panel.addView(label("Игровые помощники", 16, TEXT));
+        if (helpers.isEmpty()) {
+            panel.addView(label("Пока нет доступных помощников.", 14, 0xFFB5C3D5));
+            return;
+        }
+        helpers.forEach((title, helper) -> {
+            Switch toggle = new Switch(activity);
+            toggle.setText(title);
+            toggle.setTextColor(TEXT);
+            toggle.setChecked(helper.isEnabled());
+            toggle.setOnClickListener(v -> {
+                helper.setEnabled(toggle.isChecked());
+                toggle.setChecked(helper.isEnabled());
+            });
+            panel.addView(toggle, -1, dp(48));
+        });
+    }
+
+    private void applyAudio() {
+        if (prefs.contains("gameVolume") || prefs.contains("effectsVolume") || prefs.contains("musicVolume")) {
+            configureAudio(prefs.getInt("gameVolume", 100), prefs.getInt("effectsVolume", -1),
+                           prefs.getInt("musicVolume", -1));
+        }
     }
 
     private void applyLight() {
@@ -60,6 +104,8 @@ public final class BastionPause {
         android.system.Os.setenv("BASTION_MISSING", prefs.getInt("missing", 1) == 1 ? "1" : "0", true);
         android.system.Os.setenv("BASTION_ICONS", prefs.getInt("icons", 1) == 1 ? "1" : "0", true);
         android.system.Os.setenv("BASTION_GRADE", prefs.getInt("grade", 1) == 1 ? "1" : "0", true);
+        android.system.Os.setenv("BASTION_GRADE_INTENSITY", Integer.toString(prefs.getInt("intensity", 100)), true);
+        android.system.Os.setenv("BASTION_GRADE_SATURATION", Integer.toString(prefs.getInt("saturation", 100)), true);
     }
 
     private void applyInput() {
@@ -127,7 +173,11 @@ public final class BastionPause {
     }
 
     private void slider(String key, String title, int min, int max, int defaultValue) {
-        int initial = prefs.getInt(key, defaultValue);
+        slider(key, title, min, max, defaultValue, this::applyInput);
+    }
+
+    private void slider(String key, String title, int min, int max, int defaultValue, Runnable changed) {
+        int initial = Math.max(min, Math.min(max, prefs.getInt(key, defaultValue)));
         TextView value = label(title + "   " + initial + "%", 14, TEXT);
         panel.addView(value);
         SeekBar bar = new SeekBar(activity);
@@ -143,13 +193,17 @@ public final class BastionPause {
                 if (!user) return;
                 value.setText(title + "   " + (progress + min) + "%");
                 prefs.edit().putInt(key, progress + min).apply();
-                applyInput();
+                if (changed != null) changed.run();
             }
         });
         panel.addView(bar, -1, dp(44));
     }
 
     private void choice(String title, String key, int fallback, String... names) {
+        choice(title, key, fallback, null, names);
+    }
+
+    private void choice(String title, String key, int fallback, Runnable changed, String... names) {
         panel.addView(label(title, 14, TEXT));
         LinearLayout row = new LinearLayout(activity);
         int selected = prefs.getInt(key, fallback);
@@ -163,6 +217,7 @@ public final class BastionPause {
                     item.setTextColor(j == index ? PANEL : TEXT);
                     item.setBackground(background(j == index ? ACCENT : PANEL));
                 }
+                if (changed != null) changed.run();
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1);
             params.setMargins(dp(2), dp(6), dp(2), dp(12));
@@ -184,6 +239,14 @@ public final class BastionPause {
         scroll.scrollTo(0, 0);
         if (index == 0) return;
         if (index == 3) {
+            int levels = initialGameAudio();
+            if (levels >= 0) {
+                slider("gameVolume", "Общая громкость игры", 0, 100, 100, this::applyAudio);
+                slider("effectsVolume", "Эффекты", 0, 100, levels & 255, this::applyAudio);
+                slider("musicVolume", "Музыка и радио", 0, 100, levels >> 8, this::applyAudio);
+            } else {
+                panel.addView(label("Настройки звука игры пока недоступны.", 14, 0xFFB5C3D5));
+            }
             panel.addView(label("Громкость мультимедиа устройства", 16, TEXT));
             android.media.AudioManager mixer = activity.getSystemService(android.media.AudioManager.class);
             SeekBar volume = new SeekBar(activity);
@@ -209,10 +272,7 @@ public final class BastionPause {
             return;
         }
         if (index == 4) {
-            choice("Цвет текстур", "grade", 1, "Оригинал", "Ремастер");
-            choice("Пропавшие текстуры", "missing", 1, "Как в игре", "Показать красным");
-            choice("Иконки игровых текстур", "icons", 1, "Стандарт", "Bastion");
-            panel.addView(label("Изменения вступят в силу после перезапуска игры.", 13, TEXT));
+            showHelpers();
             return;
         }
         if (index == 5) {
@@ -237,15 +297,26 @@ public final class BastionPause {
             panel.addView(reset, -1, dp(44));
         } else {
             int quality = defaultQuality(activity);
+            panel.addView(label("Настройки графики применятся при следующем запуске игры.", 13, 0xFFB5C3D5));
+            choice("Цвет текстур Bastion", "grade", 1, () -> select(2), "Оригинал", "Ремастер");
+            if (prefs.getInt("grade", 1) == 1) {
+                slider("intensity", "Интенсивность коррекции", 0, 200, 100, null);
+                slider("saturation", "Насыщенность", 0, 200, 100, null);
+            }
             choice("Детализация текстур Bastion", "quality", quality, "Экономия", "Баланс", "Высокая");
             choice("Предел частоты кадров", "fps", quality == 0 ? 0 : 1, "30", "60", "90", "120");
-            choice("Яркость экрана", "light", 0, "Авто", "50%", "75%", "100%");
-            panel.addView(label("Графика изменится при следующем запуске игры.", 13, 0xFFB5C3D5));
+            choice("Пропавшие текстуры", "missing", 1, "Как в игре", "Показать красным");
+            panel.addView(label("BASTION   /   ИНТЕРФЕЙС", 12, ACCENT), -1, dp(32));
+            choice("Иконки игровых текстур", "icons", 1, "Стандарт", "Bastion");
+            choice("Яркость экрана", "light", 0, this::applyLight, "Авто", "50%", "75%", "100%");
         }
     }
 
     public void setPaused(boolean paused) {
-        if (!paused) applyLight();
+        if (!paused) {
+            applyLight();
+            applyAudio();
+        }
         if (paused && root == null) build();
         if (root == null) return;
         if (paused) {

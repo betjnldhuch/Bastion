@@ -17,8 +17,40 @@ constexpr uintptr_t kPedActiveSlot = 0x718;
 using VoidFn = void(__cdecl*)();
 VoidFn originalInfo = nullptr, originalWanted = nullptr, originalPads = nullptr;
 bool installed = false, replaced = false, controls = false, stars = false;
+bool audioChecked = false, audioAvailable = false;
 DWORD lastInfo = 0;
 float breathMax = 0.f;
+
+// plugin-sdk GameVersion.cpp, CMenuManager and CAudioEngine for SA 1.0 US.
+// The game's menu preferences are read only. Invoke its own mixer, never the OS mixer.
+constexpr uintptr_t kFrontEnd = 0xBA6748;
+constexpr uintptr_t kAudioEngine = 0xB6BC90;
+constexpr uintptr_t kSetEffects = 0x506E10, kSetMusic = 0x506DE0;
+using SetVolume = void(__thiscall*)(void*, char);
+
+bool GameCode(uintptr_t address) {
+    MEMORY_BASIC_INFORMATION region{};
+    if (!VirtualQuery(reinterpret_cast<void*>(address), &region, sizeof region)) return false;
+    return region.AllocationBase == GetModuleHandleW(nullptr) && region.State == MEM_COMMIT &&
+        !(region.Protect & PAGE_GUARD) && (region.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+
+bool InitAudio() {
+    if (reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) != 0x400000 ||
+        !GameCode(0x401000) || !GameCode(kSetEffects) || !GameCode(kSetMusic)) return false;
+    __try {
+        uint32_t build = *reinterpret_cast<const uint32_t*>(0x401000);
+        if (build != 0x53EC8B55 && build != 0x16197BE9) return false;
+        auto* prefs = reinterpret_cast<const uint8_t*>(kFrontEnd);
+        int effects = prefs[0x4F], radio = prefs[0x50];
+        if (effects > 64 || radio > 64) return false;
+        if (!settings.hasMix) {
+            settings.effects = profile::FromGtaVolume(effects);
+            settings.radio = profile::FromGtaVolume(radio);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 
 bool Hook(uintptr_t addr, void* detour, VoidFn& orig) {
     MEMORY_BASIC_INFORMATION mbi;
@@ -100,6 +132,20 @@ bool Install() {
 }
 
 bool ControlsAvailable() { return controls; }
+bool AudioAvailable() { return audioAvailable; }
+void ApplyAudio() {
+    if (!audioAvailable || !settings.hasMix || !Playing()) return;
+    __try {
+        auto* engine = reinterpret_cast<void*>(kAudioEngine);
+        const auto effects = static_cast<char>(profile::ToGtaVolume(settings.master, settings.effects));
+        const auto radio = static_cast<char>(profile::ToGtaVolume(settings.master, settings.radio));
+        reinterpret_cast<SetVolume>(kSetEffects)(engine, effects);
+        reinterpret_cast<SetVolume>(kSetMusic)(engine, radio);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        audioAvailable = false;
+        Log("GTA audio: mixer unavailable");
+    }
+}
 bool Playing() { return installed && !*reinterpret_cast<volatile uint8_t*>(0xBA67A4); }
 bool InputFree() {
     return Playing() && !*reinterpret_cast<volatile uint16_t*>(0xB73458 + 0x10E);
@@ -111,6 +157,12 @@ profile::Keys Defaults() {
 }
 void SetReplaced(bool on) {
     replaced = installed && on;
+    if (replaced && !audioChecked && Playing()) {
+        audioChecked = true;
+        audioAvailable = InitAudio();
+        if (audioAvailable) ApplyAudio();
+        else Log("GTA audio: unsupported executable or mixer");
+    }
     if (!replaced) breathMax = 0.f;
 }
 bool Drawn() { return !installed || (Playing() && GetTickCount() - lastInfo < 300); }

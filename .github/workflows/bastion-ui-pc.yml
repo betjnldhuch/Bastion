@@ -5,6 +5,10 @@ on:
   push:
     paths:
       - "client-mods/bastion-ui/**"
+      - "client-mods/radar/src/**"
+      - "client-mods/tools/*radar.py"
+      - "client-mods/tools/export_map_markers.py"
+      - "server/gamemodes/bastion/*.inc"
       - "client-mods/map/preview.png"
       - "launcher/source/loadscreens/vinewood_sunset.jpg"
       - "mobile/launcher/app/src/main/assets/ui/**"
@@ -12,6 +16,10 @@ on:
   pull_request:
     paths:
       - "client-mods/bastion-ui/**"
+      - "client-mods/radar/src/**"
+      - "client-mods/tools/*radar.py"
+      - "client-mods/tools/export_map_markers.py"
+      - "server/gamemodes/bastion/*.inc"
       - "client-mods/map/preview.png"
       - "launcher/source/loadscreens/vinewood_sunset.jpg"
       - "mobile/launcher/app/src/main/assets/ui/**"
