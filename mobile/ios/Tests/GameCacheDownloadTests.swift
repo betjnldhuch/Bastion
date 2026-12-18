@@ -6,6 +6,21 @@ import XCTest
 @testable import BastionCore
 
 final class GameCacheDownloadTests: XCTestCase {
+    func testSpeedIgnoresResumedBytesAndClearsAfterStall() {
+        var meter = CacheSpeedMeter()
+        meter.sample(300_000_000, at: 0)
+        XCTAssertNil(meter.bytesPerSecond)
+        meter.sample(302_000_000, at: 1)
+        XCTAssertEqual(meter.bytesPerSecond, 2_000_000)
+        XCTAssertEqual(meter.estimate(remaining: 3_000_000), "2.0 МБ/с · ≈ 2 с")
+        XCTAssertNil(meter.estimate(remaining: 0))
+        meter.sample(302_000_000, at: 4)
+        XCTAssertNil(meter.bytesPerSecond)
+        meter.sample(303_000_000, at: 5)
+        meter.sample(0, at: 6)
+        XCTAssertNil(meter.bytesPerSecond)
+    }
+
     private let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     private let address = URL(string: "https://cache.example.org/files/test.zip")!
     private var package: GameCachePackage {
@@ -121,6 +136,14 @@ final class GameCacheDownloadTests: XCTestCase {
         let fresh = try await package.download(in: storage, progress: Progress(totalUnitCount: 3), configuration: config)
         XCTAssertEqual(try Data(contentsOf: fresh), Data("abc".utf8))
         try Data("a".utf8).write(to: part)
+        let paused = Progress(totalUnitCount: 3)
+        paused.pause()
+        paused.cancel()
+        do {
+            _ = try await package.download(in: storage, progress: paused, configuration: config)
+            XCTFail("Пауза не остановила загрузку")
+        } catch is CancellationError {}
+        XCTAssertEqual(try Data(contentsOf: part), Data("a".utf8))
         let progress = Progress(totalUnitCount: 3)
         let file = try await package.download(in: storage, progress: progress, configuration: config)
         XCTAssertEqual(try Data(contentsOf: file), Data("abc".utf8))

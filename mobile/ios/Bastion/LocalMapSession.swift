@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import SwiftUI
 import SceneKit
+import UIKit
 
 // File reads and mesh construction run serially off the UI thread.
 private actor LocalMapReader {
@@ -79,8 +80,18 @@ final class LocalMapSession: ObservableObject {
         assets?.readyWithTextures == true ? nil : package
     }
 
+    func downloadedBytes(_ package: GameCachePackage) -> Int64 {
+        let part = storage.partial(package.sha256)
+        guard let size = try? part.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, Int64(size) <= package.bytes else { return 0 }
+        return Int64(size)
+    }
+
     func downloadAndInstall(_ package: GameCachePackage) async {
         guard !opening, offeredDownload == package else { return }
+        let previous = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = previous }
         await load(.remote(package))
     }
 
@@ -117,6 +128,7 @@ final class LocalMapSession: ObservableObject {
                 let transfer = Progress(totalUnitCount: package.bytes)
                 installation = transfer
                 let file = try await package.download(in: storage, progress: transfer)
+                if transfer.isPaused { throw CancellationError() }
                 downloading = false
                 installation = progress
                 opened = try await Task.detached(priority: .userInitiated) {
@@ -155,6 +167,10 @@ final class LocalMapSession: ObservableObject {
             message = "\(opened.label) · объектов \(index.placements), скинов \(index.skins), машин \(index.vehicles)"
         } catch {
             guard selection == request else { return }
+            if installation?.isPaused == true, error is CancellationError {
+                message = "Загрузка приостановлена. Можно продолжить позже."
+                return
+            }
             hasError = true
             message = progress.isCancelled || error is CancellationError ? "Установка отменена." : error.localizedDescription
             if reader != nil { message += " Осталась прежняя карта." }

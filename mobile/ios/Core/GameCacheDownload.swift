@@ -6,6 +6,38 @@ import FoundationNetworking
 import CryptoKit
 #endif
 
+struct CacheSpeedMeter {
+    private var start: (time: TimeInterval, bytes: Int64)?
+    private(set) var bytesPerSecond: Double?
+
+    mutating func sample(_ bytes: Int64, at now: TimeInterval) {
+        guard let start = self.start, bytes >= start.bytes, now >= start.time, now - start.time < 5 else {
+            self.start = (now, bytes)
+            bytesPerSecond = nil
+            return
+        }
+        let elapsed = now - start.time
+        guard elapsed >= 1 else { return }
+        let rate = Double(bytes - start.bytes) / elapsed
+        if rate > 0 {
+            bytesPerSecond = ((bytesPerSecond ?? rate) + rate) / 2
+            self.start = (now, bytes)
+        } else if elapsed >= 3 {
+            bytesPerSecond = nil
+            self.start = (now, bytes)
+        }
+    }
+
+    func estimate(remaining: Int64) -> String? {
+        guard let rate = bytesPerSecond, remaining > 0 else { return nil }
+        let seconds = ceil(Double(remaining) / rate)
+        let speed = rate >= 1_000_000 ? String(format: "%.1f МБ/с", rate / 1_000_000)
+                                     : String(format: "%.0f КБ/с", max(1, rate / 1000))
+        let time = seconds < 60 ? "\(Int(seconds)) с" : String(format: "%.0f мин", ceil(seconds / 60))
+        return "\(speed) · ≈ \(time)"
+    }
+}
+
 enum CacheTransferError: LocalizedError {
     case response, digest, space(Int64), interrupted
 
@@ -139,7 +171,7 @@ extension GameCachePackage {
             return file
         } catch {
             if progress.isCancelled || error is CancellationError {
-                try? manager.removeItem(at: file)
+                if !progress.isPaused { try? manager.removeItem(at: file) }
                 throw CancellationError()
             }
             if case CacheTransferError.digest = error { try? manager.removeItem(at: file) }

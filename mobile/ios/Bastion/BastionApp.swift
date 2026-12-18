@@ -522,14 +522,15 @@ private struct LauncherFooter: View {
             }
         }.padding(.vertical, 8)
         .alert("Установить кэш игры?", isPresented: $confirmingInstall, presenting: pending) { package in
-            Button("Скачать и установить") {
+            Button(map.downloadedBytes(package) > 0 ? "Продолжить" : "Скачать и установить") {
                 guard store.map === map, primary == .install(package) else { return }
                 Task { await map.downloadAndInstall(package) }
             }
             Button("Отменить", role: .cancel) {}
         } message: { package in
-            let size = (package.requiredSpace(received: 0) + 999_999) / 1_000_000
-            Text("Загрузка — \(package.bytes / 1_000_000) МБ. Для установки нужно \(size) МБ свободного места. Оставь приложение открытым.")
+            let received = map.downloadedBytes(package)
+            let size = (package.requiredSpace(received: received) + 999_999) / 1_000_000
+            Text("Осталось скачать ≈ \(Int((Double(package.bytes - received) / 1_000_000).rounded())) МБ. Для установки нужно \(size) МБ свободного места. Оставь приложение открытым.")
         }
     }
 
@@ -567,7 +568,7 @@ private struct LauncherFooter: View {
                                 editingNick = false
                                 pending = package
                                 confirmingInstall = true
-                            } label: { actionTitle("УСТАНОВИТЬ") }
+                            } label: { actionTitle(map.downloadedBytes(package) > 0 ? "ПРОДОЛЖИТЬ" : "УСТАНОВИТЬ") }
                             .accessibilityIdentifier("launcher.downloadGameCache")
                         case .play, .connect:
                             Button(action: enter) { actionTitle(primary == .play ? "ИГРАТЬ" : "ВОЙТИ") }
@@ -662,23 +663,45 @@ private struct ServerPicker: View {
 private struct MapInstallStatus: View {
     @ObservedObject var map: LocalMapSession
     let cancelID: String
+    @State private var speed = CacheSpeedMeter()
 
     var body: some View {
         if let progress = map.installation {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            TimelineView(.periodic(from: .now, by: 0.25)) { tick in
                 let fraction = min(1, max(0, progress.fractionCompleted))
                 HStack {
                     if progress.totalUnitCount <= 0 {
                         ProgressView("Проверка ZIP…")
                     } else {
                         ProgressView(value: fraction) {
-                            Text(progressLabel(progress, fraction: fraction)).monospacedDigit()
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(progressLabel(progress, fraction: fraction))
+                                if map.downloading, let estimate = speed.estimate(remaining: progress.totalUnitCount - progress.completedUnitCount) {
+                                    Text(estimate).foregroundStyle(.secondary)
+                                }
+                            }.monospacedDigit().font(.caption).fixedSize(horizontal: false, vertical: true)
                         }.progressViewStyle(.linear)
                     }
                     Spacer()
-                    Button(progress.isCancelled ? "Отмена…" : "Отменить") { progress.cancel() }
+                    if map.downloading && fraction < 1 {
+                        Button {
+                            progress.pause()
+                            progress.cancel()
+                        } label: {
+                            Image(systemName: "pause.fill").frame(width: 40, height: 44)
+                        }
+                        .buttonStyle(.borderless).disabled(progress.isCancelled)
+                        .accessibilityLabel("Приостановить загрузку")
+                        .accessibilityIdentifier(cancelID + ".pause")
+                    }
+                    Button(progress.isCancelled ? "Стоп…" : "Отменить") { progress.cancel() }
                         .buttonStyle(.borderless).disabled(progress.isCancelled)
                         .accessibilityIdentifier(cancelID)
+                }
+                .onChange(of: tick.date) { _ in
+                    if map.downloading {
+                        speed.sample(progress.completedUnitCount, at: ProcessInfo.processInfo.systemUptime)
+                    }
                 }
             }
         } else {
@@ -734,7 +757,7 @@ struct MapFilesButton: View {
                     } label: {
                         HStack {
                             Image(systemName: "arrow.down.circle.fill")
-                            Text("Скачать и установить").fontWeight(.semibold)
+                            Text(map.downloadedBytes(package) > 0 ? "Продолжить загрузку" : "Скачать и установить").fontWeight(.semibold)
                             Spacer(minLength: 4)
                             Text("\(package.bytes / 1_000_000) МБ").monospacedDigit()
                         }.font(.subheadline).frame(minHeight: 34)
