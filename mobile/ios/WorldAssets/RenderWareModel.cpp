@@ -266,12 +266,15 @@ std::vector<std::vector<Vec3>> walkCycle(const std::vector<Vec3>& points, View s
         float c=1,s=0,x=0,y=0;
         Vec3 apply(Vec3 v) const { return {c*v[0]-s*v[1]+x,s*v[0]+c*v[1]+y,v[2]}; }
     };
-    std::vector<std::vector<Vec3>> poses(8);
-    for(unsigned frame=0;frame<8;++frame) {
-        const float phase=frame*0.7853981634f;
+    std::vector<std::vector<Vec3>> poses(16);
+    // Eight matching phases per gait. SceneKit can blend them without
+    // changing which foot supports the body during acceleration.
+    for(unsigned frame=0;frame<16;++frame) {
+        const bool running=frame>=8;
+        const float phase=(frame%8)*0.7853981634f;
         const float swing=std::cos(phase);
         std::array<Pose,32> pose{};
-        for(auto& p:pose) p.x=-.022f-.052f*swing*swing;
+        for(auto& p:pose) p.x=running ? -.10f-.032f*swing*swing : -.022f-.052f*swing*swing;
         auto rotate=[&](unsigned b,unsigned parent,float angle) {
             auto target=pose[parent].apply(joint[b]);
             Pose p{std::cos(angle),std::sin(angle)};
@@ -294,9 +297,9 @@ std::vector<std::vector<Vec3>> walkCycle(const std::vector<Vec3>& points, View s
             // Two-link inverse kinematics. Keep the stance ankle level,
             // flex the other knee and swing the opposite arm forward.
             float a=length(hip),b=length(knee);
-            float down=joint[hip][0]+pose[1].x-joint[foot][0]-.115f*lift;
+            float down=joint[hip][0]+pose[1].x-joint[foot][0]-(running ? .255f : .115f)*lift;
             require(down>.25f,"invalid leg axis");
-            float forward=.31f*sign*swing;
+            float forward=(running ? .425f : .31f)*sign*swing;
             float d=std::clamp(std::hypot(down,forward),std::abs(a-b)+.001f,a+b);
             float theta=std::atan2(forward,down);
             auto bend=[&](float l,float r) {
@@ -304,11 +307,17 @@ std::vector<std::vector<Vec3>> walkCycle(const std::vector<Vec3>& points, View s
             };
             rotate(hip,1,angle(hip)-theta-bend(a,b));
             rotate(knee,hip,angle(knee)-theta+bend(b,a));
-            rotate(foot,knee,.18f*lift);
+            rotate(foot,knee,(running ? .52f : .18f)*lift);
             pose[foot+1]=pose[foot];
-            float shoulder=.30f*sign*swing;
+            const float elbow=running ? .87f : .24f;
+            // Some bind poses start with raised hands. Determine the swing
+            // direction from the wrist height after bending the elbow.
+            const float dx=joint[arm+2][0]-joint[arm+1][0];
+            const float dy=joint[arm+2][1]-joint[arm+1][1];
+            const float wrist=joint[arm+1][0]-joint[arm][0]+dx*std::cos(elbow)+dy*std::sin(elbow);
+            float shoulder=(running ? .52f : .30f)*sign*swing*(wrist>0 ? -1.f : 1.f);
             rotate(arm,arm-1,shoulder);
-            rotate(arm+1,arm,shoulder-.24f);
+            rotate(arm+1,arm,shoulder-elbow);
             for(unsigned j=2;j<=4;++j) pose[arm+j]=pose[arm+1];
         }
         auto& result=poses[frame];
@@ -321,7 +330,8 @@ std::vector<std::vector<Vec3>> walkCycle(const std::vector<Vec3>& points, View s
         for(auto v:result) bottom=std::min(bottom,v[0]);
         require(std::abs(bottom-floor)<.20f,"unexpected step height");
         for(auto& v:result) {
-            v[0]+=floor-bottom;
+            // A brief flight between contacts in the running cycle.
+            v[0]+=floor-bottom+(running ? .045f*std::pow(swing, 8.f) : 0.f);
             if(zUp) v={v[1],v[2],v[0]};
         }
     }

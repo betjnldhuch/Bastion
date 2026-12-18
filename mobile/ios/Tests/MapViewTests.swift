@@ -68,6 +68,43 @@ final class MapViewTests: XCTestCase {
         XCTAssertEqual(MapViewport.route(for: here, in: landscape)?.span, 80)
     }
 
+    func testRouteFocusRefitsOnRotationAndReleasesOnManualZoom() throws {
+        let world = try snapshot(gps: CGPoint(x: -2020, y: 200))
+        let focus = MapFocus.route
+        let wide = focus.viewport(for: world, in: landscape)
+        let tall = focus.viewport(for: world, in: portrait)
+        XCTAssertLessThan(wide.span, tall.span)
+        XCTAssertEqual(tall.span, 2120.0 * 300 / 252, accuracy: 0.001)
+        XCTAssertEqual(focus.viewport(for: try snapshot(), in: portrait).span, 400)
+        let changed = try snapshot(gps: CGPoint(x: 100, y: 200))
+        XCTAssertEqual(focus.viewport(for: changed, in: portrait).span, 80)
+        let manual = focus.zoomed(from: tall, factor: 2, in: portrait)
+        XCTAssertEqual(manual.viewport(for: changed, in: portrait).span, tall.span / 2)
+        let player = MapFocus.player()
+        XCTAssertEqual(player.zoomed(from: player.viewport(for: world, in: landscape),
+                                     factor: 2, in: landscape), .player(span: 200))
+    }
+
+    func testMapReservesVisibleSpaceForMarkersAtWorldCorners() {
+        for canvas in [portrait, landscape] {
+            let drawing = MapViewport.drawingSize(in: canvas)
+            XCTAssertEqual(drawing.width, canvas.width - 40)
+            XCTAssertEqual(drawing.height, canvas.height - 40)
+            for x in [-3000.0, 3000.0] {
+                for y in [-3000.0, 3000.0] {
+                    let corner = CGPoint(x: x, y: y)
+                    for span in [80.0, 400, 6000] {
+                        let map = MapViewport(center: corner, span: span).bounded(in: drawing)
+                        let scale = min(drawing.width, drawing.height) / CGFloat(map.span)
+                        XCTAssertLessThanOrEqual(abs(corner.x - map.center.x) * scale, canvas.width / 2 - 19.99)
+                        XCTAssertLessThanOrEqual(abs(corner.y - map.center.y) * scale, canvas.height / 2 - 19.99)
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(MapViewport.drawingSize(in: .zero), .zero)
+    }
+
     func testGPSFitRequiresOutdoorPositionAndValidGoal() throws {
         let inside = try snapshot(interior: 1, gps: .zero)
         let invalid = try snapshot(gps: CGPoint(x: 3001, y: 40))

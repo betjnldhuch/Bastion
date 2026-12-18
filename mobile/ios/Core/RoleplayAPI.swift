@@ -689,24 +689,66 @@ struct WalkingPhase {
     enum Change: Equatable { case stand, step(Double) }
     private var previous: (Double, Double)?
     private var phase = 0.0
+    private var lastMotion: TimeInterval?
+    private var riding = false
+    private(set) var previousBlend = 0.0
+    private(set) var settleDelay = 0.32
+    private(set) var runBlend = 0.0
+    private(set) var advance = 0.0
+    private(set) var duration = 0.10
 
     // Sample absolute coordinates. Camera drags and movement of the observer
     // can refresh the scene without the player taking a step.
-    mutating func update(x: Double, y: Double, reset: Bool) -> Change? {
-        guard x.isFinite, y.isFinite else { self = Self(); return .stand }
+    mutating func update(x: Double, y: Double, reset: Bool,
+                         inVehicle: Bool = false,
+                         now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Change? {
+        guard x.isFinite, y.isFinite, now.isFinite else { self = Self(); return .stand }
         defer { previous = (x, y) }
-        guard !reset, let last = previous else { phase = 0; return .stand }
+        // The offset between a seat and the door is not a stride.
+        guard !reset, !inVehicle, !riding, let last = previous else {
+            let alreadySeated = riding && inVehicle && !reset
+            self = Self()
+            riding = inVehicle
+            lastMotion = now
+            if alreadySeated { return nil }
+            return .stand
+        }
         let distance = hypot(x - last.0, y - last.1)
-        guard distance <= 2.5 else { phase = 0; return .stand }
+        guard distance <= 2.5 else { self = Self(); lastMotion = now; return .stand }
         guard distance > 0.002 else { return nil }
-        // The ankle travels 62 cm during the support half of the cycle.
-        phase = (phase + distance / 1.24).truncatingRemainder(dividingBy: 1)
+        let elapsed = now - (lastMotion ?? now)
+        lastMotion = now
+        // Ignore camera-only refreshes and avoid classifying a delayed snapshot as a sprint.
+        previousBlend = runBlend
+        if elapsed >= 0.035 && elapsed <= 0.55 {
+            settleDelay = min(0.55, max(0.32, elapsed + 0.08))
+            let target = min(1, max(0, (distance / elapsed - 1.65) / 0.85))
+            runBlend += (target - runBlend) * min(1, elapsed / 0.20)
+            duration = min(0.20, elapsed)
+        } else if elapsed > 0.55 || elapsed < 0 {
+            previousBlend = 0
+            runBlend = 0
+            duration = 0.10
+            settleDelay = 0.32
+        }
+        // The walking ankle covers 62 cm in half a cycle. Running has a shorter contact phase.
+        advance = distance / (1.24 + 0.76 * runBlend)
+        phase = (phase + advance).truncatingRemainder(dividingBy: 1)
         return .step(phase)
     }
 
-    static func weight(_ index: Int, phase: Double) -> Double {
-        let gap = abs(Double(index) - phase * 8)
-        return max(0, 1 - min(gap, 8 - gap))
+    func sample(fraction: Double) -> (phase: Double, blend: Double) {
+        let t = min(1, max(0, fraction))
+        // Preserve the full step at low update rates. For a large network
+        // correction animate at most one cycle, ending at the observed phase.
+        let start = phase - min(1, advance) * (1 - t)
+        return (start < 0 ? start + 1 : start, previousBlend + (runBlend - previousBlend) * t)
+    }
+
+    static func weight(_ index: Int, phase: Double, runBlend: Double = 0) -> Double {
+        let gap = abs(Double(index % 8) - phase * 8)
+        let share = index < 8 ? 1 - runBlend : runBlend
+        return share * max(0, 1 - min(gap, 8 - gap))
     }
 }
 
@@ -964,7 +1006,41 @@ actor RoleplayAPI {
 
 // The map and radar share a north-up projection. Span is the number of
 // world metres visible along the shorter edge of the drawing area.
+enum MapFocus: Equatable {
+    case player(span: Double? = nil)
+    case route
+    case manual(MapViewport)
+
+    func viewport(for world: WorldSnapshot, in size: CGSize) -> MapViewport {
+        let start = MapViewport.initial(for: world)
+        switch self {
+        case .player(let span):
+            return MapViewport(center: start.center, span: span ?? start.span).bounded(in: size)
+        case .route:
+            return MapViewport.route(for: world, in: size) ?? start.bounded(in: size)
+        case .manual(let map):
+            return map.bounded(in: size)
+        }
+    }
+
+    func zoomed(from map: MapViewport, factor: Double, in size: CGSize) -> Self {
+        guard factor.isFinite, factor > 0 else { return self }
+        let next = MapViewport(center: map.center, span: map.span / factor)
+        if case .player = self { return .player(span: next.span) }
+        return .manual(next.bounded(in: size))
+    }
+}
+
 struct MapViewport: Equatable {
+    // Reserve room for the player arrow and checkpoint rings even when
+    // the whole 6 km world is visible. Use this same rect for pinch and pan.
+    static func drawingSize(in canvas: CGSize) -> CGSize {
+        let edge = min(canvas.width, canvas.height)
+        guard edge.isFinite, edge > 0 else { return .zero }
+        let margin = min(20, edge / 6)
+        return CGSize(width: canvas.width - 2 * margin, height: canvas.height - 2 * margin)
+    }
+
     static let minimumSpan = 80.0
     static let overview = Self(center: .zero, span: BastionMapProjection.extent)
 

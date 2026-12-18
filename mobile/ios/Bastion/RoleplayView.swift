@@ -1400,8 +1400,7 @@ private struct WorldMapView: View {
 
 private struct InteractiveWorldMap: View {
     let world: WorldSnapshot
-    @State private var selection: MapViewport?
-    @State private var followingSpan: Double?
+    @State private var focus = MapFocus.player()
 
     var body: some View {
         GeometryReader { proxy in
@@ -1409,9 +1408,8 @@ private struct InteractiveWorldMap: View {
             let note: CGFloat = world.usesOutdoorMap ? 0 : min(24, proxy.size.height * 0.15)
             let size = CGSize(width: max(1, proxy.size.width),
                               height: max(1, proxy.size.height - bar - note))
-            let initial = MapViewport.initial(for: world)
-            let follow = MapViewport(center: initial.center, span: followingSpan ?? initial.span)
-            let map = (selection ?? follow).bounded(in: size)
+            let drawing = MapViewport.drawingSize(in: size)
+            let map = focus.viewport(for: world, in: drawing)
             VStack(spacing: 0) {
                 if !world.usesOutdoorMap {
                     Text("Обзор мира · позиция в помещении скрыта")
@@ -1421,8 +1419,11 @@ private struct InteractiveWorldMap: View {
                 Radar(world: world, span: map.span, focus: map.center)
                     .frame(width: size.width, height: size.height)
                     .clipped()
-                    .overlay { MapGestures(viewport: map) { selection = $0 } }
-                controls(map, in: size, height: bar)
+                    .overlay {
+                        MapGestures(viewport: map) { focus = .manual($0) }
+                            .frame(width: drawing.width, height: drawing.height)
+                    }
+                controls(map, in: drawing, height: bar)
                     .frame(width: size.width, height: bar)
                     .background(.ultraThinMaterial)
             }
@@ -1430,12 +1431,7 @@ private struct InteractiveWorldMap: View {
     }
 
     private func zoom(_ map: MapViewport, factor: Double, in size: CGSize) {
-        let next = MapViewport(center: map.center, span: map.span / factor)
-        if selection == nil {
-            followingSpan = next.span
-        } else {
-            selection = next.bounded(in: size)
-        }
+        focus = focus.zoomed(from: map, factor: factor, in: size)
     }
 
     private func controls(_ map: MapViewport, in size: CGSize, height: CGFloat) -> some View {
@@ -1457,7 +1453,7 @@ private struct InteractiveWorldMap: View {
             .accessibilityLabel("Приблизить")
             .disabled(map.span <= MapViewport.minimumSpan)
             Spacer(minLength: 0)
-            Button { selection = .overview } label: {
+            Button { focus = .manual(.overview) } label: {
                 if wide {
                     Text("Весь мир").padding(.horizontal, 8).frame(height: side)
                 } else {
@@ -1465,8 +1461,8 @@ private struct InteractiveWorldMap: View {
                 }
             }
             .accessibilityLabel("Весь мир")
-            if let route = MapViewport.route(for: world, in: size) {
-                Button { selection = route } label: {
+            if MapViewport.route(for: world, in: size) != nil {
+                Button { focus = .route } label: {
                     if size.width >= 600 {
                         Label("Показать цель GPS", systemImage: "flag.fill")
                             .padding(.horizontal, 8).frame(height: side)
@@ -1478,8 +1474,7 @@ private struct InteractiveWorldMap: View {
             }
             if world.usesOutdoorMap {
                 Button {
-                    followingSpan = nil
-                    selection = nil
+                    focus = .player()
                 } label: {
                     Image(systemName: "location.fill").frame(width: side, height: side)
                 }
@@ -1577,7 +1572,8 @@ private struct Radar: View {
     var body: some View {
         Canvas { ctx, size in
             let screenCenter = CGPoint(x: size.width/2, y: size.height/2)
-            let scale = min(size.width, size.height) / CGFloat(span)
+            let drawing = focus == nil ? size : MapViewport.drawingSize(in: size)
+            let scale = min(drawing.width, drawing.height) / CGFloat(span)
             guard scale.isFinite, scale > 0 else { return }
             let showMap = (world.usesOutdoorMap || focus != nil) && Self.artwork != nil
             let focusX = focus.map { Double($0.x) } ?? world.x
@@ -1863,7 +1859,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
             own.isHidden = driving
-            walk(own, x: world.x, y: world.y, reset: teleported || world.vehicleControl?.vehicleID != nil)
+            walk(own, x: world.x, y: world.y, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil)
             var seen = Set<String>()
             for player in world.nearby {
                 guard let point = LocalWorldPoint(player: player, relativeTo: world),
@@ -1880,7 +1876,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
                 setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
                 let insideCar = player.vehicleID.map { streamedIDs.contains($0) } ?? false
-                walk(node, x: player.x, y: player.y, reset: teleported || player.vehicleID != nil)
+                walk(node, x: player.x, y: player.y, reset: teleported, inVehicle: player.vehicleID != nil)
                 SCNTransaction.begin()
                 SCNTransaction.animationDuration = teleported || existing == nil ? 0 : 0.20
                 node.position = target
@@ -1941,31 +1937,41 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
-        private func walk(_ node: SCNNode, x: Double, y: Double, reset: Bool) {
+        private func walk(_ node: SCNNode, x: Double, y: Double, reset: Bool, inVehicle: Bool) {
             let key = ObjectIdentifier(node)
-            guard let change = strides[key, default: WalkingPhase()].update(x: x, y: y, reset: reset),
+            guard let change = strides[key, default: WalkingPhase()].update(x: x, y: y, reset: reset, inVehicle: inVehicle),
                   let part = node.childNode(withName: "stride", recursively: true),
                   let morph = part.morpher else { return }
             part.removeAction(forKey: "settle")
-            let standing = change == .stand
-            SCNTransaction.begin()
-            SCNTransaction.animationDuration = standing ? 0 : 0.10
-            for i in 0..<8 {
-                if case .step(let phase) = change {
-                    morph.setWeight(CGFloat(WalkingPhase.weight(i, phase: phase)), forTargetAt: i)
-                } else {
-                    morph.setWeight(0, forTargetAt: i)
+            let count = morph.targets.count
+            guard case .step = change, let gait = strides[key] else {
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
+                for i in 0..<count { morph.setWeight(0, forTargetAt: i) }
+                SCNTransaction.commit()
+                return
+            }
+            // Traverse intermediate poses even when a remote snapshot spans half a stride.
+            let step = SCNAction.customAction(duration: gait.duration) { target, elapsed in
+                guard let rig = target.morpher else { return }
+                let sample = gait.sample(fraction: Double(elapsed) / gait.duration)
+                let blend = count >= 16 ? sample.blend : 0
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
+                for i in 0..<count {
+                    let weight = WalkingPhase.weight(i, phase: sample.phase, runBlend: blend)
+                    if rig.weight(forTargetAt: i) != CGFloat(weight) {
+                        rig.setWeight(CGFloat(weight), forTargetAt: i)
+                    }
                 }
+                SCNTransaction.commit()
             }
-            SCNTransaction.commit()
-            if !standing {
-                part.runAction(.sequence([.wait(duration: 0.32), .run { target in
-                    SCNTransaction.begin()
-                    SCNTransaction.animationDuration = 0.16
-                    for i in 0..<8 { target.morpher?.setWeight(0, forTargetAt: i) }
-                    SCNTransaction.commit()
-                }]), forKey: "settle")
-            }
+            part.runAction(.sequence([step, .wait(duration: gait.settleDelay - gait.duration), .run { target in
+                SCNTransaction.begin()
+                SCNTransaction.animationDuration = 0.16
+                for i in 0..<count { target.morpher?.setWeight(0, forTargetAt: i) }
+                SCNTransaction.commit()
+            }]), forKey: "settle")
         }
 
         private func setBody(_ node: SCNNode, prototype: SCNNode?, local: Bool) {

@@ -43,13 +43,66 @@ final class InteractionTests: XCTestCase {
 
     func testStrideTracksTravelAndIgnoresCameraRefresh() {
         var gait = WalkingPhase()
-        XCTAssertEqual(gait.update(x: 0, y: 0, reset: false), .stand)
-        XCTAssertEqual(gait.update(x: 0.62, y: 0, reset: false), .step(0.5))
+        XCTAssertEqual(gait.update(x: 0, y: 0, reset: false, now: 0), .stand)
+        XCTAssertEqual(gait.update(x: 0.62, y: 0, reset: false, now: 0.5), .step(0.5))
         XCTAssertNil(gait.update(x: 0.62, y: 0, reset: false))
-        XCTAssertEqual(gait.update(x: 0.62, y: -0.62, reset: false), .step(0))
+        XCTAssertEqual(gait.update(x: 0.62, y: -0.62, reset: false, now: 1), .step(0))
         XCTAssertEqual(gait.update(x: 1, y: 0, reset: true), .stand)
         XCTAssertEqual(gait.update(x: 20, y: 0, reset: false), .stand)
         XCTAssertEqual(gait.update(x: .nan, y: 0, reset: false), .stand)
+    }
+
+    func testRunningUsesMotionTimeAndResetsInVehicles() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: false, now: 0)
+        _ = gait.update(x: 0.2, y: 0, reset: false, now: 0.2)
+        XCTAssertEqual(gait.runBlend, 0)
+        XCTAssertNil(gait.update(x: 0.2, y: 0, reset: false, now: 0.39))
+        _ = gait.update(x: 0.8, y: 0, reset: false, now: 0.4)
+        XCTAssertEqual(gait.runBlend, 1, accuracy: 1e-8)
+        XCTAssertEqual(gait.advance, 0.3, accuracy: 1e-8)
+        _ = gait.update(x: 0.9, y: 0, reset: false, now: 0.5)
+        XCTAssertEqual(gait.runBlend, 0.5, accuracy: 1e-8)
+        XCTAssertEqual(gait.update(x: 1, y: 0, reset: true, now: 0.6), .stand)
+        XCTAssertEqual(gait.runBlend, 0)
+        _ = gait.update(x: 3, y: 0, reset: false, now: 1.4)
+        XCTAssertEqual(gait.runBlend, 0)
+    }
+
+    func testPassengerExitDoesNotAnimateDoorOffset() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: false, now: 0)
+        _ = gait.update(x: 0.6, y: 0, reset: false, now: 0.2)
+        XCTAssertEqual(gait.update(x: 1, y: 0, reset: false, inVehicle: true, now: 0.4), .stand)
+        XCTAssertNil(gait.update(x: 10, y: 0, reset: false, inVehicle: true, now: 0.6))
+        XCTAssertEqual(gait.update(x: 11.5, y: 0, reset: false, now: 0.8), .stand)
+        XCTAssertEqual(gait.runBlend, 0)
+        XCTAssertNotNil(gait.update(x: 12.12, y: 0, reset: false, now: 1.3))
+        XCTAssertEqual(gait.sample(fraction: 1).phase, 0.5, accuracy: 1e-8)
+    }
+
+    func testSparseSnapshotsTraverseWholeStepAndBlendGaits() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: false, now: 0)
+        _ = gait.update(x: 1.2, y: 0, reset: false, now: 0.4)
+        XCTAssertEqual(gait.sample(fraction: 0).phase, 0, accuracy: 1e-8)
+        XCTAssertEqual(gait.sample(fraction: 0.5).phase, 0.3, accuracy: 1e-8)
+        XCTAssertEqual(gait.sample(fraction: 0.5).blend, 0.5, accuracy: 1e-8)
+        XCTAssertGreaterThan(gait.settleDelay, 0.4)
+        _ = gait.update(x: 2.4, y: 0, reset: false, now: 0.8)
+        XCTAssertEqual(gait.sample(fraction: 0).phase, 0.6, accuracy: 1e-8)
+        XCTAssertEqual(gait.sample(fraction: 1).phase, 0.2, accuracy: 1e-8)
+    }
+
+    func testMixedGaitConservesWeight() {
+        for phase in stride(from: 0.0, to: 1.0, by: 1.0 / 128) {
+            for mix in [0.0, 0.25, 0.75, 1.0] {
+                let w = (0..<16).map { WalkingPhase.weight($0, phase: phase, runBlend: mix) }
+                XCTAssertEqual(w.prefix(8).reduce(0, +), 1 - mix, accuracy: 1e-8)
+                XCTAssertEqual(w.suffix(8).reduce(0, +), mix, accuracy: 1e-8)
+                XCTAssertLessThanOrEqual(w.filter { $0 > 0 }.count, 4)
+            }
+        }
     }
 
     func testStrideBlendsAcrossLastPoseWithoutDroppingWeight() {
