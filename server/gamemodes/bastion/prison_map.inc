@@ -109,7 +109,7 @@ stock bool:PrMap_AtEntrance(p)
 		&& IsPlayerInRangeOfPoint(p, 3.5, PM_GATE_X, PM_GATE_Y - 2.0, 17.5);
 }
 
-static gPrMapObj[480], gPrMapUsed;
+static gPrMapObj[496], gPrMapUsed;
 static gPrMapDoor[PM_BAYS];
 static bool:gPrMapFailed;
 static gPrGate = INVALID_OBJECT_ID, gPrGateHold;
@@ -161,14 +161,14 @@ stock PrMap_GateTick()
 
 // Учитываем и наружные, и внутренние объекты. Если пул закончился,
 // PrMap_Build уберёт именно их, не затронув объекты других систем.
-static PrMap_Add(model, Float:x, Float:y, Float:z, Float:rz = 0.0, Float:ry = 0.0, Float:draw = 235.0)
+static PrMap_Add(model, Float:x, Float:y, Float:z, Float:rz = 0.0, Float:ry = 0.0, Float:draw = 235.0, Float:rx = 0.0)
 {
 	if (gPrMapFailed || gPrMapUsed == sizeof gPrMapObj)
 	{
 		gPrMapFailed = true;
 		return INVALID_OBJECT_ID;
 	}
-	new obj = CreateObject(model, x, y, z, 0.0, ry, rz, draw);
+	new obj = CreateObject(model, x, y, z, rx, ry, rz, draw);
 	if (obj == INVALID_OBJECT_ID || !obj)
 	{
 		gPrMapFailed = true;
@@ -501,7 +501,9 @@ static PrMap_Lobby()
 	PrMap_Add(1280, 144.85, 2325.6, 17.85, 180.0);
 	PrMap_Add(2604, 149.0, 2329.0, 18.25);
 	PrMap_Add(1714, 149.0, 2329.95, 17.45);
-	PrMap_Add(1569, 151.05, 2330.35, 17.45);
+	// Собственная задняя стена закрывает стык низкой стойки ворот с потолком КПП.
+	PrMap_Finish(PrMap_Add(19377, 149.0, 2330.39, 16.38, 90.0), PM_PAINT, 0xFF354D5B);
+	PrMap_Add(1569, 151.05, 2330.19, 17.45);
 	PrMap_Add(1893, 149.0, 2325.8, 21.45);
 	PrMap_Add(1616, 153.55, 2329.65, 21.43, 230.0);
 	new sign = PrMap_Add(19482, 149.0, 2320.9, 21.5, 270.0);
@@ -523,7 +525,9 @@ static PrMap_Outside()
 	if (office != INVALID_OBJECT_ID)
 		SetObjectMaterial(office, 2, 10765, "airportgnd_sfse", "white", 0xFF354D5B);
 	PrMap_Add(3268, 179.85, 2346.9, 14.94);
-	PrMap_Add(11461, 129.5, 2359.4, 15.03);
+	new tower = PrMap_Add(11461, 129.5, 2359.4, 15.03);
+	if (tower != INVALID_OBJECT_ID)
+		SetObjectMaterial(tower, 1, 10765, "airportgnd_sfse", "ws_oldpainted2rusty", 0xFF8C9EA2);
 
 	// Восточная зона снабжения. Поперечный проезд между складом и контейнерами.
 	PrMap_Add(16326, 215.0, 2345.8, 16.24);
@@ -552,7 +556,31 @@ static PrMap_Outside()
 	}
 	PrMap_Finish(PrMap_Add(19353, 230.25, 2330.62, 19.68, 90.0), PM_PLASTER, 0xFFAFBBB8);
 	gPrGate = PrMap_Add(19912, PM_GATE_X + 5.75, PM_GATE_Y, PM_GATE_Z);
-	PrMap_Add(967, 166.65, 2328.91, 16.15, 180.0);
+	new booth = PrMap_Add(967, 166.65, 2328.91, 16.15, 180.0);
+	if (booth != INVALID_OBJECT_ID)
+	{
+		SetObjectMaterial(booth, 0, 16271, "des_factory", "corr_2_plaintiledblue", 0xFFD4DDE8);
+		SetObjectMaterial(booth, 1, 10765, "airportgnd_sfse", "white", 0xFF354D5B);
+	}
+	// Дорога на южном склоне. Поперечный уклон 1.8%, продольный 7.7%.
+	// Плиты 6.25 х 6.25 заканчиваются до направляющей подвижных ворот.
+	for (new side = -1; side <= 1; side += 2)
+	{
+		new Float:dx = 3.121 * float(side);
+		for (new row = -1; row <= 1; row++)
+		{
+			new Float:dy = 6.225 * float(row);
+			new Float:z = 17.114 - 0.0178 * dx - 0.0769 * dy;
+			PrMap_Finish(PrMap_Add(19741, 160.0 + dx, 2320.73 + dy, z, 0.0, 1.02, 150.0, -4.40), PM_TARMAC, 0xFFEEEEEF);
+		}
+	}
+	PrMap_Finish(PrMap_Add(19741, 150.63, 2317.89, 17.558, 0.0, 0.58, 150.0, -3.2), PM_PAVER, 0xFFCDD4D6);
+	// Осевая разметка прилегает к полотну и не мешает машине.
+	for (new i = -4; i <= 4; i++)
+	{
+		new Float:dy = 2.0 * float(i);
+		PrMap_Finish(PrMap_Add(19476, 160.0, 2320.73 + dy, 17.196 - 0.0769 * dy, 0.0, -88.98, 115.0, -4.4), PM_PAINT, 0xFFEAC476);
+	}
 	PrMap_Lobby();
 	// Контрастные отбойники на стационарных стойках, вне хода створки.
 	for (new side = -1; side <= 1; side += 2)
@@ -561,7 +589,7 @@ static PrMap_Outside()
 		for (new j = 0; j < 3; j++)
 			PrMap_Finish(PrMap_Add(19476, x, 2330.478, 17.98 + 0.27 * float(j), 270.0), PM_STRIPE, 0xFFFFFFFF);
 	}
-	new sign = PrMap_Add(19482, 171.0, 2330.07, 20.26, 270.0);
+	new sign = PrMap_Add(19482, 181.0, 2330.48, 20.26, 270.0);
 	if (sign != INVALID_OBJECT_ID)
 		SetObjectMaterialText(sign, "BASTION\nBONE COUNTY\nТЮРЬМА", 0, OBJECT_MATERIAL_SIZE_512x256, "Arial", 59, true, 0xFFFFCF85, 0xFF223644, OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
 }
