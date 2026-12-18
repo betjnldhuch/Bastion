@@ -26,7 +26,7 @@
 
 static const gMkTypeNames[MK_TYPES][] =
 {
-	"Своё место", "Вход", "Дом", "Бизнес", "Банкомат", "АЗС", "СТО", "Фракция", "Работа", "Автосалон", "Автошкола", "Точка систем", "Прокат", "Подвал банды", "Вокзал", "Личный гараж", "Авторынок", "Клады"
+	"Своё место", "Вход", "Дом", "Бизнес", "Банкомат", "АЗС", "СТО", "Фракция", "Работа", "Автосалон", "Автошкола", "Точка систем", "Прокат", "Подвал банды", "Вокзал", "Личный гараж", "Авторынок", "Клады", "Тюрьма"
 };
 
 static const gGpsCatNames[GPS_CATS][] =
@@ -455,6 +455,11 @@ static Mk_Reset(m)
 
 static Mk_PlaceHere(playerid, m)
 {
+	if (gMarker[m][mkType] == MK_PRISON)
+	{
+		SendClientMessage(playerid,COLOR_GREY,"КПП привязан к воротам тюрьмы.");
+		return;
+	}
 	new Float:x, Float:y, Float:z, Float:a;
 	GetPlayerPos(playerid, x, y, z);
 	GetPlayerFacingAngle(playerid, a);

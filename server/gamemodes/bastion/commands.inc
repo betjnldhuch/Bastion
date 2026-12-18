@@ -127,6 +127,7 @@ static bool:Commands_IsAction(const cmd[])
 		"/tune", "/unimpound", "/bank", "/atm", "/pay", "/fbank", "/fstorage",
 		"/buybiz", "/sellbiz", "/bizcash", "/bizmenu", "/biz", "/sell", "/inv", "/i", "/invlist", "/pickup",
 		"/aid", "/carry", "/fish", "/robvan", "/pwork", "/escape", "/marry", "/divorce",
+		"/guard", "/parole", "/visit", "/parcel", "/cctv", "/psearch", "/pseize",
 		"/sbank", "/selldrugs", "/tie", "/lead", "/gcar", "/hold", "/hideout", "/handsup"
 	};
 	for (new i = 0; i < sizeof (list); i++)

@@ -38,6 +38,7 @@ enum
 	MK_PRIVATE_GARAGE,
 	MK_AUTOMARKET,
 	MK_TREASURE,
+	MK_PRISON,
 	MK_TYPES
 }
 
@@ -174,6 +175,7 @@ static Marker_DefaultIcon(type, ref, const name[], Float:x, Float:y, Float:z)
 		// Общие спрайты ПК и Android из client-mods/tools/build_radar.py.
 		case MK_PRIVATE_GARAGE: return 16; // prop_garage
 		case MK_AUTOMARKET: return 43;     // prop_car
+		case MK_PRISON: return 30;
 		case MK_TREASURE: return 46;       // ящик, job_loader
 		case MK_FUEL: return 13;
 		case MK_GARAGE: return 27;

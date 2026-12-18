@@ -922,18 +922,9 @@ stock bool:Cmd_Unwarn(playerid, const params[])
 	return true;
 }
 
-// Добавить минут деморгана без участия админа (метка задержания, law.inc).
-// Игрок попадёт в камеру при следующем появлении.
-stock Admin_AddAJail(playerid, minutes)
-{
-	if (minutes <= 0 || Player[playerid][pDbId] == 0) return;
-	gAJail[playerid] += minutes;
-	if (gAJail[playerid] > ADMIN_MAX_AJAIL) gAJail[playerid] = ADMIN_MAX_AJAIL;
-	Admin_SaveState(playerid);
-}
-
 stock AJail_PutInCell(playerid)
 {
+	Pen_Interrupted(playerid);
 	SetPlayerInterior(playerid, AJAIL_INTERIOR);
 	SetPlayerVirtualWorld(playerid, AJAIL_WORLD);
 	SetPlayerPos(playerid, AJAIL_X, AJAIL_Y, AJAIL_Z);

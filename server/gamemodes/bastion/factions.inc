@@ -1405,7 +1405,8 @@ stock Factions_OnSpawn(playerid, bool:restoreInterior = true)
 	if (Player[playerid][pJail] > 0)
 	{
 		Jail_PutInCell(playerid);
-		SendClientMessage(playerid, COLOR_RED, "“ы в тюрьме. ќсталось сидеть: %d мин.", Player[playerid][pJail]);
+		if (Pen_Enabled()) SendClientMessage(playerid, COLOR_RED, "ќсталось %d мин. ”слови€ выхода и задани€ смотри в /prison.", Pen_Remaining(playerid));
+		else SendClientMessage(playerid, COLOR_RED, "“ы в заключении. ќсталось сидеть %d мин.", Player[playerid][pJail]);
 	}
 }
 
@@ -1459,6 +1460,7 @@ stock Factions_OnMinute()
 	{
 		if (!IsPlayerConnected(i) || !Player[i][pLogged] || Player[i][pJail] <= 0) continue;
 
+		if (Pen_Enabled()) continue;
 		Player[i][pJail]--;
 		if (Player[i][pJail] <= 0)
 		{
@@ -1466,6 +1468,7 @@ stock Factions_OnMinute()
 			continue;
 		}
 		// ”шЄл от камеры Ч возвращаем (кроме случа€, когда дверь открыл полицейский или вз€та вз€тка, law.inc)
+		if (Admin_IsInAJail(i)) continue;
 		if (Prison_OnMinute(i)) { }     // заключЄнный федеральной тюрьмы (prison.inc)
 		else if (Place_First(PL_KPZ) != -1)
 		{
@@ -1930,6 +1933,7 @@ stock bool:Cmd_Arrest(playerid, const params[])
 	if (!Player[target][pCuffed]) return SendClientMessage(playerid, COLOR_GREY, "—начала надень наручники: /cuff");
 	if (Player[target][pWanted] <= 0) return SendClientMessage(playerid, COLOR_GREY, "Ётот человек не в розыске (/su).");
 
+	if (Player[target][pJail] || Admin_IsInAJail(target)) return SendClientMessage(playerid, COLOR_GREY, "”же под стражей.");
 	new stars = Player[target][pWanted];
 	new minutes = stars * JAIL_MIN_PER_STAR;
 	if (IsPlayerInAnyVehicle(target)) RemovePlayerFromVehicle(target, true);
@@ -1937,14 +1941,17 @@ stock bool:Cmd_Arrest(playerid, const params[])
 	Law_ClearMark(target);
 	Player[target][pWanted] = 0;
 	SetPlayerWantedLevel(target, 0);
-	Player[target][pJail] = minutes;
+	if (Pen_Leniency(playerid, target)) return true;
+	Faction_EndDuty(target);
+	Pen_Start(target, minutes, stars);
 	Jail_PutInCell(target);
 	Account_Save(target);
 
 	GiveMoney(playerid, stars * ARREST_REWARD, "преми€ за арест");
 	Account_Save(playerid);
 
-	SendClientMessage(target, COLOR_RED, "“еб€ посадили в тюрьму на %d мин.", minutes);
+	if (Pen_Enabled()) SendClientMessage(target, COLOR_RED, "Ќазначенный срок Ч %d мин. ”слови€ выхода смотри в /prison.", minutes);
+	else SendClientMessage(target, COLOR_RED, "Ќазначенный срок Ч %d мин.", minutes);
 	SendClientMessage(playerid, COLOR_GREEN, "јрест оформлен. ѕреми€: $%d.", stars * ARREST_REWARD);
 	new msg[144];
 	format(msg, sizeof msg, "[ƒиспетчер] %s арестовал %s на %d мин.", GetRPName(playerid), GetRPName(target), minutes);
@@ -2610,7 +2617,7 @@ stock bool:Cmd_FHelp(playerid)
 	strcat(text, "{FFFFFF}/su [id] [звЄзды] [причина] Ч розыск   /clear [id] Ч сн€ть розыск   /wanted Ч список\n");
 	strcat(text, "/cuff /uncuff [id] Ч наручники   /putcar [id] Ч посадить в машину\n");
 	strcat(text, "/arrest [id] Ч посадить в тюрьму (у участка)   /m Ч мегафон\n");
-	strcat(text, "/mark [id] Ч метка задержани€: выйдет из игры Ч попадЄт в деморган\n");
+	strcat(text, "/mark [id] Ч метка задержани€. ¬ыход фиксируетс€ в журнале\n");
 	strcat(text, "/fine [id] [сумма] [причина] Ч штраф   /celldoor Ч открыть дверь участка заключЄнным\n");
 	strcat(text, "/impound [штраф] [причина] Ч эвакуировать личную машину на штрафсто€нку (сто€ р€дом)\n\n");
 	strcat(text, "{FF8080}Ѕольница (EMS)\n");
@@ -2771,7 +2778,7 @@ stock bool:Cmd_Jail(playerid, const params[])
 	Faction_Uncuff(target);
 	Faction_EndDuty(target);
 	if (IsPlayerInAnyVehicle(target)) RemovePlayerFromVehicle(target, true);
-	Player[target][pJail] = minutes;
+	Pen_Start(target, minutes, 0);
 	Jail_PutInCell(target);
 	Account_Save(target);
 	SendClientMessageToAll(COLOR_RED, "јдминистратор %s посадил %s в тюрьму на %d мин. ѕричина: %s",

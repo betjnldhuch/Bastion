@@ -321,6 +321,7 @@ static Outfit_Wear(playerid, slot)
 {
 	new skin = gOutfit[playerid][slot];
 	if (skin == -1) return 0;
+	if (Pen_Enabled() && Prison_IsInmate(playerid)) { Inv_Why(playerid, "Сменить форму можно после освобождения."); return 0; }
 	if (Player[playerid][pDuty]) { Inv_Why(playerid, "Сначала сними рабочую форму (/duty)."); return 0; }
 	if (IsPlayerInAnyVehicle(playerid)) { Inv_Why(playerid, "Переодеться можно только пешком."); return 0; }
 
@@ -554,6 +555,7 @@ static Inv_Use(playerid, item)
 		}
 		case INV_MASK:
 		{
+			if (Pen_Enabled() && Prison_IsInmate(playerid) && !gMasked[playerid]) { Inv_Why(playerid,"В тюрьме нельзя скрывать лицо."); return; }
 			consume = false;
 			Inv_SetMask(playerid, !gMasked[playerid]);
 			if (gMasked[playerid]) format(msg, sizeof msg, "%s надевает маску.", GetRPName(playerid));
