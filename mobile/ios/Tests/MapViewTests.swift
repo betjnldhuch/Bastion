@@ -105,6 +105,37 @@ final class MapViewTests: XCTestCase {
         XCTAssertEqual(MapViewport.drawingSize(in: .zero), .zero)
     }
 
+    func testNearbyPlayerNamesStayInsideAllFourMapCorners() throws {
+        for size in [portrait, landscape] {
+            for x in [CGFloat(1), size.width - 1] {
+                for y in [CGFloat(1), size.height - 1] {
+                    var layout = MapLabelLayout(size: size)
+                    let dot = CGPoint(x: x, y: y)
+                    layout.reserve(dot, radius: 4)
+                    let frame = try XCTUnwrap(layout.place(at: dot, text: CGSize(width: 215, height: 14)))
+                    XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 8).contains(frame))
+                    XCTAssertFalse(frame.contains(dot))
+                }
+            }
+        }
+    }
+
+    func testDenseLabelsAvoidPlayerGPSAndEachOther() throws {
+        var layout = MapLabelLayout(size: portrait)
+        let dot = CGPoint(x: 46, y: 300)
+        layout.reserve(dot, radius: 4)
+        layout.reserve(CGPoint(x: 42, y: 304), radius: 11)
+        layout.reserve(CGPoint(x: 90, y: 278), radius: 6)
+        let text = CGSize(width: 106, height: 14)
+        let first = try XCTUnwrap(layout.place(at: dot, text: text))
+        XCTAssertGreaterThan(first.minY, 315)
+        let second = try XCTUnwrap(layout.place(at: CGPoint(x: 60, y: 300), text: text))
+        XCTAssertFalse(first.intersects(second))
+        XCTAssertNil(layout.place(at: CGPoint(x: -10, y: 200), text: text))
+        XCTAssertNil(layout.place(at: dot, text: CGSize(width: 300, height: 14)))
+        XCTAssertNil(layout.place(at: dot, text: text))
+    }
+
     func testGPSFitRequiresOutdoorPositionAndValidGoal() throws {
         let inside = try snapshot(interior: 1, gps: .zero)
         let invalid = try snapshot(gps: CGPoint(x: 3001, y: 40))

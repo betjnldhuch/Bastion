@@ -1004,6 +1004,45 @@ actor RoleplayAPI {
     }
 }
 
+// Position labels in screen points. A hidden label never hides the underlying dot.
+struct MapLabelLayout {
+    private let bounds: CGRect
+    private var occupied: [CGRect] = []
+
+    init(size: CGSize) {
+        bounds = CGRect(origin: .zero, size: size)
+    }
+
+    mutating func reserve(_ point: CGPoint, radius: CGFloat) {
+        guard point.x.isFinite, point.y.isFinite, radius.isFinite, radius > 0 else { return }
+        let rect = CGRect(x: point.x - radius, y: point.y - radius,
+                          width: 2 * radius, height: 2 * radius)
+        if bounds.intersects(rect) { occupied.append(rect) }
+    }
+
+    mutating func place(at point: CGPoint, text: CGSize) -> CGRect? {
+        let w = ceil(text.width) + 10, h = ceil(text.height) + 4
+        let safe = bounds.insetBy(dx: 8, dy: 8)
+        guard bounds.contains(point), text.width > 0, text.height > 0,
+              w <= safe.width, h <= safe.height else { return nil }
+        let x = min(max(point.x - w / 2, safe.minX), safe.maxX - w)
+        let y = min(max(point.y - h / 2, safe.minY), safe.maxY - h)
+        let candidates = [
+            CGPoint(x: x, y: point.y - h - 8), CGPoint(x: x, y: point.y + 8),
+            CGPoint(x: point.x + 8, y: y), CGPoint(x: point.x - w - 8, y: y),
+            CGPoint(x: x, y: point.y - h - 20), CGPoint(x: x, y: point.y + 20)
+        ]
+        for origin in candidates {
+            let frame = CGRect(origin: origin, size: CGSize(width: w, height: h))
+            let padded = frame.insetBy(dx: -2, dy: -2)
+            guard safe.contains(frame), !occupied.contains(where: { $0.intersects(padded) }) else { continue }
+            occupied.append(frame)
+            return frame
+        }
+        return nil
+    }
+}
+
 // The map and radar share a north-up projection. Span is the number of
 // world metres visible along the shorter edge of the drawing area.
 enum MapFocus: Equatable {

@@ -1401,6 +1401,7 @@ private struct WorldMapView: View {
 private struct InteractiveWorldMap: View {
     let world: WorldSnapshot
     @State private var focus = MapFocus.player()
+    @State private var detail: UIImage?
 
     var body: some View {
         GeometryReader { proxy in
@@ -1416,7 +1417,7 @@ private struct InteractiveWorldMap: View {
                         .font(.caption).lineLimit(1).minimumScaleFactor(0.65)
                         .frame(width: size.width, height: note)
                 }
-                Radar(world: world, span: map.span, focus: map.center)
+                Radar(world: world, span: map.span, focus: map.center, detail: detail)
                     .frame(width: size.width, height: size.height)
                     .clipped()
                     .overlay {
@@ -1428,6 +1429,15 @@ private struct InteractiveWorldMap: View {
                     .background(.ultraThinMaterial)
             }
         }
+        .task {
+            // Keep the 3072 px image only while the full map is on screen.
+            guard detail == nil else { return }
+            let image = await Task.detached(priority: .userInitiated) {
+                Radar.loadArtwork(maxPixels: 3072)
+            }.value
+            if !Task.isCancelled { detail = image }
+        }
+        .onDisappear { detail = nil }
     }
 
     private func zoom(_ map: MapViewport, factor: Double, in size: CGSize) {
@@ -1557,17 +1567,19 @@ private struct Radar: View {
     let span: Double
     var focus: CGPoint? = nil
 
-    // Shared project map, downsampled once rather than decoding on every snapshot.
-    fileprivate static let artwork: UIImage? = {
+    var detail: UIImage? = nil
+    fileprivate static let artwork = loadArtwork(maxPixels: 2048)
+
+    nonisolated static func loadArtwork(maxPixels: Int) -> UIImage? {
         guard let url = Bundle.main.url(forResource: "preview", withExtension: "png"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0,
                   [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                   kCGImageSourceThumbnailMaxPixelSize: 2048,
+                   kCGImageSourceThumbnailMaxPixelSize: maxPixels,
                    kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
               thumbnail.width == thumbnail.height else { return nil }
         return UIImage(cgImage: thumbnail)
-    }()
+    }
 
     var body: some View {
         Canvas { ctx, size in
@@ -1575,7 +1587,8 @@ private struct Radar: View {
             let drawing = focus == nil ? size : MapViewport.drawingSize(in: size)
             let scale = min(drawing.width, drawing.height) / CGFloat(span)
             guard scale.isFinite, scale > 0 else { return }
-            let showMap = (world.usesOutdoorMap || focus != nil) && Self.artwork != nil
+            let image = detail ?? Self.artwork
+            let showMap = (world.usesOutdoorMap || focus != nil) && image != nil
             let focusX = focus.map { Double($0.x) } ?? world.x
             let focusY = focus.map { Double($0.y) } ?? world.y
             func project(_ x: Double, _ y: Double) -> CGPoint {
@@ -1584,7 +1597,7 @@ private struct Radar: View {
             }
             let center = project(world.x,world.y)
             let step = scale * 20
-            if showMap, let artwork = Self.artwork {
+            if showMap, let artwork = image {
                 let origin = project(BastionMapProjection.minimum,BastionMapProjection.maximum)
                 let side = CGFloat(BastionMapProjection.extent)*scale
                 ctx.draw(Image(uiImage: artwork), in: CGRect(x:origin.x,y:origin.y,width:side,height:side))
@@ -1599,10 +1612,18 @@ private struct Radar: View {
                 grid.move(to: CGPoint(x: 0,y: center.y+d)); grid.addLine(to: CGPoint(x: size.width,y: center.y+d))
                 if !showMap { ctx.stroke(grid, with: .color(.white.opacity(0.12))) }
             }
+            let showNames = focus != nil && span <= 600
+            var layout = MapLabelLayout(size: size)
+            var labels: [(name: String, point: CGPoint)] = []
+            if showNames {
+                layout.reserve(center, radius: 11)
+                layout.reserve(CGPoint(x: screenCenter.x, y: 12), radius: 12)
+            }
             for vehicle in world.nearestVehicles {
                 guard let point = LocalWorldPoint(vehicle: vehicle, relativeTo: world) else { continue }
                 let px = center.x + CGFloat(point.x)*step/20
                 let py = center.y + CGFloat(point.z)*step/20
+                if showNames { layout.reserve(CGPoint(x: px, y: py), radius: 5) }
                 ctx.fill(Path(roundedRect: CGRect(x:px-4,y:py-3,width:8,height:6),cornerRadius:1),with:.color(.yellow))
             }
             for other in world.nearby {
@@ -1610,8 +1631,12 @@ private struct Radar: View {
                 let px = center.x + CGFloat(other.x - world.x)*step/20
                 let py = center.y - CGFloat(other.y - world.y)*step/20
                 ctx.fill(Path(ellipseIn: CGRect(x:px-3,y:py-3,width:6,height:6)),with:.color(.cyan))
-                if focus != nil && span <= 600 {
-                    ctx.draw(Text(other.displayName).font(.caption2).foregroundColor(.white), at:CGPoint(x:px,y:py-10))
+                if showNames {
+                    let point = CGPoint(x: px, y: py)
+                    layout.reserve(point, radius: 4)
+                    if CGRect(origin: .zero, size: size).contains(point) {
+                        labels.append((other.displayName, point))
+                    }
                 }
             }
             func marker(_ offset: (east: Double, north: Double)) -> CGPoint {
@@ -1624,6 +1649,7 @@ private struct Radar: View {
             }
             if let gps = world.gps, let offset = gps.offset(from: world) {
                 let target = marker(offset)
+                if showNames { layout.reserve(target, radius: 6) }
                 var path = Path()
                 path.move(to: center); path.addLine(to: target)
                 ctx.stroke(path, with: .color(.green.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4,4]))
@@ -1634,6 +1660,7 @@ private struct Radar: View {
                       checkpoint.distance(from: world) != nil else { continue }
                 let target = marker(delta)
                 let radius = min(18,max(4,CGFloat(checkpoint.radius)*step/20))
+                if showNames { layout.reserve(target, radius: radius + 1) }
                 ctx.stroke(Path(ellipseIn: CGRect(x:target.x-radius,y:target.y-radius,width:radius*2,height:radius*2)),
                            with:.color(.red),lineWidth:2)
             }
@@ -1653,6 +1680,13 @@ private struct Radar: View {
                 ctx.stroke(arrow, with: .color(.white), lineWidth: 1.5)
             } else {
                 ctx.fill(Path(ellipseIn: CGRect(x:center.x-5,y:center.y-5,width:10,height:10)),with:.color(.orange))
+            }
+            for label in labels {
+                let text = ctx.resolve(Text(label.name).font(.caption2.bold()).foregroundColor(.white))
+                let measured = text.measure(in: CGSize(width: 4096, height: 256))
+                guard let frame = layout.place(at: label.point, text: measured) else { continue }
+                ctx.fill(Path(roundedRect: frame, cornerRadius: 5), with: .color(.black.opacity(0.76)))
+                ctx.draw(text, at: CGPoint(x: frame.midX, y: frame.midY))
             }
             ctx.draw(Text("С").font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:screenCenter.x,y:12))
         }
