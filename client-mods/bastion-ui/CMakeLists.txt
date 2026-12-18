@@ -46,6 +46,10 @@ add_library(minhook_static STATIC
   ${minhook_SOURCE_DIR}/src/hde/hde32.c)
 target_include_directories(minhook_static PUBLIC ${minhook_SOURCE_DIR}/include)
 set_property(TARGET minhook_static PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+add_executable(mapfiles_test tests/mapfiles.cpp src/mapfiles.cpp)
+set_property(TARGET mapfiles_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+target_link_libraries(mapfiles_test PRIVATE minhook_static)
+add_test(NAME mapfiles COMMAND mapfiles_test)
 
 add_library(raknet_bs STATIC
   ${rakhook_SOURCE_DIR}/src/RakNet/BitStream.cpp)
@@ -63,6 +67,7 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/grade.h"
 add_library(bastion_ui SHARED
   "${CMAKE_CURRENT_BINARY_DIR}/grade.h"
   src/plugin.cpp
+  src/mapfiles.cpp
   src/desktop.cpp
   src/samp.cpp
   src/browser.cpp
