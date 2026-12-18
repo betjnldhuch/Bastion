@@ -186,7 +186,8 @@ stock AdminTools_OnUpdate(playerid)
 forward MapTp_PlaceVehicle(playerid, vehicleid);
 stock AdminTools_OnClickMap(playerid, Float:x, Float:y, Float:z)
 {
-	if (gMapTpOff[playerid] || Player[playerid][pAdmin] < 1) return;
+	if (!Player[playerid][pLogged] || gMapTpOff[playerid] || Player[playerid][pAdmin] < 1) return;
+	if (!(x >= -3000.0 && x <= 3000.0 && y >= -3000.0 && y <= 3000.0 && z >= -1500.0 && z <= 3000.0)) return;
 	if (Admin_IsSpectating(playerid)) return;
 	if (Admin_IsInAJail(playerid)) return;
 
@@ -507,6 +508,21 @@ stock bool:Cmd_SendTo(playerid, const params[])
 	return true;
 }
 
+stock bool:Cmd_Jetpack(playerid)
+{
+	if (!Admin_Check(playerid, 1)) return true;
+	if (Admin_IsSpectating(playerid) || GetPlayerState(playerid) != PLAYER_STATE_ONFOOT)
+		return SendClientMessage(playerid, COLOR_GREY, "Для джетпака нужно быть пешком и выйти из слежки.");
+	new SPECIAL_ACTION:action = GetPlayerSpecialAction(playerid);
+	if (action != SPECIAL_ACTION_USEJETPACK && action != SPECIAL_ACTION_NONE)
+		return SendClientMessage(playerid, COLOR_GREY, "Сначала закончи текущее действие.");
+	new bool:on = (action != SPECIAL_ACTION_USEJETPACK);
+	SetPlayerSpecialAction(playerid, on ? SPECIAL_ACTION_USEJETPACK : SPECIAL_ACTION_NONE);
+	Admin_Log(playerid, on ? ("jetpack on") : ("jetpack off"), playerid);
+	SendClientMessage(playerid, COLOR_ADMIN, on ? ("Джетпак выдан. Снять: /jp") : ("Джетпак снят."));
+	return true;
+}
+
 stock bool:Cmd_MapTp(playerid)
 {
 	if (!Admin_Check(playerid, 1)) return true;
@@ -696,6 +712,7 @@ stock AdminTools_OnCommand(playerid, const cmd[], const params[])
 	if (!strcmp(cmd, "/gotoint", true))     { Cmd_GotoInt(playerid, params); return 1; }
 	if (!strcmp(cmd, "/gotocar", true))     { Cmd_GotoCar(playerid, params); return 1; }
 	if (!strcmp(cmd, "/sendto", true))      { Cmd_SendTo(playerid, params); return 1; }
+	if (!strcmp(cmd, "/jetpack", true) || !strcmp(cmd, "/jp", true)) { Cmd_Jetpack(playerid); return 1; }
 	if (!strcmp(cmd, "/maptp", true))       { Cmd_MapTp(playerid); return 1; }
 	if (!strcmp(cmd, "/aduty", true))       { Cmd_ADuty(playerid); return 1; }
 	if (!strcmp(cmd, "/god", true))         { Cmd_God(playerid, params); return 1; }

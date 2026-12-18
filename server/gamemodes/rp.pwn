@@ -461,6 +461,12 @@ public OnPlayerDeath(playerid, killerid, WEAPON:reason)
 public OnPlayerText(playerid, text[])
 {
 	if (!Player[playerid][pLogged]) return 0;
+	// Выход в русской раскладке не является сообщением чата и доступен при муте.
+	if (text[0] == '.' && (text[1] == 'й' || text[1] == 'Й' || text[1] == 'q' || text[1] == 'Q') && !text[2])
+	{
+		Commands_Process(playerid, "/q");
+		return 0;
+	}
 	if (Admin_IsMuted(playerid)) return 0;
 	if (Chat_IsFlood(playerid, false)) return 0;   // антифлуд (chat.inc)
 	// Игроки не могут красить текст кодами {RRGGBB}: так подделывают системные сообщения
