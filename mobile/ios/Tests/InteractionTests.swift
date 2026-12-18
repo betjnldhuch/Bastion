@@ -3,6 +3,26 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testChatUsesServerAlphabetAndNormalizesRussianInput() {
+        let full = String(repeating: "ё", count: 128)
+        let input = ChatRequest.Draft("  " + String(repeating: "е\u{308}", count: 128) + "  ")
+        XCTAssertEqual(input.count, 128)
+        XCTAssertEqual(input.message?.unicodeScalars.count, 128)
+        XCTAssertEqual(input.message, full)
+        XCTAssertNil(input.warning)
+        XCTAssertNil(ChatRequest.message(full + "я"))
+        for value in ["/gps", "/me Привет, Ёж!", "№1 — «Тест» …", "Ґґ Іі Її Єє Ўў"] {
+            XCTAssertEqual(ChatRequest.message(value), value)
+        }
+        for value in ["Привет🙂", "а\nб", "а\tб", "а\u{200B}б", "\u{fffd}", "漢"] {
+            let invalid = ChatRequest.Draft(value)
+            XCTAssertNil(invalid.message)
+            XCTAssertNotNil(invalid.warning)
+        }
+        XCTAssertNil(ChatRequest.Draft("  ").warning)
+        XCTAssertEqual((0...0xffff).compactMap { Unicode.Scalar($0) }.filter(ChatRequest.supports).count, 222)
+    }
+
     func testHeldStickUsesCurrentFreeCameraBeforeWallProbe() throws {
         let stick = try XCTUnwrap(WalkIntent(x: 0, down: -0.75))
         let cases: [(Double, Double, Double, Double)] = [

@@ -522,11 +522,43 @@ struct ChatRequest: Encodable {
     let text: String
     let sequence: Int
 
+    static let limit = 128
+
+    // Match gameText in server/ios/text.hpp. Foundation's legacy encoders
+    // differ across platforms. Each accepted scalar occupies one game byte.
+    private static let extra = Set("ЂЃ‚ѓ„…†‡€‰Љ‹ЊЌЋЏђ‘’“”•–—™љ›њќћџЎўЈ¤Ґ¦§Ё©Є«¬®Ї°±Ііґµ¶·ё№є»јЅѕї\u{a0}\u{ad}".unicodeScalars)
+
+    static func supports(_ scalar: Unicode.Scalar) -> Bool {
+        (32...126).contains(scalar.value) || (0x410...0x44f).contains(scalar.value) || extra.contains(scalar)
+    }
+
+    struct Draft {
+        let count: Int
+        let warning: String?
+        let message: String?
+
+        init(_ input: String) {
+            let text = input.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+            count = text.unicodeScalars.count
+            if count > ChatRequest.limit {
+                warning = "Сократи сообщение на \(count - ChatRequest.limit) симв."
+            } else if let invalid = text.unicodeScalars.first(where: { !ChatRequest.supports($0) }) {
+                if CharacterSet.newlines.contains(invalid) || invalid.value == 9 {
+                    warning = "Убери переносы строк и табуляцию."
+                } else if CharacterSet.controlCharacters.contains(invalid) || invalid.properties.isDefaultIgnorableCodePoint {
+                    warning = "В тексте есть скрытый символ. Удали его перед отправкой."
+                } else {
+                    warning = "Сервер не поддерживает символ «\(invalid)». Замени его."
+                }
+            } else {
+                warning = nil
+            }
+            message = warning == nil && !text.isEmpty ? text : nil
+        }
+    }
+
     static func message(_ input: String) -> String? {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.unicodeScalars.count <= 128,
-              text.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
-        return text
+        Draft(input).message
     }
 }
 // The last button pressed wins until released. Lifting a finger from

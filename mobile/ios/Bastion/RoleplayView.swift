@@ -929,6 +929,7 @@ private struct GameChat: View {
     }
 
     var body: some View {
+        let input = ChatRequest.Draft(draft)
         VStack(spacing: 8) {
             ScrollViewReader { reader in
                 ScrollView {
@@ -942,7 +943,10 @@ private struct GameChat: View {
                  .onChange(of: lines) { _ in reader.scrollTo("bottom", anchor: .bottom) }
                  .scrollDismissesKeyboard(.interactively)
             }
-            if !session.message.isEmpty {
+            if let warning = input.warning {
+                Text(warning).font(.footnote).foregroundStyle(.orange)
+                    .accessibilityIdentifier("chatWarning")
+            } else if !session.message.isEmpty {
                 Text(session.message).font(.footnote).foregroundStyle(.orange)
             }
             HStack {
@@ -954,11 +958,12 @@ private struct GameChat: View {
                     .focused($composing).textFieldStyle(.roundedBorder)
                     .submitLabel(.send).onSubmit { send() }.autocorrectionDisabled()
                     .textInputAutocapitalization(.never).accessibilityIdentifier("chatInput")
-                Text("\(draft.unicodeScalars.count)/128").font(.caption.monospacedDigit())
-                    .foregroundStyle(draft.unicodeScalars.count > 128 ? Color.red : Color.secondary)
+                Text("\(input.count)/\(ChatRequest.limit)").font(.caption.monospacedDigit())
+                    .foregroundStyle(input.warning == nil ? Color.secondary : Color.red)
+                    .accessibilityIdentifier("chatCount")
                 Button(action: send) { Image(systemName: "paperplane.fill") }
                     .buttonStyle(.borderedProminent).accessibilityLabel("Отправить")
-                    .disabled(session.busy || sending || ChatRequest.message(draft) == nil)
+                    .disabled(session.busy || sending || input.message == nil)
             }
             if keyboard == 0 && !composing { GameKeyboard(draft: $draft) }
         }.padding(.horizontal, 8).padding(.bottom, 8)
@@ -1029,7 +1034,8 @@ private struct GameKeyboard: View {
     }
 
     private func append(_ text: String) {
-        guard draft.unicodeScalars.count + text.unicodeScalars.count <= 128 else { return }
+        guard !text.isEmpty, !(text == " " && (draft.isEmpty || draft.last == " ")),
+              ChatRequest.Draft(draft + text).count <= ChatRequest.limit else { return }
         draft += text
         uppercase = false
     }
