@@ -67,9 +67,11 @@ static bool:PS_Journal(p)
 
 stock bool:PrStaff_Visiting(playerid) { return gPS[playerid][psEnd] != 0; }
 
-static bool:PS_Fit(p)
+static bool:PS_Fit(p,bool:allowDriver=false)
 {
-	return PS_Present(p) && GetPlayerState(p)==PLAYER_STATE_ONFOOT && !Player[p][pCuffed] && !Player[p][pDied]
+	if (!PS_Present(p)) return false;
+	new PLAYER_STATE:st = GetPlayerState(p);
+	return (st==PLAYER_STATE_ONFOOT || (allowDriver && st==PLAYER_STATE_DRIVER)) && !Player[p][pCuffed] && !Player[p][pDied]
 		&& !Admin_IsInAJail(p) && !Admin_IsSpectating(p) && !Wound_IsWounded(p) && !Kidnap_IsTied(p);
 }
 
@@ -121,8 +123,8 @@ static bool:PS_Cameras(p)
 static PS_View(p,i)
 {
 	static const Float:views[][4]={
-		{-8.0,-7.0,5.0,6.0}, {-18.0,11.8,-5.0,13.8}, {18.0,11.8,5.0,13.8},
-		{-4.0,-11.2,-4.0,-16.0}, {11.0,-11.4,16.0,-13.6}
+		{-8.0,-7.0,5.0,6.0}, {-18.0,20.0,-5.0,23.4}, {18.0,20.0,5.0,23.4},
+		{-4.0,-20.8,-4.0,-25.6}, {20.6,-21.0,25.6,-23.2}
 	};
 	if (i<0 || i>=sizeof views || !PrMap_Near(p,PM_CAMERA,2.5)) return;
 	gPS[p][psViewUntil]=gettime()+PS_CAMERA_SEC;
@@ -174,7 +176,7 @@ stock PrStaff_Reset(playerid)
 static bool:PS_Civil(p)
 {
 	return PS_Fit(p) && !Player[p][pJail] && !Player[p][pWanted] && !Player[p][pDuty]
-		&& !Player[p][pWorking] && !PrStaff_Visiting(p) && PrMap_Near(p,PM_GATE,3.0);
+		&& !Player[p][pWorking] && !PrStaff_Visiting(p) && PrMap_AtEntrance(p);
 }
 
 static bool:PS_VisitReady(p,t)
@@ -468,7 +470,7 @@ stock bool:PrStaff_Dialog(playerid,dialogid,response,listitem,const inputtext[])
 	{
 		case DIALOG_PS_BLOCK:
 		{
-			if (i<0 || i>=PS_BLOCKS || !PrMap_Near(p,PM_GATE,3.0)) return true;
+			if (i<0 || i>=PS_BLOCKS || !PrMap_AtEntrance(p)) return true;
 			gPS[p][psDutyWorld]=PR_WORLD+i;
 			Pen_Warp(p,PM_ENTRY,PR_WORLD+i);
 			SendClientMessage(p,COLOR_WHITE,"Блок %02d • служебное меню /guard. Выход — ALT у входа.",i+1);
@@ -488,7 +490,7 @@ stock bool:PrStaff_Dialog(playerid,dialogid,response,listitem,const inputtext[])
 				case 4: PS_Journal(p);
 				case 5:
 				{
-					if (PrMap_Near(p,PM_GATE,3.0) || PrMap_Near(p,PM_ENTRY)) PrStaff_Alt(p);
+					if (PrMap_AtEntrance(p) || PrMap_Near(p,PM_ENTRY)) PrStaff_Alt(p);
 					else SendClientMessage(p,COLOR_GREY,"Подойди к КПП или к выходу из блока.");
 				}
 			}
@@ -551,7 +553,7 @@ stock bool:PrStaff_Alt(playerid)
 		else SendClientMessage(p,COLOR_GREY,"Подойди к перегородке. Завершить свидание — /endvisit.");
 		return true;
 	}
-	if (PrMap_Near(p,PM_GATE,3.0))
+	if (PrMap_AtEntrance(p))
 	{
 		if (PS_Guard(p)) PS_Blocks(p);
 		else PS_Visit(p,INVALID_PLAYER_ID);
@@ -608,13 +610,14 @@ static bool:PS_InRoom(p)
 	new Float:x,Float:y,Float:z;
 	GetPlayerPos(p,x,y,z);
 	if (gPS[p][psGuest])
-		return !Player[p][pJail] && !Player[p][pWanted] && !Player[p][pDuty] && x>=PR_X+9.6 && y<PR_Y-14.4;
-	return PS_Inmate(p) && !Pen_Escaping(p) && !Pen_IsIsolated(p) && y>=PR_Y-14.4 && PrMap_Near(p,PM_VISIT,3.0);
+		return !Player[p][pJail] && !Player[p][pWanted] && !Player[p][pDuty] && x>=PR_X+PM_GUEST_WEST && y<PR_Y+PM_VISIT_WALL;
+	return PS_Inmate(p) && !Pen_Escaping(p) && !Pen_IsIsolated(p) && y>=PR_Y+PM_VISIT_WALL && PrMap_Near(p,PM_VISIT,3.0);
 }
 
 stock PrStaff_Tick(playerid)
 {
 	new p=playerid;
+	PrMap_GateSensor(p, Prison_IsGuardOnDuty(p) && PS_Fit(p,true) && !Player[p][pJail] && !PrStaff_Visiting(p));
 	if (gPS[p][psViewUntil] && (gettime()>=gPS[p][psViewUntil] || !PS_Guard(p) || !PrMap_Near(p,PM_CAMERA,2.5))) PS_ViewOff(p);
 	if (gPS[p][psDutyWorld])
 	{

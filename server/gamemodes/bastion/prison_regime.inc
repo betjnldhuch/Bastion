@@ -56,7 +56,8 @@ stock Pen_Init()
 	new Float:x, Float:y, Float:z;
 	PrMap_Point(PM_GATE,x,y,z);
 	new gateMarker = Marker_Create(MK_PRISON,0,"“юрьма Ѕон- аунти",1318,x,y,z,0,0,GPS_GOV);
-	if (Marker_IsValid(gateMarker)) Marker_SetLabel(gateMarker,"‘едеральна€ тюрьма\nALT Ч  ѕѕ и свидани€ | /prison");
+	if (Marker_IsValid(gateMarker)) Marker_SetLabel(gateMarker," ѕѕ Х ¬ход дл€ посетителей\nALT Ч свидани€ и охрана | /prison");
+	Create3DTextLabel("—лужебный проезд Х охрана на смене\n ѕѕ и свидани€ Ч слева Х ALT",0xF5D095FF,PM_GATE_X,PM_GATE_Y-1.0,18.75,12.0,0,true);
 	for (new c; c<PM_BAYS; c++)
 	{
 		new sign[32];
@@ -463,13 +464,13 @@ static Pen_Keep(p)
 		// ¬нутрь служебного сектора, карцера или гостевой половины через стену не пройти.
 		if (Pen_IsIsolated(p))
 		{
-			if (x < PR_X-19.2 && y < PR_Y-14.4) return;
+			if (x < PR_X+PM_ISO_EAST && y < PR_Y+PM_ISO_NORTH) return;
 		}
 		else if (Pen_Locked())
 		{
 			if (PrMap_InCell(p,Pen_Cell(p))) return;
 		}
-		else if (!(x<PR_X-6.4 && y<PR_Y-9.6) && !(x>=PR_X+9.6 && y<PR_Y-14.4)) return;
+		else if (!(x<PR_X+PM_STAFF_EAST && y<PR_Y+PM_STAFF_NORTH) && !(x>=PR_X+PM_GUEST_WEST && y<PR_Y+PM_VISIT_WALL)) return;
 	}
 	PrWork_Stop(p);
 	PrStaff_EndVisit(p);
@@ -500,6 +501,7 @@ stock Pen_Second()
 		}
 		Pen_Keep(p);
 	}
+	PrMap_GateTick();
 }
 
 static bool:Pen_Menu(p)

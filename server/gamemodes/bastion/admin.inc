@@ -1822,7 +1822,7 @@ stock bool:Cmd_AHelp(playerid)
 	strcat(text, "{FF66FF}¬ход\n{FFFFFF}/alogin Ч включить админку (админ-пароль)   /alogout Ч выйти из админки   /apass Ч сменить пароль\n/astats Ч тво€ статистика (часы, репорты, наказани€)\n\n");
 	strcat(text, "{FF66FF}1 Ч ’елпер\n{FFFFFF}/a Ч админ-чат   /amenu Ч панель (удобно с телефона)   /reports /ans Ч репорты\n");
 	strcat(text, "/check /spec /specoff /specnext /specprev /goto /kick /mute /unmute /admins /aduty /god\n");
-	strcat(text, "“елепорт: метка на карте (выкл. /maptp), /tp Ч список точек, /back Ч назад\n\n");
+	strcat(text, "“елепорт: метка на карте (выкл. /maptp), /tp Ч список точек, /back Ч назад, /jp Ч джетпак\n\n");
 	strcat(text, "{FF66FF}2 Ч ћодератор\n{FFFFFF}/warn /ajail /unajail /freeze /unfreeze /slap /gethere /spawn /sethp /setskin /jail /unjail\n/sendto /gotocar /fixveh /flip   /aheal Ч вылечить   /setarmour Ч брон€   /disarm Ч забрать оружие\n\n");
 	strcat(text, "{FF66FF}3 Ч јдминистратор\n{FFFFFF}/ban [id] [дни] [причина]   /offban [ник] [дни] [причина]   /unwarn /alog /moneylog /dveh\n/veh Ч меню машин, /veh infernus Ч по названию, /veh 411 Ч по номеру\n/ao /gotocoord /respawncars /setweather\n/givelic Ч выдать лицензию   /setfuel Ч заправить машину\n/givegun [id] [оружие] [патроны] Ч выдать оружие (т€жЄлое с 6 ур.)\n\n");
 	strcat(text, "{FF66FF}4 Ч —т. администратор\n{FFFFFF}/unban, бан навсегда (0 дней), /addtp /deltp, фракции, дома, бизнесы, ј«—, банкоматы, районы\n/givefood /giveitem Ч еда и вещи   /addexampoint /clearexam Ч маршрут экзамена\n/addgarage [1-2] /delgarage Ч —“ќ и штрафсто€нки\n/pos [название] /points /dev Ч координаты   /mo Ч маппинг (объекты, удаление зданий, выгрузка)\n");
