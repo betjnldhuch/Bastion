@@ -33,6 +33,7 @@
 #include "desktop.h"
 #include "log.h"
 #include "gtahud.h"
+#include "mapfiles.h"
 #include "overlay.h"
 #include "samp.h"
 #include "text.h"
@@ -466,6 +467,7 @@ DWORD WINAPI Start(LPVOID) {
         Log("MH_Initialize failed");
         return 0;
     }
+    if (!mapfiles::Install()) Log("Map IDE: unsupported file manager, retries disabled");
     void** vt = *reinterpret_cast<void***>(*kDevice);
     bool ok = Hook(reinterpret_cast<uintptr_t>(vt[17]), reinterpret_cast<void*>(&HookPresent), g_origPresent, "Present") &&
               Hook(reinterpret_cast<uintptr_t>(vt[16]), reinterpret_cast<void*>(&HookReset), g_origReset, "Reset");
