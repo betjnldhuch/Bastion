@@ -46,7 +46,7 @@ stock PrMap_Point(spot, &Float:x, &Float:y, &Float:z)
 	if (spot < 0 || spot >= PM_COUNT) return 0;
 	x = gPrMapXY[spot][0];
 	y = gPrMapXY[spot][1];
-	z = 18.3;
+	z = 18.5;
 	if (spot != PM_GATE && spot != PM_RELEASE)
 	{
 		x += PR_X;
@@ -109,7 +109,7 @@ stock bool:PrMap_AtEntrance(p)
 		&& IsPlayerInRangeOfPoint(p, 3.5, PM_GATE_X, PM_GATE_Y - 2.0, 17.5);
 }
 
-static gPrMapObj[416], gPrMapUsed;
+static gPrMapObj[480], gPrMapUsed;
 static gPrMapDoor[PM_BAYS];
 static bool:gPrMapFailed;
 static gPrGate = INVALID_OBJECT_ID, gPrGateHold;
@@ -183,7 +183,7 @@ static PrMap_Item(model, Float:x, Float:y, Float:z, Float:rz = 0.0, Float:ry = 0
 	return PrMap_Add(model, PR_X + x, PR_Y + y, PR_Z + z, rz, ry, 85.0);
 }
 
-enum { PM_CONCRETE, PM_PLASTER, PM_TILE, PM_BRICK, PM_PAINT }
+enum { PM_CONCRETE, PM_PLASTER, PM_TILE, PM_BRICK, PM_PAINT, PM_SLAB, PM_PAVER, PM_TARMAC, PM_GLAZING, PM_STEEL, PM_STRIPE }
 
 static PrMap_Finish(obj, surface, color)
 {
@@ -192,7 +192,13 @@ static PrMap_Finish(obj, surface, color)
 	{
 		case PM_CONCRETE: SetObjectMaterial(obj, 0, 10101, "2notherbuildsfe", "Bow_Abpave_Gen", color);
 		case PM_PLASTER:  SetObjectMaterial(obj, 0, 4552, "ammu_lan2", "sl_lavicdtwall1", color);
-		case PM_TILE:     SetObjectMaterial(obj, 0, 14789, "ab_sfgymmain", "gym_floor6", color);
+		case PM_TILE:     SetObjectMaterial(obj, 0, 16213, "des_s", "Bow_sub_walltiles", color);
+		case PM_SLAB:     SetObjectMaterial(obj, 0, 10765, "airportgnd_sfse", "ws_airpt_concrete", color);
+		case PM_PAVER:    SetObjectMaterial(obj, 0, 10765, "airportgnd_sfse", "sf_pave2", color);
+		case PM_TARMAC:   SetObjectMaterial(obj, 0, 10765, "airportgnd_sfse", "ws_carpark2", color);
+		case PM_GLAZING:  SetObjectMaterial(obj, 0, 6973, "vgnhelipad1", "skylight_meshed", color);
+		case PM_STEEL:    SetObjectMaterial(obj, 0, 16271, "des_factory", "corr_2_plaintiledblue", color);
+		case PM_STRIPE:   SetObjectMaterial(obj, 0, 7981, "vgssairport02", "chevronYB_64", color);
 		case PM_BRICK:    SetObjectMaterial(obj, 0, 9514, "711_sfw", "brick", color);
 		case PM_PAINT:    SetObjectMaterial(obj, 0, 10765, "airportgnd_sfse", "white", color);
 	}
@@ -200,22 +206,34 @@ static PrMap_Finish(obj, surface, color)
 
 static PrMap_Shell()
 {
-	// Блок 67.2 х 57.6 м. Пол и потолок из плит 10.50 х 9.63 х 0.172 м.
+	// Фактические размеры wall025: 10.50146 х 9.63461, толщина 0.17878.
+	// Зазоров нет. Соседние края перекрыты на 1-2 мм и разнесены по Z на 2 мм.
 	for (new row = 0; row < 6; row++)
 	{
-		new Float:y = -24.0 + 9.6 * float(row);
+		new Float:y = (float(row) - 2.5) * 9.633;
 		for (new col = -3; col <= 3; col++)
 		{
 			new Float:x = float(col) * 10.5;
-			new floorObj = PrMap_Item(19377, x, y, -0.086, 0.0, 90.0);
-			new ceilObj = PrMap_Item(19377, x, y, 4.086, 0.0, 90.0);
-			if (col == -3 && row > 0 && row < 5)
-				PrMap_Finish(floorObj, PM_TILE, 0xFFE0F0EE);
-			else if (row == 0 || row == 5)
-				PrMap_Finish(floorObj, PM_CONCRETE, 0xFF84949E);
+			new Float:offset = ((row + col) & 1) ? 0.002 : 0.0;
+			new floorObj = PrMap_Item(19377, x, y, -0.0894 - offset, 0.0, 90.0);
+			new bool:hall = (row >= 1 && row <= 4 && col >= -1 && col <= 1);
+			if (row == 0 || row == 5)
+				PrMap_Finish(floorObj, PM_PAVER, 0xFFA8B5C0);
+			else if (col == -3)
+				PrMap_Finish(floorObj, PM_TILE, 0xFFC9DFDF);
+			else if (col == 3)
+				PrMap_Finish(floorObj, PM_TARMAC, 0xFFEBEBE5);
+			else if (hall)
+				PrMap_Finish(floorObj, PM_SLAB, 0xFFE0DFD6);
 			else
-				PrMap_Finish(floorObj, PM_CONCRETE, 0xFFCFC5B0);
-			PrMap_Finish(ceilObj, PM_PAINT, 0xFFDCE1DE);
+				PrMap_Finish(floorObj, PM_PAVER, 0xFF8599A2);
+
+			// Над двором высокий фонарь с сетчатым остеклением, над камерами
+			// и закрытыми секциями остаётся сплошное перекрытие на отметке 4 м.
+			new roof = PrMap_Item(19377, x, y, (hall ? 6.4894 : 4.0894) + offset, 0.0, 90.0);
+			if (hall && !col) PrMap_Finish(roof, PM_GLAZING, 0xFFFFFFFF);
+			else if (hall) PrMap_Finish(roof, PM_STEEL, 0xFFCDD4D9);
+			else PrMap_Finish(roof, PM_PLASTER, 0xFFE2E5E3);
 		}
 		PrMap_Finish(PrMap_Item(19377, -33.686, y, -1.25), PM_PLASTER, 0xFF9FB8BC);
 		PrMap_Finish(PrMap_Item(19377, 33.686, y, -1.25), PM_BRICK, 0xFFE9CEB1);
@@ -226,6 +244,57 @@ static PrMap_Shell()
 		PrMap_Finish(PrMap_Item(19377, x, -28.886, -1.25, 90.0), PM_PLASTER, 0xFF95AAB2);
 		PrMap_Finish(PrMap_Item(19377, x, 28.886, -1.25, 90.0), PM_BRICK, 0xFFCEBAA8);
 	}
+}
+
+// Фрамуги высокого двора находятся над проходами, нижняя кромка на 3.78 м.
+static PrMap_Atrium()
+{
+	for (new side = -1; side <= 1; side += 2)
+	{
+		new Float:s = float(side);
+		for (new i = 0; i < 4; i++)
+		{
+			new Float:y = (float(i) - 1.5) * 9.633;
+			PrMap_Finish(PrMap_Item(19377, s * 15.75, y, 9.03), PM_STEEL, 0xFF596670);
+			PrMap_Item(1893, s * 19.2 - 0.52, y, 3.94);
+			PrMap_Item(1893, s * 29.6 - 0.52, 4.0 + 8.0 * float(i - 2), 3.94);
+		}
+		for (new end = -1; end <= 1; end += 2)
+			PrMap_Finish(PrMap_Item(19353, 16.054 * float(end), s * 19.266, 5.53, 90.0), PM_STEEL, 0xFF596670);
+		for (new i = -1; i <= 1; i++)
+		{
+			PrMap_Finish(PrMap_Item(19377, 9.633 * float(i), s * 19.266, 9.03, 90.0), PM_STEEL, 0xFF596670);
+			PrMap_Item(1893, 10.5 * float(i) - 0.52, s * 9.63, 6.33);
+		}
+	}
+}
+
+// Тонкие указатели и разметка без коллизии. Плоскость обращена вдоль +X.
+static PrMap_Sign(Float:x, Float:y, Float:z, Float:rz, const caption[], color, bool:small = false)
+{
+	new sign = PrMap_Item(small ? 19476 : 19477, x, y, z, rz);
+	if (sign != INVALID_OBJECT_ID)
+		SetObjectMaterialText(sign, caption, 0, small ? OBJECT_MATERIAL_SIZE_256x64 : OBJECT_MATERIAL_SIZE_256x128, "Arial", small ? 46 : 35, true, 0xFFF9F6EB, color, OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+}
+
+static PrMap_Wayfinding()
+{
+	// Цветные линии разделяют чистое и рабочее крыло. На полу нет барьеров:
+	// 19476 — плоскость без коллизии, приподнятая над покрытием на 18 мм.
+	for (new i = 0; i < 12; i++)
+	{
+		new Float:y = -17.6 + 3.2 * float(i);
+		PrMap_Finish(PrMap_Item(19476, -15.75, y, 0.018, 0.0, -90.0), PM_PAINT, 0xFF45BEB7);
+		PrMap_Finish(PrMap_Item(19476,  15.75, y, 0.018, 0.0, -90.0), PM_PAINT, 0xFFF9B34B);
+	}
+	PrMap_Sign(-23.87,  8.0, 2.30,   0.0, "КУХНЯ\nСТОЛОВАЯ", 0xFF155E62);
+	PrMap_Sign(-23.87, -8.0, 2.30,   0.0, "ДУШЕВАЯ\nМЕДПУНКТ", 0xFF155E62);
+	PrMap_Sign( 23.87,  8.0, 2.30, 180.0, "ПРАЧЕЧНАЯ\nУПАКОВКА", 0xFF93491F);
+	PrMap_Sign( 23.87, -8.0, 2.30, 180.0, "РАЗГРУЗКА\nСКЛАД", 0xFF93491F);
+	PrMap_Sign(  0.0,  19.13, 5.05, 270.0, "КАМЕРЫ\n01  -  12", 0xFF233F50);
+	PrMap_Sign( -4.0, -19.13, 5.05,  90.0, "КПП\nОХРАНА", 0xFF233F50);
+	PrMap_Sign( 25.6, -23.87, 3.22,  90.0, "ЗАЛ\nСВИДАНИЙ", 0xFF233F50);
+	PrMap_Sign(-21.0, -19.02, 2.38,  90.0, "ПОСТ\nОХРАНЫ", 0xFF233F50);
 }
 
 static PrMap_Cells()
@@ -240,6 +309,10 @@ static PrMap_Cells()
 		PrMap_Item(19303, x - 0.875, PM_CELL_FRONT, 1.24);
 		gPrMapDoor[i] = PrMap_Item(19302, x + 0.875, PM_CELL_FRONT, 5.5);
 		PrMap_Item(19304, x, PM_CELL_FRONT, 3.105);
+		new number[12];
+		format(number, sizeof number, "%02d", i + 1);
+		PrMap_Sign(x + 0.875, PM_CELL_FRONT - 0.06, 3.06, 270.0, number, 0xFF233F50, true);
+		PrMap_Finish(PrMap_Item(19476, x + 0.875, PM_CELL_FRONT - 0.37, 0.019, 270.0, -90.0), PM_STRIPE, 0xFFFFCB74);
 		// Два яруса вдоль левой стены. Место перед выходом свободно для обоих игроков.
 		PrMap_Item(1771, x - 0.935, 26.35, 0.635);
 		PrMap_Item(1771, x - 0.935, 26.35, 1.925);
@@ -406,32 +479,34 @@ static PrMap_Yard()
 	// Освещение основных проходов и наблюдение с уровня потолка.
 	for (new i = -2; i <= 2; i++)
 		PrMap_Item(1893, float(i) * 8.0 - 0.5, 22.5, 3.94);
-	PrMap_Item(1616, -7.65, -7.9, 4.0, 150.0);
+	PrMap_Item(1616, -7.65, -7.9, 6.4, 150.0);
 	PrMap_Item(1616, -18.58, 20.7, 4.0, 195.0);
 	PrMap_Item(1616, 18.58, 20.7, 4.0, 20.0);
 }
 
-// Вход для посетителей с юга. Плита заподлицо с грунтом на подходе,
-// её восточный край за стеной приёмной и вне автомобильной полосы.
+// Вход с юга. Высота склона у фасада 17.22–17.41. Верх площадки 17.45,
+// под ней цоколь: у задней стены грунт опускается до 16.51.
 static PrMap_Lobby()
 {
-	PrMap_Finish(PrMap_Add(19377, 149.0, 2325.78, 17.164, 0.0, 90.0), PM_CONCRETE, 0xFFA5A5A1);
+	PrMap_Finish(PrMap_Add(19377, 149.0, 2325.78, 17.361, 0.0, 90.0), PM_PAVER, 0xFFCDD4D6);
+	PrMap_Finish(PrMap_Add(19377, 149.0, 2325.78, 17.183, 0.0, 90.0), PM_CONCRETE, 0xFF82949B);
 	PrMap_Finish(PrMap_Add(19377, 149.0, 2325.78, 21.63, 0.0, 90.0), PM_PAINT, 0xFF354D5B);
 	for (new side = -1; side <= 1; side += 2)
 	{
 		new Float:x = 149.0 + float(side) * 4.8;
 		PrMap_Finish(PrMap_Add(19377, x, 2325.78, 16.38), PM_PLASTER, 0xFFAFBBB8);
+		PrMap_Finish(PrMap_Add(19377, 149.0 + float(side) * 5.15, 2325.78, 11.84), PM_CONCRETE, 0xFF82949B);
 		PrMap_Add(19121, x, 2320.35, 17.81);
 	}
-	PrMap_Add(1280, 144.85, 2325.6, 17.65, 180.0);
-	PrMap_Add(2604, 149.0, 2329.0, 18.05);
-	PrMap_Add(1714, 149.0, 2329.95, 17.25);
-	PrMap_Add(1569, 151.05, 2330.35, 17.25);
+	PrMap_Add(1280, 144.85, 2325.6, 17.85, 180.0);
+	PrMap_Add(2604, 149.0, 2329.0, 18.25);
+	PrMap_Add(1714, 149.0, 2329.95, 17.45);
+	PrMap_Add(1569, 151.05, 2330.35, 17.45);
 	PrMap_Add(1893, 149.0, 2325.8, 21.45);
 	PrMap_Add(1616, 153.55, 2329.65, 21.43, 230.0);
 	new sign = PrMap_Add(19482, 149.0, 2320.9, 21.5, 270.0);
 	if (sign != INVALID_OBJECT_ID)
-		SetObjectMaterialText(sign, "BASTION\nBONE COUNTY\nVISITORS", 0, OBJECT_MATERIAL_SIZE_512x256, "Arial", 59, true, 0xFFFFCF85, 0xFF223644, OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+		SetObjectMaterialText(sign, "КПП  01\nПОСЕТИТЕЛИ\nВХОД", 0, OBJECT_MATERIAL_SIZE_512x256, "Arial", 59, true, 0xFFFFCF85, 0xFF223644, OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
 }
 
 // Периметр 112 на 56 м, расширение к востоку. Маршруты побега проходят
@@ -479,9 +554,16 @@ static PrMap_Outside()
 	gPrGate = PrMap_Add(19912, PM_GATE_X + 5.75, PM_GATE_Y, PM_GATE_Z);
 	PrMap_Add(967, 166.65, 2328.91, 16.15, 180.0);
 	PrMap_Lobby();
+	// Контрастные отбойники на стационарных стойках, вне хода створки.
+	for (new side = -1; side <= 1; side += 2)
+	{
+		new Float:x = PM_GATE_X + 6.22 * float(side);
+		for (new j = 0; j < 3; j++)
+			PrMap_Finish(PrMap_Add(19476, x, 2330.478, 17.98 + 0.27 * float(j), 270.0), PM_STRIPE, 0xFFFFFFFF);
+	}
 	new sign = PrMap_Add(19482, 171.0, 2330.07, 20.26, 270.0);
 	if (sign != INVALID_OBJECT_ID)
-		SetObjectMaterialText(sign, "BASTION\nBONE COUNTY\nPENITENTIARY", 0, OBJECT_MATERIAL_SIZE_512x256, "Arial", 59, true, 0xFFFFCF85, 0xFF223644, OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+		SetObjectMaterialText(sign, "BASTION\nBONE COUNTY\nТЮРЬМА", 0, OBJECT_MATERIAL_SIZE_512x256, "Arial", 59, true, 0xFFFFCF85, 0xFF223644, OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
 }
 
 stock bool:PrMap_Build()
@@ -489,6 +571,8 @@ stock bool:PrMap_Build()
 	if (gPrMapUsed) return true;
 	gPrMapFailed = false;
 	PrMap_Shell();
+	PrMap_Atrium();
+	PrMap_Wayfinding();
 	PrMap_Cells();
 	PrMap_Partitions();
 	PrMap_Reception();
