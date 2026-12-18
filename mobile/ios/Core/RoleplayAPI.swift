@@ -493,6 +493,26 @@ struct WorldSnapshot: Decodable {
     }
 }
 
+struct ChatComposition {
+    private(set) var revision = UUID()
+    var text = "" {
+        didSet { if text != oldValue { revision = UUID() } }
+    }
+
+    // Only the exact submitted revision belongs to an asynchronous acknowledgement.
+    mutating func acknowledge(_ submitted: UUID) -> Bool {
+        guard revision == submitted else { return false }
+        text = ""
+        return true
+    }
+
+    var suggestions: [RoleplayShortcut] {
+        guard text.first == "/", text.utf8.count <= 12 else { return [] }
+        let prefix = text.lowercased()
+        return RoleplayShortcut.allCases.filter { $0.rawValue.hasPrefix(prefix) && $0.rawValue != prefix }
+    }
+}
+
 enum RoleplayShortcut: String, CaseIterable {
     case inventory = "/invlist"
     case stats = "/stats"

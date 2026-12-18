@@ -262,7 +262,7 @@ struct RoleplayView: View {
     @State private var serverPassword = ""
     private enum Panel { case world, menu, map, chat }
     @State private var panel = Panel.world
-    @State private var chat = ""
+    @State private var chat = ChatComposition()
     @State private var latestLine: String?
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var orbit: CameraOrbit?
@@ -396,7 +396,7 @@ struct RoleplayView: View {
                     case .menu: menu
                     case .map: WorldMapView(world: world)
                     case .chat:
-                        GameChat(session: session, draft: $chat) {
+                        GameChat(session: session, composition: $chat) {
                             if panel == .chat { panel = .world }
                         }
                     }
@@ -423,7 +423,7 @@ struct RoleplayView: View {
                 if !playing { resetControls(); dragStart = nil }
             }
             .onChange(of: session.state?.spawned) { spawned in
-                if spawned != true { panel = .world; orbit = nil; chat = "" }
+                if spawned != true { panel = .world; orbit = nil; chat = ChatComposition() }
             }
             .onChange(of: session.state?.dialog?.revision) { revision in
                 if revision != nil { panel = .world }
@@ -917,7 +917,7 @@ private struct WorldButtonStyle: ButtonStyle {
 
 private struct GameChat: View {
     @ObservedObject var session: RoleplaySession
-    @Binding var draft: String
+    @Binding var composition: ChatComposition
     let close: () -> Void
     @AppStorage("ios.chatLines") private var chatLines = 10
     @AppStorage("ios.chatKeyboard") private var keyboard = 0
@@ -931,7 +931,8 @@ private struct GameChat: View {
     }
 
     var body: some View {
-        let input = ChatRequest.Draft(draft)
+        let input = ChatRequest.Draft(composition.text)
+        let suggestions = composition.suggestions
         VStack(spacing: 8) {
             ScrollViewReader { reader in
                 ScrollView {
@@ -944,6 +945,28 @@ private struct GameChat: View {
                 }.onAppear { reader.scrollTo("bottom", anchor: .bottom) }
                  .onChange(of: lines) { _ in reader.scrollTo("bottom", anchor: .bottom) }
                  .scrollDismissesKeyboard(.interactively)
+            }
+            if !suggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestions, id: \.rawValue) { option in
+                            Button {
+                                composition.text = option.rawValue
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(option.rawValue).bold().foregroundStyle(.orange)
+                                    Text(option.title).foregroundStyle(.white)
+                                }
+                                .font(.subheadline).padding(.horizontal, 10)
+                                .frame(height: 34)
+                                .background(Color.white.opacity(0.12), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("chatSuggestion" + option.rawValue)
+                            .accessibilityHint("Подставить команду без отправки")
+                        }
+                    }
+                }.frame(height: 36)
             }
             if let warning = input.warning {
                 Text(warning).font(.footnote).foregroundStyle(.orange)
@@ -960,7 +983,7 @@ private struct GameChat: View {
                     .accessibilityLabel(composing ? "Вернуться к клавиатуре Bastion" : "Клавиатура телефона")
                     .accessibilityIdentifier("switchChatKeyboard")
                 }
-                TextField("Сообщение или /команда", text: $draft)
+                TextField("Сообщение или /команда", text: $composition.text)
                     .focused($composing).textFieldStyle(.roundedBorder)
                     .submitLabel(.send).onSubmit { send() }.autocorrectionDisabled()
                     .textInputAutocapitalization(.never).accessibilityIdentifier("chatInput")
@@ -972,20 +995,19 @@ private struct GameChat: View {
                     .disabled(session.busy || sending || input.message == nil)
             }
             if keyboard == 0 && !composing {
-                GameKeyboard(draft: $draft, russian: $russian, symbols: $symbols)
+                GameKeyboard(draft: $composition.text, russian: $russian, symbols: $symbols)
             }
         }.padding(.horizontal, 8).padding(.bottom, 8)
             .onAppear { composing = keyboard != 0 }
     }
 
     private func send() {
-        guard !sending, !session.busy, let text = ChatRequest.message(draft) else { return }
-        let original = draft
+        guard !sending, !session.busy, let text = ChatRequest.message(composition.text) else { return }
+        let submitted = composition.revision
         sending = true
         Task {
             defer { sending = false }
-            if await session.chat(text), original == draft {
-                draft = ""
+            if await session.chat(text), composition.acknowledge(submitted) {
                 close()
             }
         }

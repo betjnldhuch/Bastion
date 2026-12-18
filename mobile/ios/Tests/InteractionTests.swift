@@ -3,6 +3,33 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testChatAcknowledgementOnlyClearsSubmittedRevision() {
+        var chat = ChatComposition()
+        chat.text = "Привет"
+        let submitted = chat.revision
+        chat.text = ""
+        chat.text = "Привет"
+        XCTAssertFalse(chat.acknowledge(submitted))
+        XCTAssertEqual(chat.text, "Привет")
+        let current = chat.revision
+        XCTAssertTrue(chat.acknowledge(current))
+        XCTAssertEqual(chat.text, "")
+        XCTAssertFalse(chat.acknowledge(current))
+    }
+
+    func testChatCompletionPreservesArgumentsAndOrdinaryText() {
+        var chat = ChatComposition()
+        chat.text = "/"
+        XCTAssertEqual(chat.suggestions, RoleplayShortcut.allCases)
+        chat.text = "/GP"
+        XCTAssertEqual(chat.suggestions, [.gps])
+        for value in ["", "текст /g", "/gps", "/gps 12", "/pas ", "/неизвестно", "/help\n"] {
+            chat.text = value
+            XCTAssertTrue(chat.suggestions.isEmpty)
+            XCTAssertEqual(chat.text, value)
+        }
+    }
+
     func testChatUsesServerAlphabetAndNormalizesRussianInput() {
         let full = String(repeating: "ё", count: 128)
         let input = ChatRequest.Draft("  " + String(repeating: "е\u{308}", count: 128) + "  ")
