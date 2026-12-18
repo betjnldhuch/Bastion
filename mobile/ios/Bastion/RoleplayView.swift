@@ -919,9 +919,11 @@ private struct GameChat: View {
     @ObservedObject var session: RoleplaySession
     @Binding var draft: String
     let close: () -> Void
-    @AppStorage("ios.chatLines") private var chatLines = 15
-    @AppStorage("ios.chatKeyboard") private var keyboard = 1
+    @AppStorage("ios.chatLines") private var chatLines = 10
+    @AppStorage("ios.chatKeyboard") private var keyboard = 0
     @FocusState private var composing: Bool
+    @State private var russian = true
+    @State private var symbols = false
     @State private var sending = false
 
     private var lines: [String] {
@@ -950,9 +952,13 @@ private struct GameChat: View {
                 Text(session.message).font(.footnote).foregroundStyle(.orange)
             }
             HStack {
-                if keyboard == 0 && composing {
-                    Button { composing = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
-                        .accessibilityLabel("Вернуться к клавиатуре Bastion")
+                if keyboard == 0 {
+                    Button { composing.toggle() } label: {
+                        Image(systemName: composing ? "keyboard.chevron.compact.down" : "keyboard")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(composing ? "Вернуться к клавиатуре Bastion" : "Клавиатура телефона")
+                    .accessibilityIdentifier("switchChatKeyboard")
                 }
                 TextField("Сообщение или /команда", text: $draft)
                     .focused($composing).textFieldStyle(.roundedBorder)
@@ -965,7 +971,9 @@ private struct GameChat: View {
                     .buttonStyle(.borderedProminent).accessibilityLabel("Отправить")
                     .disabled(session.busy || sending || input.message == nil)
             }
-            if keyboard == 0 && !composing { GameKeyboard(draft: $draft) }
+            if keyboard == 0 && !composing {
+                GameKeyboard(draft: $draft, russian: $russian, symbols: $symbols)
+            }
         }.padding(.horizontal, 8).padding(.bottom, 8)
             .onAppear { composing = keyboard != 0 }
     }
@@ -988,9 +996,9 @@ private struct GameChat: View {
 // for selection, paste and other languages. Password fields always use iOS.
 private struct GameKeyboard: View {
     @Binding var draft: String
-    @State private var russian = true
+    @Binding var russian: Bool
+    @Binding var symbols: Bool
     @State private var uppercase = false
-    @State private var symbols = false
     @Environment(\.verticalSizeClass) private var vertical
 
     private var rows: [String] {
@@ -1011,7 +1019,7 @@ private struct GameKeyboard: View {
             }
             HStack(spacing: 3) {
                 key(russian ? "EN" : "РУ") { russian.toggle(); symbols = false }
-                key(symbols ? "ABC" : "123") { symbols.toggle() }
+                key(symbols ? (russian ? "АБВ" : "ABC") : "123") { symbols.toggle() }
                 key("⇧", active: uppercase) { uppercase.toggle() }.accessibilityLabel("Верхний регистр")
                 key("/") { append("/") }
                 key("Пробел", width: 75) { append(" ") }
@@ -1031,11 +1039,10 @@ private struct GameKeyboard: View {
                 .background(active ? Color.orange : Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 5))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
+            .accessibilityIdentifier("chatKey_" + title.lowercased())
     }
 
     private func append(_ text: String) {
-        guard !text.isEmpty, !(text == " " && (draft.isEmpty || draft.last == " ")),
-              ChatRequest.Draft(draft + text).count <= ChatRequest.limit else { return }
         draft += text
         uppercase = false
     }

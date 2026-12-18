@@ -864,9 +864,9 @@ private struct LauncherSettings: View {
     var rendering = RenderSettings()
     @AppStorage("ios.followCamera") private var followCamera = true
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
-    @AppStorage("ios.chatLines") private var chatLines = 15
+    @AppStorage("ios.chatLines") private var chatLines = 10
     @AppStorage("ios.controls") private var controls = 1
-    @AppStorage("ios.chatKeyboard") private var keyboard = 1
+    @AppStorage("ios.chatKeyboard") private var keyboard = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var diagnostic = false
 
