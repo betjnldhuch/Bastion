@@ -63,7 +63,7 @@ HTTP: 400 invalid JSON/fields/input, 401 expired/kicked session, 403 forbidden (
 | WorldSnapshot | nick:string; spawned:bool; x,y,z:number; dialog:object/null; messages:string[]; nearby:object[]; sequence:int; canKey:bool; canMove:bool; money:int; health,armour:number; vehicles:object[]; gps:object/null; checkpoint,raceCheckpoint:object/null; virtualWorld,interior:int; drive:object; heading:number/null; skin:int |
 | GameDialog | id,revision,style:int; title,body,first,second:string |
 | NearbyPlayer | id:int; name:string; x,y,z:number; heading:number/null; skin:int; vehicleID,seat:int/null |
-| NearbyVehicle | id,model:int; x,y,z,angle:number; occupied:bool; health:number/null |
+| NearbyVehicle | id,model:int; x,y,z,angle:number; occupied:bool; health:number/null; color1,color2:int/null (необязательные индексы open.mp 0–255, основной и дополнительный цвет из getColour, при отсутствии используется запасной цвет соответствующего материала) |
 | GPSWaypoint | x,y,z:number |
 | GameCheckpoint | x,y,z,radius:number; inside:bool |
 | VehicleControlState | canEnter,canControl:bool; canEnterPassenger:bool?; seat:int? (0 водитель, ≥1 пассажир); vehicleID:int/null |

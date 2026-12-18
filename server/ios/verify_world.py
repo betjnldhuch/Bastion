@@ -138,6 +138,7 @@ def verify_vehicle_visibility(client):
             continue
         car = next(car for car in vehicles if car["id"] == visible)
         assert car["model"] == 411 and all(isinstance(car[k], (int, float)) for k in ("x", "y", "z", "angle"))
+        assert (car.get("color1"), car.get("color2")) == (2, 137), car
         assert len(vehicles) <= 48
         assert isinstance(car["occupied"], bool) and isinstance(car["health"], (int, float))
         return
@@ -457,7 +458,7 @@ public IOSFixtureVehicles(playerid)
     new Float:x, Float:y, Float:z, world = GetPlayerVirtualWorld(playerid);
     GetPlayerPos(playerid, x, y, z);
     Inv_Add(playerid, INV_WATER, 1);
-    new nearCar = CreateVehicle(411, x+6.0, y, z, 90.0, 1, 1, -1);
+    new nearCar = CreateVehicle(411, x+6.0, y, z, 90.0, 2, 137, -1);
     new farCar = CreateVehicle(415, x+500.0, y, z, 0.0, 1, 1, -1);
     new hiddenCar = CreateVehicle(429, x-6.0, y, z, 0.0, 1, 1, -1);
     SetVehicleVirtualWorld(nearCar, world); SetVehicleVirtualWorld(farCar, world);

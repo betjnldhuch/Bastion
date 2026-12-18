@@ -217,7 +217,7 @@ final class BastionCoreTests: XCTestCase {
         {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,
         "nearby":[],"messages":[],"dialog":null,"vehicles":[
         {"id":5,"model":411,"x":130,"y":200,"z":10,"angle":0},
-        {"id":2,"model":400,"x":103,"y":204,"z":10,"angle":0,"occupied":true,"health":925},
+        {"id":2,"model":400,"x":103,"y":204,"z":10,"angle":0,"occupied":true,"health":925,"color1":2,"color2":137},
         {"id":1,"model":400,"x":100,"y":205,"z":10,"angle":0},
         {"id":3,"model":400,"x":500,"y":200,"z":10,"angle":0}]}
         """#
@@ -227,6 +227,21 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(world.nearestVehicles[1].occupied, true)
         XCTAssertEqual(world.nearestVehicles[1].health, 925)
         XCTAssertNil(world.nearestVehicles[0].occupied)
+        XCTAssertNil(world.nearestVehicles[0].paint.primary)
+        XCTAssertNil(world.nearestVehicles[0].paint.secondary)
+        XCTAssertEqual(world.nearestVehicles[1].paint.primary, 0x2A77A1)
+        XCTAssertEqual(world.nearestVehicles[1].paint.secondary, 0x35963A)
+    }
+
+    func testVehiclePaintLimitsAndIndependentSlots() {
+        XCTAssertEqual(VehiclePaint(0, nil).primary, 0)
+        XCTAssertEqual(VehiclePaint(-1, 255).secondary, 0x28344E)
+        XCTAssertNil(VehiclePaint(-1, 1).primary)
+        XCTAssertNil(VehiclePaint(0, 256).secondary)
+        XCTAssertNotEqual(VehiclePaint(2, 137), VehiclePaint(137, 2))
+        for index in 0...255 {
+            XCTAssertNotNil(VehiclePaint(index, nil).primary)
+        }
     }
 
     func testAuthoritativeCheckpointAndRaceCheckpoint() throws {
@@ -703,3 +718,39 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertGreaterThan(world.position.z, -4)
     }
 }
+
+
+#if canImport(SceneKit)
+import SceneKit
+
+final class VehicleMaterialTests: XCTestCase {
+    func testTwoBusesShareMeshButNotPaint() throws {
+        let prototype = SCNNode()
+        let mesh = SCNBox(width: 2, height: 3, length: 9, chamferRadius: 0)
+        let body = SCNMaterial()
+        body.name = "paint.primary"
+        body.diffuse.contents = VehicleTint.gray
+        body.transparency = 0.75
+        let trim = SCNMaterial()
+        trim.name = "paint.secondary"
+        trim.diffuse.contents = VehicleTint.white
+        let tyre = SCNMaterial()
+        mesh.materials = [body, trim, tyre]
+        prototype.addChildNode(SCNNode(geometry: mesh))
+        let first = prototype.clone()
+        let second = prototype.clone()
+        VehiclePaint(2, 137).apply(to: first)
+        VehiclePaint(137, 2).apply(to: second)
+        let a = try XCTUnwrap(first.childNodes.first?.geometry)
+        let b = try XCTUnwrap(second.childNodes.first?.geometry)
+        XCTAssertFalse(a === b)
+        XCTAssertFalse(a.materials[0] === body)
+        XCTAssertEqual(body.diffuse.contents as? VehicleTint, VehicleTint.gray)
+        XCTAssertEqual(a.materials[0].diffuse.contents as? VehicleTint, VehiclePaint.paintColor(0x2A77A1))
+        XCTAssertEqual(b.materials[0].diffuse.contents as? VehicleTint, VehiclePaint.paintColor(0x35963A))
+        XCTAssertEqual(a.materials[1].diffuse.contents as? VehicleTint, VehiclePaint.paintColor(0x35963A))
+        XCTAssertEqual(a.materials[0].transparency, 0.75)
+        XCTAssertTrue(a.materials[2] === tyre)
+    }
+}
+#endif

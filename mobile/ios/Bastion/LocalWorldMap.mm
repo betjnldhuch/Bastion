@@ -231,6 +231,8 @@ simd_float4x4 frameMatrix(const Axes& axes) {
         [elements addObject:[SCNGeometryElement geometryElementWithData:copied(i.data(),i.size()*sizeof(i[0]))
             primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:i.size()/3 bytesPerIndex:sizeof(i[0])]];
         auto m=[SCNMaterial material];
+        if(part.paintSlot==1) m.name=@"paint.primary";
+        if(part.paintSlot==2) m.name=@"paint.secondary";
         m.lightingModelName=SCNLightingModelLambert;
         auto c=part.color;
         UIColor *tint=[UIColor colorWithRed:c[0]/255.f green:c[1]/255.f blue:c[2]/255.f alpha:1];

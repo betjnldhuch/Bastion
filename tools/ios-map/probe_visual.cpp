@@ -37,7 +37,9 @@ static bool checkModels() {
     parts = {{{60,255,0,240},"paint",{}},{{255,0,175,255},"trim",{}},{{80,80,80,255},"tyre",{}}};
     parts.push_back({{0,255,200,192},"vehiclelights128",{}});
     car.prepareVehicle();
-    return parts[3].color == Color{255,255,255,192} &&
+    return parts[0].paintSlot==1 && parts[1].paintSlot==2 &&
+           parts[2].paintSlot==0 && parts[3].paintSlot==0 &&
+           parts[3].color == Color{255,255,255,192} &&
            parts[0].color == Color{42,77,111,240} && parts[0].texture == "paint" &&
            parts[1].color == Color{225,176,82,255} && parts[2].color == Color{80,80,80,255};
 }

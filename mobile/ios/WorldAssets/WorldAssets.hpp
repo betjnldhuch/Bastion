@@ -57,6 +57,7 @@ struct Material {
     Color color{255, 255, 255, 255};
     std::string texture;
     std::vector<std::uint32_t> indices;
+    std::uint8_t paintSlot = 0;
 };
 
 struct Mesh {

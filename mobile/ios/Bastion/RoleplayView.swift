@@ -1732,6 +1732,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var others: [String: SCNNode] = [:]
         private var cars: [Int: SCNNode] = [:]
         private var carSources: [Int: SCNNode] = [:]
+        private var carPaint: [Int: VehiclePaint] = [:]
         private var playerSources: [ObjectIdentifier: SCNNode] = [:]
         private var strides: [ObjectIdentifier: WalkingPhase] = [:]
         private var previousWorld: Int?
@@ -1903,7 +1904,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 guard let p = LocalWorldPoint(vehicle: car, relativeTo: world),
                       visibleCars.insert(car.id).inserted else { continue }
                 // Pool IDs can be reused after a vehicle is destroyed.
-                if let old = cars[car.id], (old.name != String(car.model) || carSources[car.id] !== models[.vehicle(car.model)]) {
+                let paint = car.paint
+                if let old = cars[car.id], (old.name != String(car.model) || carSources[car.id] !== models[.vehicle(car.model)] || carPaint[car.id] != paint) {
                     old.removeFromParentNode()
                     cars.removeValue(forKey: car.id)
                 }
@@ -1913,9 +1915,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 else if let prototype = models[.vehicle(car.model)] {
                     node = SCNNode()
                     node.name = String(car.model)
-                    node.addChildNode(prototype.clone())
-                } else { node = vehicleModel(model: car.model) }
+                    let body = prototype.clone()
+                    paint.apply(to: body)
+                    node.addChildNode(body)
+                } else { node = vehicleModel(model: car.model, primary: paint.primary) }
                 if existing == nil {
+                    carPaint[car.id] = paint
                     scene.rootNode.addChildNode(node)
                     carSources[car.id] = models[.vehicle(car.model)]
                     cars[car.id] = node
@@ -1931,6 +1936,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             for id in Array(cars.keys) where !visibleCars.contains(id) {
                 carSources.removeValue(forKey: id)
+                carPaint.removeValue(forKey: id)
                 cars.removeValue(forKey: id)?.removeFromParentNode()
             }
         }
@@ -2006,11 +2012,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             parent.addChildNode(node)
         }
 
-        private func vehicleModel(model: Int) -> SCNNode {
+        private func vehicleModel(model: Int, primary: UInt32?) -> SCNNode {
             let root = SCNNode()
             root.name = String(model)
             let kind = VehicleSilhouette(model: model)
-            let paint = UIColor(red: 0.73, green: 0.54, blue: 0.24, alpha: 1)
+            let paint = primary.map(VehiclePaint.paintColor) ?? UIColor(red: 0.73, green: 0.54, blue: 0.24, alpha: 1)
             if kind == .motorcycle {
                 addBox(width: 0.4, height: 0.45, length: 1.65,
                        at: SCNVector3(0,0.12,0), color: paint, to: root)
