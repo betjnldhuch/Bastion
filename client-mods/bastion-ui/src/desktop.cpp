@@ -4,6 +4,7 @@
 #include "samp.h"
 #include "text.h"
 #include <cstdio>
+#include <charconv>
 
 namespace desktop {
 namespace {
@@ -52,11 +53,12 @@ bool Open() {
     if (!ready || !browser::PageLoaded() || !gtahud::InputFree()) return false;
     auto defaults = gtahud::Defaults();
     if (gtahud::settings.Conflict(defaults)) gtahud::settings.keys = {};
+    const bool audio = gtahud::AudioAvailable();
     std::string args = text::JsonQuote(gtahud::settings.Encode()) + ",[";
     for (size_t i = 0; i < defaults.size(); ++i)
         args += (i ? "," : "") + std::to_string(defaults[i]);
     args += gtahud::ControlsAvailable() ? "],true," : "],false,";
-    Call("open(" + args + std::to_string(overlay::Tier()) + ")");
+    Call("open(" + args + std::to_string(overlay::Tier()) + (audio ? ",true)" : ",false)"));
     Locate();
     menu = true;
     samp::SetCursor(true);
@@ -71,6 +73,14 @@ void Local(const browser::Response& r) {
         Call("init(" + std::to_string(gtahud::settings.scale) + "," + (loading ? "true" : "false") + ")");
     } else if (menu && r.button == 1) {
         Close();
+    } else if (menu && r.button == 5) {
+        // This channel accepts a coordinate pair, never arbitrary commands.
+        if (r.text.empty() || r.text.size() > 5) return;
+        int y = 0;
+        const auto end = r.text.data() + r.text.size();
+        const auto parsed = std::from_chars(r.text.data(), end, y);
+        if (parsed.ec != std::errc{} || parsed.ptr != end) return;
+        if (!samp::SendMapMarker(r.listItem, y)) Call("markerFailed()");
     } else if (menu && r.button == 2) {
         profile::Settings next;
         if (r.text.size() > 160 || !next.Read(r.text) || next.Conflict(gtahud::Defaults())) {
@@ -84,6 +94,7 @@ void Local(const browser::Response& r) {
             return;
         }
         gtahud::settings = next;
+        gtahud::ApplyAudio();
         Call("saved(true)");
     }
 }

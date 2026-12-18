@@ -21,7 +21,7 @@ const Known kKnown[] = {
     {0xFDB60,  {"0.3.DL",   0x6FA50, 0x6F2A0, 0x2AC9E0, 0x2ACA24, 0, 0x3C9, 0x2ACA3C, 0xA0530, 0x3BD}},
 };
 
-enum { RPC_ServerCommand = 50, RPC_DialogResponse = 62 };
+enum { RPC_ServerCommand = 50, RPC_DialogResponse = 62, RPC_MapMarker = 119 };
 
 RakClientInterface* RakClient() {
     if (!g_off) return nullptr;
@@ -104,6 +104,17 @@ void SetGameState(int state) {
     uintptr_t netGame = *reinterpret_cast<uintptr_t*>(g_base + g_off->refNetGame);
     if (netGame) *reinterpret_cast<int*>(netGame + g_off->gameStateField) =
         state == kStateWaitConnect && g_entry != 0x31DF13 ? 1 : state;
+}
+
+// Same waypoint RPC as the built-in map. Only the server decides whether to teleport.
+bool SendMapMarker(int x, int y) {
+    if (x < -3000 || x > 3000 || y < -3000 || y > 3000 ||
+        GetGameState() != kStateConnected || Disconnected()) return false;
+    RakNet::BitStream bs;
+    bs.Write(static_cast<float>(x));
+    bs.Write(static_cast<float>(y));
+    bs.Write(0.0f); // unloaded terrain: server uses SetPlayerPosFindZ on PC
+    return SendRpc(RPC_MapMarker, bs);
 }
 
 bool SendCommand(const std::string& cmd) {

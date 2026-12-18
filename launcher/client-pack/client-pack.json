@@ -1,5 +1,5 @@
 {
-  "version": 15,
+  "version": 16,
   "product": "Bastion PC client pack",
   "files": [
     {
@@ -6097,8 +6097,8 @@
     {
       "path": "models/hud.txd",
       "url": "pack/models/hud.txd",
-      "size": 3057684,
-      "sha256": "5039033422fcec4f871a5838aab2a800b61d8983b3177f39f3277b298bda6ae3"
+      "size": 3063168,
+      "sha256": "8b0a9dc2a73d5bbe630015b258403b3058a849be727e8ca08aa82cdd0f62d1a2"
     }
   ]
 }

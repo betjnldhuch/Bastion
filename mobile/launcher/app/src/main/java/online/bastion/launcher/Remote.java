@@ -37,7 +37,7 @@ public final class Remote {
     private static final String SERVERS_BASE =
             "https://raw.githubusercontent.com/betjnldhuch/Bastion/main/launcher/remote/";
     static final String UPDATE_URL =
-            "https://github.com/betjnldhuch/bastion/releases/download/builds/version-android.ini";
+            "https://github.com/betjnldhuch/Bastion/releases/download/builds/version-android.ini";
 
     /** Что вернула проверка версии. */
     public static final class Update {
@@ -139,10 +139,9 @@ public final class Remote {
 
     /** Есть ли APK новее установленного. null — нет или узнать не удалось. */
     public static Update checkUpdate() {
-        String base = UPDATE_URL;
         try {
             Update u = new Update();
-            for (String raw : lines(read(base + "version.ini"))) {
+            for (String raw : lines(read(UPDATE_URL))) {
                 String line = raw.trim();
                 if (line.length() == 0 || line.startsWith(";") || line.startsWith("#")) continue;
                 int eq = line.indexOf('=');
@@ -158,7 +157,7 @@ public final class Remote {
                 }
             }
             if (u.versionCode <= BuildConfig.VERSION_CODE || u.url.length() == 0) return null;
-            URL full = new URL(new URL(base), u.url);       // имя файла или полная ссылка
+            URL full = new URL(new URL(UPDATE_URL), u.url);       // имя файла или полная ссылка
             if (!"https".equals(full.getProtocol())) return null;
             u.url = full.toString();
             return u;

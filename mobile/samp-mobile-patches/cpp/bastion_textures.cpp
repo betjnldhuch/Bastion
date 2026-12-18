@@ -56,7 +56,8 @@ static RwTexture* BastionTexFromFile(const char* path, const std::string& name)
                 auto* pixels = reinterpret_cast<uint8_t*>(rgba.data());
                 Bastion::reduce(pixels, w, h, limit);
                 if (grade) {
-                    static const Bastion::Grade remaster;
+                    static const Bastion::Grade remaster(Bastion::gradePercent("BASTION_GRADE_INTENSITY"),
+                                                         Bastion::gradePercent("BASTION_GRADE_SATURATION"));
                     remaster.apply(pixels, w * h);
                 }
             }

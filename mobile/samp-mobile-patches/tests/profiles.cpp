@@ -1,6 +1,16 @@
 // Compile as C++20 with -fsyntax-only (host or Android NDK).
 #include "../cpp/bastion_profiles.h"
 
+constexpr bool checkVolume()
+{
+    for (int level = 0; level <= 64; ++level) {
+        if (Bastion::gameVolume(100, Bastion::volumePercent(level)) != level) return false;
+    }
+    return Bastion::gameVolume(50, 50) == 16 && Bastion::gameVolume(0, 100) == 0 &&
+           Bastion::gameVolume(100, 0) == 0 && Bastion::gameVolume(100, 100) == 64;
+}
+static_assert(checkVolume());
+
 constexpr bool checkAxis(int gain, int dead)
 {
     int last = 0;
@@ -41,3 +51,20 @@ constexpr bool checkImage()
     return true;
 }
 static_assert(checkImage());
+
+constexpr bool checkGrade()
+{
+    constexpr Bastion::Grade original(0), normal, strong(200);
+    for (int c = 0; c < 3; ++c) {
+        for (int i = 0; i <= 255; ++i)
+            if (original.lut[c][i] != i) return false;
+        if (strong.lut[c][64] >= normal.lut[c][64] || strong.lut[c][192] <= normal.lut[c][192]) return false;
+    }
+    uint8_t sample[] = {192, 64, 32, 96, 123, 123, 123, 48};
+    Bastion::Grade(0, 200).apply(sample, 2);
+    if (sample[0] != 255 || sample[2] != 0 || sample[3] != 96 ||
+        sample[4] != 123 || sample[5] != 123 || sample[6] != 123 || sample[7] != 48) return false;
+    Bastion::Grade(0, 0).apply(sample, 1);
+    return sample[0] == sample[1] && sample[1] == sample[2] && sample[3] == 96;
+}
+static_assert(checkGrade());

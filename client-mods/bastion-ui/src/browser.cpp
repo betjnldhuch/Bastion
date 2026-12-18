@@ -9,6 +9,7 @@
 #include "include/cef_app.h"
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
+#include "include/cef_context_menu_handler.h"
 
 #include "log.h"
 
@@ -49,8 +50,14 @@ private:
     IMPLEMENT_REFCOUNTING(App);
 };
 
-class Client : public CefClient, public CefRenderHandler, public CefLoadHandler, public CefLifeSpanHandler {
+class Client : public CefClient, public CefRenderHandler, public CefLoadHandler,
+               public CefLifeSpanHandler, public CefContextMenuHandler {
 public:
+    CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
+    void OnBeforeContextMenu(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
+                             CefRefPtr<CefContextMenuParams>, CefRefPtr<CefMenuModel> model) override {
+        model->Clear();
+    }
     CefRefPtr<CefRenderHandler> GetRenderHandler() override { return this; }
     CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }

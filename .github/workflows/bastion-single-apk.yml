@@ -220,4 +220,6 @@ jobs:
           NOTES=$(git log -1 --format=%s | tr -d '\r\n')
           printf '; Создаётся CI (bastion-single-apk.yml), руками не править.\nandroid_version_code = %s\nandroid_url = Bastion-Launcher-SAMP-Mobile-debug.apk\nandroid_notes = %s\n' \
             "$BASTION_VERSION_CODE" "$NOTES" > version-android.ini
-          gh release upload builds version-android.ini --clobber
+          # Уже установленные версии дописывают "version.ini" к полному имени файла.
+          cp version-android.ini version-android.iniversion.ini
+          gh release upload builds version-android.ini version-android.iniversion.ini --clobber

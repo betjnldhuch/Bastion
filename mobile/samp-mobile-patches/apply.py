@@ -630,7 +630,7 @@ for name in ("ScrSetObjectPos", "ScrSetObjectRotation", "ScrMoveObject", "ScrSto
 write(script_rpc, text)
 
 # ---------------------------------------------------------------------------
-# 8b. SetObjectMaterial (textures and colours; text is not drawn yet). Upstream
+# 8b. SetObjectMaterial and SetObjectMaterialText. Upstream
 #     kept the RPC commented out, destroyed texdb textures in SetMaterial and its
 #     render hook left the texture on the shared model geometry (every copy of the
 #     model got it). Textures are found by name in texdb (GTA ones and our bst_*).
@@ -648,7 +648,19 @@ start = text.find("void CObject::SetMaterial(int iModel")
 end = text.find("void CObject::SetMaterialText(")
 if start < 0 or end < start:
     raise SystemExit("object.cpp: CObject::SetMaterial not found")
-write(object_cpp, text[:start] + read(patch_dir / "object_material.cpp") + text[end:])
+move = text.find("// 0.3.7\nvoid CObject::MoveTo(", end)
+if move < 0:
+    raise SystemExit("object.cpp: end of ProcessMaterialText not found")
+write(object_cpp, text[:start] + read(patch_dir / "object_material.cpp") +
+      read(patch_dir / "object_sign.inc") + "\n" + text[move:])
+replace_exact(object_cpp, "CObject::~CObject()", """static void BastionReleaseSign(CObject& obj, int i);
+CObject::~CObject()""")
+replace_exact(object_cpp, """if (m_szMaterialText[i] != nullptr) {
+			delete[] m_szMaterialText[i];
+			m_szMaterialText[i] = nullptr;
+		}""", "BastionReleaseSign(*this, i);")
+replace_exact(object_cpp, "if (iMaterialIndex < 0 || iMaterialIndex >= 16) return;",
+              "if (iMaterialIndex < 0 || iMaterialIndex >= 16) return;\n\tBastionReleaseSign(*this, iMaterialIndex);")
 
 hooks_render = cpp / "game/hooks.cpp"
 # Compile the audited model/texture pairs directly into the render handler.
@@ -1055,6 +1067,11 @@ replace_exact(cpp / "net/netrpc.cpp", "	stringCompressor->DecodeString(szMessage
 #     widget. {"off":1} (/hud) hides both.
 # ---------------------------------------------------------------------------
 hooks_cpp = cpp / "game/hooks.cpp"
+# Dispatch audio changes from the existing game audio callback, never from the Android UI thread.
+audio_service = "uintptr (*CAudioEngine__Service)(uintptr_t a1);"
+replace_exact(hooks_cpp, audio_service, read(patch_dir / "bastion_audio.cpp") + "\n" + audio_service)
+replace_exact(hooks_cpp, "    return CAudioEngine__Service(a1);",
+              "    BastionApplyAudio(a1);\n    return CAudioEngine__Service(a1);")
 replace_exact(hooks_cpp, "void InstallHooks()\n", read(patch_dir / "bastion_hud.cpp") + "\nvoid InstallHooks()\n")
 replace_exact(hooks_cpp, """    CHook::InlineHook("_ZN4CHud14DrawCrossHairsEv", &DrawCrosshair_hook, &DrawCrosshair);
 """, """    CHook::InlineHook("_ZN4CHud14DrawCrossHairsEv", &DrawCrosshair_hook, &DrawCrosshair);

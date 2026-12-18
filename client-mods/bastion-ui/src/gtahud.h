@@ -7,6 +7,8 @@ void SetReplaced(bool on);
 bool Drawn();
 bool Playing();
 bool ControlsAvailable();
+bool AudioAvailable();
+void ApplyAudio();
 bool InputFree();
 profile::Keys Defaults();
 extern profile::Settings settings;
