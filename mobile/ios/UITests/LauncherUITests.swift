@@ -98,6 +98,36 @@ final class LauncherUITests: XCTestCase {
         app.buttons["resumeOnline"].tap()
         XCTAssertTrue(reset.waitForExistence(timeout: 6))
         check("station-after-chat")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let input = app.textFields["chatInput"]
+        let send = app.buttons["Отправить"]
+        app.buttons["onlineChat"].tap()
+        guard input.waitForExistence(timeout: 8) else { return XCTFail("Не открыт чат в альбомном режиме") }
+        for key in ["й", "о", "у"] { app.buttons["chatKey_" + key].tap() }
+        XCTAssertEqual(input.value as? String, "йоу")
+        send.tap()
+        let line = app.staticTexts["lastMessage"]
+        guard line.waitForExistence(timeout: 8) else { return XCTFail("Нет ответа на сообщение") }
+        XCTAssertEqual(line.label, "Ivan_Petrov говорит: йоу")
+        XCTAssertFalse(input.exists)
+        XCTAssertTrue(reset.waitForExistence(timeout: 6))
+        check("station-after-send")
+
+        app.buttons["onlineChat"].tap()
+        guard input.waitForExistence(timeout: 8) else { return XCTFail("Чат не открылся повторно") }
+        app.buttons["chatKey_en"].tap()
+        for key in ["/", "r", "u", "l", "e", "s"] { app.buttons["chatKey_" + key].tap() }
+        XCTAssertEqual(input.value as? String, "/rules")
+        send.tap()
+        let accept = app.buttons["dialogAccept"]
+        if app.buttons["Вид iOS"].waitForExistence(timeout: 4) { app.buttons["Вид iOS"].tap() }
+        guard accept.waitForExistence(timeout: 8) else { return XCTFail("Нет окна правил") }
+        XCTAssertFalse(app.buttons["onlineMenu"].exists)
+        capture("station-dialog")
+        accept.tap()
+        XCTAssertTrue(reset.waitForExistence(timeout: 8))
+        check("station-after-dialog")
+        XCUIDevice.shared.orientation = .portrait
         app.buttons["onlineMenu"].tap()
         let back = app.buttons["resumeOnline"]
         guard back.waitForExistence(timeout: 5) else { return XCTFail("Не открылось меню") }

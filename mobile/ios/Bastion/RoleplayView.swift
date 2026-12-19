@@ -44,6 +44,32 @@ final class RoleplaySession: ObservableObject {
     @Published private(set) var sentChat = SentChatHistory()
 
     #if DEBUG && targetEnvironment(simulator)
+    // Only the offline station scenario has scripted action replies. Use the
+    // normal generation, delivery, draft and state handling after the request.
+    private func stationReply<Body>(_ name: String, _ body: Body) -> WorldSnapshot? {
+        let env = ProcessInfo.processInfo.environment
+        guard api == nil, token == nil, let state, let run = env["BASTION_SKIN_CHECK"],
+              run == env["BASTION_UI_RUN"], let snapshot = env["BASTION_UI_WORLD"],
+              var json = (try? JSONSerialization.jsonObject(with: Data(snapshot.utf8))) as? [String: Any]
+        else { return nil }
+        let next = state.sequence + 1
+        json["sequence"] = next
+        json["messages"] = state.messages
+        if name == "chat", let chat = body as? ChatRequest, chat.sequence == next {
+            if chat.text == "/rules" {
+                json["dialog"] = ["id": 42, "revision": next, "style": 0, "title": "Правила",
+                                  "body": "Правила сервера", "first": "Закрыть", "second": ""] as [String: Any]
+            } else {
+                json["messages"] = state.messages + ["Ivan_Petrov говорит: " + chat.text]
+            }
+        } else if name == "dialog", let answer = body as? DialogRequest, answer.sequence == next,
+                  answer.id == state.dialog?.id, answer.revision == state.dialog?.revision {
+            json.removeValue(forKey: "dialog")
+        } else { return nil }
+        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
+    }
+
     init() {
         if let snapshot = ProcessInfo.processInfo.environment["BASTION_UI_WORLD"] {
             state = try? JSONDecoder().decode(WorldSnapshot.self, from: Data(snapshot.utf8))
@@ -195,7 +221,21 @@ final class RoleplaySession: ObservableObject {
 
     @discardableResult
     private func act<Body: Encodable>(_ name: String, _ body: Body, neutral: Bool = false, chatAttempt: ChatAttempt? = nil) async -> Bool {
-        guard !busy, let api, let token, (active && recovery == .playing) || neutral else { return false }
+        guard !busy, (active && recovery == .playing) || neutral else { return false }
+        let request: () async throws -> WorldSnapshot
+        if let api, let token {
+            request = { try await api.post(name, token: token, body: body, as: WorldSnapshot.self) }
+        } else {
+            #if DEBUG && targetEnvironment(simulator)
+            guard let reply = stationReply(name, body) else { return false }
+            request = {
+                try await Task.sleep(nanoseconds: 150_000_000)
+                return reply
+            }
+            #else
+            return false
+            #endif
+        }
         // A lost response can leave the server one sequence ahead. A different
         // action must never reuse that sequence and appear to have succeeded.
         // Only the session loop refreshes state. UI callbacks must not race it.
@@ -208,7 +248,7 @@ final class RoleplaySession: ObservableObject {
             nextAction = ContinuousClock.now.advanced(by: .milliseconds(150))
         }
         do {
-            let result = try await api.post(name, token: token, body: body, as: WorldSnapshot.self)
+            let result = try await request()
             guard generation == id else { return false }
             state = result
             if let chatAttempt { chatDelivery.accepted(chatAttempt) }
@@ -552,6 +592,12 @@ struct RoleplayView: View {
     var body: some View {
         NavigationStack {
             ZStack {
+                // Keep the viewport mounted for server dialogs as well as local
+                // panels. Login, recovery and leaving the world release it.
+                if let world = session.state, world.spawned, !session.recovery.pending {
+                    viewport(world)
+                    if !inGame { Color(uiColor: .systemBackground).ignoresSafeArea() }
+                }
                 if session.recovery.pending {
                     VStack(spacing: 12) {
                         ProgressView("Проверяем соединение с сервером…")
@@ -562,10 +608,6 @@ struct RoleplayView: View {
                 } else if let dialog = session.state?.dialog {
                     serverDialog(dialog).id(dialog.revision)
                 } else if let world = session.state, world.spawned {
-                    viewport(world)
-                    if panel != .world {
-                        Color(uiColor: .systemBackground).ignoresSafeArea()
-                    }
                     switch panel {
                     case .world: playfield(world)
                     case .menu: menu
@@ -1080,7 +1122,7 @@ struct RoleplayView: View {
     // The control overlay still unmounts immediately, cancelling held touches.
     private func viewport(_ world: WorldSnapshot) -> some View {
         GeometryReader { frame in
-            OnlineWorldViewport(world: world, visible: panel == .world, aspect: Float(frame.size.width / max(1, frame.size.height)),
+            OnlineWorldViewport(world: world, visible: inGame, aspect: Float(frame.size.width / max(1, frame.size.height)),
                                 freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
                                 region: localMap.visibleRegion(for: world), models: localMap.models)
