@@ -217,6 +217,8 @@ stock Keys_OnDialog(playerid, dialogid, response, listitem, const inputtext[])
 // ---------------------------------------------------------------------
 //  ALT пешком: что р€дом Ч то и делаем
 // ---------------------------------------------------------------------
+forward bool:Hud_IsDialog(dialogid);
+
 stock Keys_Interact(playerid)
 {
 	// 0. ¬ход/выход в здание с интерьером (doors.inc)
@@ -335,9 +337,12 @@ stock Keys_OnKeyStateChange(playerid, newkeys, oldkeys)
 
 	if (st == PLAYER_STATE_ONFOOT)
 	{
-		if (Player[playerid][pCuffed]) return 0;
+		if (Player[playerid][pCuffed] || Player[playerid][pDied] || Admin_IsSpectating(playerid) || Spawns_LoginPending(playerid)) return 0;
 		if (!Wound_IsWounded(playerid) && KeyPressed(newkeys, oldkeys, _:KEY_WALK))
 		{
+			// Ќе замен€ем текущий диалог. ѕакет обновлени€ HUD не €вл€етс€ окном игрока.
+			new dialog=GetPlayerDialogID(playerid);
+			if (dialog!=-1 && !Hud_IsDialog(dialog)) return 0;
 			Keys_Interact(playerid);
 			return 1;
 		}

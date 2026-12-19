@@ -3,7 +3,7 @@
 // Заявки и события намеренно живут только до выхода из игры.
 enum E_HALL
 {
-	hlSeller, hlTradeEnd, hlHelper, hlHelpEnd, hlHelpCooldown,
+	hlPrompt, hlPromptUntil, hlSeller, hlTradeEnd, hlHelper, hlHelpEnd, hlHelpCooldown,
 	hlShot, hlRest, hlScore, hlVote, hlCaptor, hlInviteEnd
 }
 static gHall[MAX_PLAYERS][E_HALL];
@@ -247,15 +247,36 @@ static bool:Hall_Capture(p,t,bool:accept)
 	return true;
 }
 
+stock Hall_Response(p,dialogid,response,const inputtext[])
+{
+	if (dialogid!=gHall[p][hlPrompt]) return;
+	gHall[p][hlPrompt]=0;
+	if (!response || gettime()>=gHall[p][hlPromptUntil]) return;
+	if (dialogid==DIALOG_HALL_ASSIST) Hall_Command(p,"/assistpen",inputtext);
+	else if (dialogid==DIALOG_HALL_RADIO) Hall_Command(p,"/pmarket","");
+}
+
 stock bool:Hall_Alt(p)
 {
-	if (!GetPlayerInterior(p) && !GetPlayerVirtualWorld(p) && IsPlayerInRangeOfPoint(p,3.0,184.0,2324.0,18.1))
+	if (Hall_Outside(p))
+	{
+		gHall[p][hlPrompt]=DIALOG_HALL_ASSIST;
+		gHall[p][hlPromptUntil]=gettime()+30;
+		return ShowPlayerDialog(p,DIALOG_HALL_ASSIST,DIALOG_STYLE_INPUT,"Сквер 03 • сигнал",
+			"Введи ID заключённого с пропуском.\nОставайся здесь до начала побега. Сигнал действует 90 секунд.","Подать сигнал","Отмена");
+	}
+	if (!GetPlayerInterior(p) && !GetPlayerVirtualWorld(p) && IsPlayerInRangeOfPoint(p,5.0,184.0,2324.0,18.1))
 		return ShowPlayerDialog(p,DIALOG_HELP,DIALOG_STYLE_MSGBOX,"Бон-Каунти • приёмная",
 			"01  КПП слева от проезда. Подойди пешком и нажми ALT.\n02  Проезд охраны на смене.\n03  Открытый сквер за восточной аркой.\n\n/visit ID • заявка на свидание до двух минут.\n/parcel • передача еды и воды. /endvisit • завершить.\nВо время тревоги и переклички приём приостановлен.","Закрыть","");
 	if (!Hall_Ready(p)) return false;
 	if (PrMap_Near(p,PM_COURT,3.0)) return Hall_Ball(p);
 	if (PrMap_Near(p,PM_MARKET))
-		return SendClientMessage(p,COLOR_YELLOW,"/pmarket — рация за 1 жетон для авторитета 3+. Перепродажа /psell ID за 2 жетона.");
+	{
+		gHall[p][hlPrompt]=DIALOG_HALL_RADIO;
+		gHall[p][hlPromptUntil]=gettime()+20;
+		return ShowPlayerDialog(p,DIALOG_HALL_RADIO,DIALOG_STYLE_MSGBOX,"Кладовая • рация",
+			"Цена — 1 жетон. Нужна группировка и авторитет 3.\nРация ускоряет побег на 3 сек. Охрана может её изъять.\nПродажа игроку — /psell ID.","Купить","Отмена");
+	}
 	return false;
 }
 

@@ -85,7 +85,7 @@ stock Pen_Init()
 	Pen_Label(PM_FREIGHT,"ћашина снабжени€ Х /escape");
 	Pen_Label(PM_COURT,"Ѕаскетбол Х ALT дважды | /ball");
 	Pen_Label(PM_MARKET," ладова€ Х ALT | /pmarket");
-	Create3DTextLabel("ќбщий сквер Х вход свободный\nѕомощь заключЄнному Х /assistpen [id]",0xFFCE8BFF,204.65,2335.0,17.6,16.0,0,true);
+	Create3DTextLabel("ќбщий сквер Х вход свободный\nѕомощь заключЄнному Х ALT | /assistpen [id]",0xFFCE8BFF,204.65,2335.0,17.6,16.0,0,true);
 	Create3DTextLabel("«ал ожидани€ Х ALT\n–асписание и правила посещени€",0xFFCE8BFF,184.0,2324.0,18.6,14.0,0,true);
 	print("[Prison] Bone County ready");
 }
@@ -548,6 +548,11 @@ static bool:Pen_Menu(p)
 stock bool:Pen_Dialog(p,dialogid,response,listitem,const inputtext[])
 {
 	if (!gPenReady) return false;
+	if (dialogid==DIALOG_HALL_ASSIST || dialogid==DIALOG_HALL_RADIO)
+	{
+		Hall_Response(p,dialogid,response,inputtext);
+		return true;
+	}
 	if (dialogid==DIALOG_PEN_ESCAPE) return Breakout_Dialog(p,response,listitem);
 	if (dialogid!=DIALOG_PEN_MENU)
 		return PrWork_Dialog(p,dialogid,response,listitem,inputtext) || PrStaff_Dialog(p,dialogid,response,listitem,inputtext);
