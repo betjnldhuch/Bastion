@@ -60,12 +60,27 @@ def boot(uid):
 def select(requested=None, devices=inventory, report=destinations, start=boot, sleep=time.sleep):
     # A cold CoreSimulator may expose only the generic placeholder. Boot one
     # iPhone to refresh discovery, then require a concrete Xcode destination.
+    # Xcode can stall while CoreSimulator registers a freshly booted phone.
+    # Share a single retry across discovery and post-boot verification.
+    retry_available = True
+
+    def discover():
+        nonlocal retry_available
+        try:
+            return report(), candidates(devices(), requested)
+        except subprocess.TimeoutExpired as exc:
+            if not retry_available:
+                raise
+            retry_available = False
+            print("Simulator discovery timed out, retrying:", exc, flush=True)
+            sleep(5)
+            return report(), candidates(devices(), requested)
+
     tried = set()
     started = set()
     for attempt in range(3):
-        listing = report()
+        listing, phones = discover()
         allowed = eligible(listing)
-        phones = candidates(devices(), requested)
         for uid in phones:
             if uid in started and uid in allowed:
                 return uid
@@ -85,8 +100,8 @@ def select(requested=None, devices=inventory, report=destinations, start=boot, s
                 for delay in (0, 5, 10):
                     if delay:
                         sleep(delay)
-                    listing = report()
-                    if uid in eligible(listing) and uid in candidates(devices(), requested):
+                    listing, current = discover()
+                    if uid in eligible(listing) and uid in current:
                         return uid
         if attempt < 2:
             sleep(5)
