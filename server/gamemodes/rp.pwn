@@ -622,6 +622,7 @@ public OnPlayerKeyStateChange(playerid, KEY:newkeys, KEY:oldkeys)
 public OnVehicleSpawn(vehicleid)
 {
 	if (Rental_OnVehicleSpawn(vehicleid)) return 1;   // разбитый прокатный мопед пропадает
+	Port_OnVehicleSpawn(vehicleid);
 	Fuel_OnVehicleSpawn(vehicleid);
 	Vehicles_OnSpawn(vehicleid);
 	WorkLife_OnVehicleSpawn(vehicleid); // инкассаторская машина вернулась — денег в ней нет
