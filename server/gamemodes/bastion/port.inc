@@ -49,22 +49,6 @@ stock bool:Cmd_Port(p)
 	return SendClientMessage(p, COLOR_WHITE, "У склада до начала смены дальнобойщик приглашает грузчика через /jobinvite [ID].");
 }
 
-stock bool:Cmd_JobInvite(p, const params[])
-{
-	new pos, l = NextPlayerParam(params, pos);
-	if (l == INVALID_PLAYER_ID || l == p || !Port_Ready(p, l))
-		return SendClientMessage(p, COLOR_GREY, "/jobinvite [ID грузчика] у склада в порту. Водитель с правами в рабочей машине, грузчик пешком. Оба вне смены.");
-	if (Port_Pending(p) || Port_Pending(l))
-		return SendClientMessage(p, COLOR_GREY, "Уже есть приглашение. Подожди или отмени своё через /portno.");
-	gPortPeer[p] = l + 1;
-	gPortPeer[l] = p + 1;
-	gPortBatch[l] = Cfg(CFG_PORT_BATCH);
-	gPortTTL[p] = gPortTTL[l] = Cfg(CFG_PORT_INVITE) * 1000;
-	gPortSince[p] = gPortSince[l] = GetTickCount();
-	SendClientMessage(l, COLOR_YELLOW, "Дальнобойщик %s [%d] зовёт в рейс. Ящиков: %d. /portyes или /portno за %d сек.", GetRPName(p), p, gPortBatch[l], gPortTTL[l] / 1000);
-	return SendClientMessage(p, COLOR_GREEN, "Приглашение отправлено. Жди у склада %d сек. Отмена: /portno.", gPortTTL[p] / 1000);
-}
-
 stock bool:Cmd_PortNo(p)
 {
 	if (!Port_Pending(p) || Player[p][pWorking]) return SendClientMessage(p, COLOR_GREY, "Нет приглашения. Завершить смену: /work.");
@@ -89,6 +73,30 @@ stock bool:Cmd_PortYes(l)
 	Jobs_Checkpoint(l, LOADER_TAKE_X, LOADER_TAKE_Y, LOADER_TAKE_Z, 1.5);
 	SendClientMessage(d, COLOR_YELLOW, "Оставайся за рулём у склада до конца погрузки. Отмена: /work.");
 	return SendClientMessage(l, COLOR_YELLOW, "Иди по маркерам. Ящиков: %d. Отмена: /work.", gPortBatch[l]);
+}
+
+stock bool:Cmd_JobInvite(p, const params[])
+{
+	new pos, arg[16], extra[2];
+	if (!NextParam(params, pos, arg) || NextParam(params, pos, extra))
+		return SendClientMessage(p, COLOR_WHITE, "/jobinvite ID — пригласить, /jobinvite yes — принять, /jobinvite no — отказаться или отозвать.");
+	if (!strcmp(arg, "yes", true)) return Cmd_PortYes(p);
+	if (!strcmp(arg, "no", true)) return Cmd_PortNo(p);
+	if (!IsNumeric(arg) || strlen(arg) > 4)
+		return SendClientMessage(p, COLOR_GREY, "Укажи ID грузчика или ответь /jobinvite yes либо /jobinvite no.");
+	pos = 0;
+	new l = NextPlayerParam(arg, pos);
+	if (l == INVALID_PLAYER_ID || l == p || !Port_Ready(p, l))
+		return SendClientMessage(p, COLOR_GREY, "/jobinvite [ID грузчика] у склада в порту. Водитель с правами в рабочей машине, грузчик пешком. Оба вне смены.");
+	if (Port_Pending(p) || Port_Pending(l))
+		return SendClientMessage(p, COLOR_GREY, "Уже есть приглашение. Подожди или отмени своё через /jobinvite no.");
+	gPortPeer[p] = l + 1;
+	gPortPeer[l] = p + 1;
+	gPortBatch[l] = Cfg(CFG_PORT_BATCH);
+	gPortTTL[p] = gPortTTL[l] = Cfg(CFG_PORT_INVITE) * 1000;
+	gPortSince[p] = gPortSince[l] = GetTickCount();
+	SendClientMessage(l, COLOR_YELLOW, "Дальнобойщик %s [%d] зовёт в рейс. Ящиков: %d. /jobinvite yes или /jobinvite no за %d сек.", GetRPName(p), p, gPortBatch[l], gPortTTL[l] / 1000);
+	return SendClientMessage(p, COLOR_GREEN, "Приглашение отправлено. Жди у склада %d сек. Отмена: /jobinvite no.", gPortTTL[p] / 1000);
 }
 
 stock bool:Port_Checkpoint(p)
