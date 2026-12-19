@@ -76,6 +76,21 @@ final class InteractionTests: XCTestCase {
         XCTAssertFalse(delivery.needsConfirmation(for: sent))
     }
 
+    func testBastionSymbolKeyboardCoversAndroidKeysInBothLanguages() {
+        var draft = ChatComposition()
+        for russian in [true, false] {
+            draft.russian = russian
+            let letters = draft.keyboardRows
+            draft.symbols = true
+            let keys = draft.keyboardRows.joined()
+            // Period, comma, slash and space stay on the bottom bar.
+            XCTAssertEqual(Set(keys), Set("1234567890@#$%\"*()-_:;+=<>[]?!&'"))
+            XCTAssertEqual(keys.count, Set(keys).count)
+            draft.symbols = false
+            XCTAssertEqual(draft.keyboardRows, letters)
+        }
+    }
+
     func testRetypedMessageStillNeedsFreshConfirmationAfterLostReply() {
         var draft = ChatComposition()
         var delivery = ChatDelivery()

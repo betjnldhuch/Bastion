@@ -1067,6 +1067,13 @@ struct ChatComposition {
     private(set) var revision = UUID()
     var russian = true
     var symbols = false
+
+    var keyboardRows: [String] {
+        if symbols { return ["1234567890", "@#$%\"*()-_?!", ":;+=<>[]&'"] }
+        if russian { return ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбюё"] }
+        return ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+    }
+
     private(set) var selection = NSRange(location: 0, length: 0)
     var text = "" {
         didSet {

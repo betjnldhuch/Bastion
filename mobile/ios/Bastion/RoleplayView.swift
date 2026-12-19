@@ -1708,11 +1708,7 @@ private struct GameKeyboard: View {
     @State private var uppercase = false
     @Environment(\.verticalSizeClass) private var vertical
 
-    private var rows: [String] {
-        if symbols { return ["1234567890", "-_+=:;()?!", "@#%&*[]'\""] }
-        if russian { return ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбюё"] }
-        return ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
-    }
+    private var rows: [String] { draft.keyboardRows }
 
     var body: some View {
         VStack(spacing: 4) {

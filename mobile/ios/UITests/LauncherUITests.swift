@@ -705,7 +705,16 @@ final class LauncherUITests: XCTestCase {
         XCTAssertEqual(input.value as? String, "Ёж")
         XCTAssertEqual(app.staticTexts["chatCount"].label, "2/128")
         capture("chat-russian")
+        app.buttons["chatKey_123"].tap()
+        for symbol in ["<", "$", "5", ">"] { app.buttons["chatKey_" + symbol].tap() }
+        XCTAssertEqual(input.value as? String, "Ёж<$5>")
+        capture("chat-symbols")
+        app.buttons["chatKey_абв"].tap()
+        XCTAssertTrue(app.buttons["chatKey_ё"].exists)
+        XCTAssertEqual(input.value as? String, "Ёж<$5>")
         let erase = app.buttons["chatKey_⌫"]
+        for _ in 0..<4 { erase.tap() }
+        XCTAssertEqual(input.value as? String, "Ёж")
         erase.tap()
         erase.tap()
         app.buttons["chatKey_en"].tap()
