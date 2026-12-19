@@ -75,6 +75,7 @@ struct PortView: View {
     let nickname: String
     var rendering = RenderSettings()
     @StateObject private var port = PortScene()
+    @AppStorage("ios.controls") private var controlSize = 1
     @GestureState private var orbitDrag: CGFloat = 0
     @GestureState private var zoomGesture: CGFloat = 1
     @State private var previousOrbit: CGFloat = 0
@@ -128,7 +129,13 @@ struct PortView: View {
                     .font(.caption2).padding(5).background(.thinMaterial, in: Capsule())
                 Spacer()
                 HStack(alignment: .bottom) {
-                    PortStick { port.input = $0 }
+                    WalkStick(controlSize: controlSize, identifier: "portStick",
+                              label: port.driving ? "Джойстик вождения" : "Джойстик ходьбы") { x, down in
+                        port.input = scenePhase == .active ? PortPoint(x: Float(x), z: Float(down)) : .zero
+                    }
+                    .allowsHitTesting(scenePhase == .active)
+                    .id(port.driving)
+                    .id(scenePhase)
                     Spacer()
                     VStack(alignment: .trailing, spacing: 8) {
                         if port.driving {
@@ -160,29 +167,5 @@ struct PortView: View {
             else { port.stop(); previousOrbit = 0; previousZoom = 1 }
         }
         .onDisappear { port.stop() }
-    }
-}
-
-private struct PortStick: View {
-    let move: (PortPoint) -> Void
-    @State private var offset = CGSize.zero
-    private let radius: CGFloat = 49
-
-    var body: some View {
-        ZStack {
-            Circle().fill(.black.opacity(0.36)).overlay { Circle().strokeBorder(.white.opacity(0.48), lineWidth: 2) }
-            Circle().fill(.white.opacity(0.72)).frame(width: 38, height: 38).offset(offset)
-        }
-        .frame(width: radius * 2, height: radius * 2)
-        .contentShape(Circle())
-        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { touch in
-            let x = (touch.location.x - radius) / radius
-            let y = (touch.location.y - radius) / radius
-            let scale = max(1, hypot(x, y))
-            offset = CGSize(width: x / scale * 27, height: y / scale * 27)
-            move(PortPoint(x: Float(x / scale), z: Float(y / scale)))
-        }.onEnded { _ in offset = .zero; move(.zero) })
-        .onDisappear { move(.zero) }
-        .accessibilityLabel("Джойстик ходьбы")
     }
 }

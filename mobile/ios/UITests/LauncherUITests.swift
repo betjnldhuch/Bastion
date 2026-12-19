@@ -183,6 +183,18 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(enter.isEnabled)
         enter.tap()
         XCTAssertTrue(app.staticTexts["portTitle"].waitForExistence(timeout: 8))
+        let stick = app.descendants(matching: .any)["portStick"]
+        guard stick.waitForExistence(timeout: 8) else { return XCTFail("Нет джойстика порта") }
+        XCTAssertEqual(stick.frame.width, 112, accuracy: 1)
+        let center = stick.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(forDuration: 0.1, thenDragTo: stick.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3)))
+        XCTAssertEqual(stick.value as? String, "По центру")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        guard stick.waitForExistence(timeout: 10) else { return XCTFail("Нет управления после возврата") }
+        XCTAssertTrue(stick.isHittable)
+        XCTAssertEqual(stick.value as? String, "По центру")
+        capture("port-resumed")
         let reset = app.buttons["resetPortCamera"]
         XCTAssertTrue(reset.waitForExistence(timeout: 5))
         reset.tap()

@@ -1265,7 +1265,7 @@ struct RoleplayView: View {
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom, spacing: 8) {
                     if source.mode == .walk || source.mode == .stick {
-                        WalkStick(size: controlSize == 0 ? 96 : controlSize == 2 ? 128 : 112) { x, down in
+                        WalkStick(controlSize: controlSize) { x, down in
                             updateStick(x: x, down: down, source: source, cycle: cycle)
                         }
                     } else if source.mode == .buttons {
@@ -1787,8 +1787,11 @@ private struct DriveButton: View {
     }
 }
 
-private struct WalkStick: View {
-    let size: CGFloat
+struct WalkStick: View {
+    let controlSize: Int
+    var identifier = "onlineStick"
+    var label = "Джойстик движения"
+    private var size: CGFloat { controlSize == 0 ? 96 : controlSize == 2 ? 128 : 112 }
     let changed: (Double, Double) -> Void
     @GestureState private var touch: CGSize = .zero
     var body: some View {
@@ -1810,8 +1813,9 @@ private struct WalkStick: View {
             }
             .onDisappear { changed(0, 0) }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Джойстик движения")
-            .accessibilityIdentifier("onlineStick")
+            .accessibilityLabel(Text(label))
+            .accessibilityValue(touch == .zero ? Text("По центру") : Text("Отклонён"))
+            .accessibilityIdentifier(identifier)
     }
 }
 
