@@ -282,6 +282,7 @@ struct RoleplayView: View {
     private let requiresPassword: Bool
     @State private var triedAutomaticJoin = false
     @State private var driveInput = DriveInput()
+    @State private var heldContext: MovementContext?
     @State private var driveStop = false
     @State private var stopPending = false
     @State private var gestureHeading: Double?
@@ -314,8 +315,9 @@ struct RoleplayView: View {
         ModelRequest(version: localMap.version, models: session.state?.visibleModels ?? [])
     }
 
-    private func setDriveButton(_ button: DriveInput.Button, _ pressed: Bool) {
-        if pressed && (phase != .active || !inGame || session.state?.drive?.canControl != true) { return }
+    private func setDriveButton(_ button: DriveInput.Button, _ pressed: Bool, _ source: MovementContext) {
+        guard source.mode == .buttons, source.accepts(session.state, playing: phase == .active && inGame) else { return }
+        heldContext = source
         let wasIdle = driveInput.idle
         driveInput.set(button, pressed: pressed)
         if !wasIdle || !driveInput.idle { driveStop = driveInput.idle }
@@ -324,7 +326,7 @@ struct RoleplayView: View {
     private func resetControls() {
         actions.cancel()
         feedback = nil
-        if walkingIntent != nil && session.state?.canMove == true { stopPending = true }
+        if walkingIntent != nil { stopPending = true }
         if !driveInput.idle { driveStop = true }
         gestureHeading = nil
         walkingIntent = nil
@@ -359,16 +361,17 @@ struct RoleplayView: View {
         }
     }
 
-    private func updateStick(x: Double, down: Double) {
-        guard phase == .active, session.recovery == .playing else { return }
+    private func updateStick(x: Double, down: Double, source: MovementContext) {
+        guard source.accepts(session.state, playing: phase == .active && inGame) else { return }
+        heldContext = source
         // Follow mode keeps a fixed basis as the character turns. Free mode
         // retains the screen input until the next movement packet.
-        let heading = gestureHeading ?? (followCamera ? orbit?.heading ?? session.state?.heading ?? 0 : 0)
+        let heading = source.mode == .stick ? 0 : (gestureHeading ?? (followCamera ? orbit?.heading ?? session.state?.heading ?? 0 : 0))
         let intent = WalkIntent(x: x, down: down, cameraHeading: heading)
-        if intent == nil && walkingIntent != nil && session.state?.canMove == true {
+        if intent == nil && walkingIntent != nil {
             stopPending = true
         }
-        gestureHeading = intent == nil ? nil : heading
+        gestureHeading = intent == nil || source.mode == .stick ? nil : heading
         walkingIntent = intent
     }
 
@@ -474,8 +477,10 @@ struct RoleplayView: View {
             .task(id: MapRequest(version: localMap.version, region: MapRegionKey(session.state))) {
                 await localMap.show(MapRegionKey(session.state))
             }
-            .onChange(of: session.state?.vehicleControl?.vehicleID) { _ in
+            .onChange(of: session.state.map(MovementContext.init)) { _ in
                 resetControls()
+                dragStart = nil
+                heldContext = nil
                 stopPending = false
                 driveStop = false
             }
@@ -535,6 +540,14 @@ struct RoleplayView: View {
         var lastPoll = Date.distantPast
         var stoppedForRegion = false
         while !Task.isCancelled {
+            // A network response can arrive before SwiftUI delivers onChange.
+            if let held = heldContext, session.state.map(MovementContext.init) != held {
+                resetControls()
+                heldContext = nil
+                stopPending = false
+                driveStop = false
+                stoppedForRegion = false
+            }
             if !session.active || session.recovery.pending {
                 stoppedForRegion = false
                 if case .paused(.some) = session.recovery {
@@ -549,11 +562,11 @@ struct RoleplayView: View {
                 do { try await Task.sleep(nanoseconds: retry ? 1_000_000_000 : 80_000_000) } catch { return }
             } else if actions.pending && session.readyForAction {
                 await sendPendingAction()
-            } else if session.state?.drive?.canControl == true, session.state?.dialog == nil,
-               !driveInput.idle || driveStop {
+            } else if let world = session.state, MovementContext(world).mode == .buttons,
+                      let packet = driveInput.packet(playing: inGame, stopping: driveStop) {
                 if !session.busy {
                     driveStop = false
-                    if !(await session.drive("step", dx: driveInput.steering, dy: driveInput.throttle)) {
+                    if !(await session.drive("step", dx: packet.steer, dy: packet.pedal)) {
                         if !driveInput.idle { driveStop = true }
                         driveInput = DriveInput()
                     }
@@ -562,10 +575,13 @@ struct RoleplayView: View {
             } else if stopPending && !session.busy {
                 stopPending = false
                 stoppedForRegion = false
-                _ = await session.move(dx: 0, dy: 0)
-            } else if inGame, let intent = walkingIntent,
-               (session.state?.walkingAvailable == true || session.state?.vehicleControl?.canControl == true),
-               session.state?.dialog == nil {
+                if let world = session.state, MovementContext(world).mode == .stick {
+                    _ = await session.drive("step", dx: 0, dy: 0)
+                } else {
+                    _ = await session.move(dx: 0, dy: 0)
+                }
+            } else if inGame, let intent = walkingIntent, let snapshot = session.state,
+                      [MovementContext.Mode.walk, .stick].contains(MovementContext(snapshot).mode) {
                 if !session.busy {
                     let ok: Bool
                     if session.state?.vehicleControl?.canControl == true {
@@ -777,7 +793,8 @@ struct RoleplayView: View {
     }
 
     private func playfield(_ world: WorldSnapshot) -> some View {
-        ZStack {
+        let source = MovementContext(world)
+        return ZStack {
             OnlineWorldViewport(world: world, freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 orbit: orbit, region: localMap.visibleRegion(for: world), models: localMap.models)
                 .ignoresSafeArea()
@@ -822,18 +839,20 @@ struct RoleplayView: View {
                 if verticalSizeClass != .compact { feed(world) }
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom, spacing: 8) {
-                    if world.walkingAvailable || (world.drive == nil && world.vehicleControl?.canControl == true) {
-                        WalkStick(size: controlSize == 0 ? 96 : controlSize == 2 ? 128 : 112, changed: updateStick)
-                    } else if world.drive?.canControl == true {
+                    if source.mode == .walk || source.mode == .stick {
+                        WalkStick(size: controlSize == 0 ? 96 : controlSize == 2 ? 128 : 112) { x, down in
+                            updateStick(x: x, down: down, source: source)
+                        }
+                    } else if source.mode == .buttons {
                         HStack(spacing: 4) {
-                            DriveButton("◀", label: "Руль влево") { setDriveButton(.left, $0) }
-                            DriveButton("▶", label: "Руль вправо") { setDriveButton(.right, $0) }
+                            DriveButton("◀", label: "Руль влево") { setDriveButton(.left, $0, source) }
+                            DriveButton("▶", label: "Руль вправо") { setDriveButton(.right, $0, source) }
                         }
                     }
                     Spacer(minLength: 0)
-                    interactions(world)
+                    interactions(world, source: source)
                         .controlSize(controlSize == 0 ? .small : controlSize == 2 ? .large : .regular)
-                }
+                }.id(source)
             }
             .padding(12)
             .foregroundStyle(.white)
@@ -865,7 +884,7 @@ struct RoleplayView: View {
         .allowsHitTesting(false)
     }
 
-    private func interactions(_ world: WorldSnapshot) -> some View {
+    private func interactions(_ world: WorldSnapshot, source: MovementContext) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
             if let drive = world.vehicleControl {
                 if drive.vehicleID != nil {
@@ -874,10 +893,10 @@ struct RoleplayView: View {
                         Button("Выйти из машины") { request(.exit) }
                             .disabled(actions.pending || actionInFlight)
                     }
-                    if world.drive?.canControl == true {
+                    if source.mode == .buttons {
                         HStack(spacing: 4) {
-                            DriveButton("Тормоз", label: "Тормоз и задний ход") { setDriveButton(.brake, $0) }
-                            DriveButton("Газ", label: "Газ") { setDriveButton(.gas, $0) }
+                            DriveButton("Тормоз", label: "Тормоз и задний ход") { setDriveButton(.brake, $0, source) }
+                            DriveButton("Газ", label: "Газ") { setDriveButton(.gas, $0, source) }
                         }
                     }
                 } else {

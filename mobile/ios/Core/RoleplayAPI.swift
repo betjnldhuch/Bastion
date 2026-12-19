@@ -710,6 +710,33 @@ struct ChatRequest: Encodable {
 }
 // The last button pressed wins until released. Lifting a finger from
 // another button must not cancel the one still held.
+// Position and heading change continuously. Only a change of scene or
+// control authority should invalidate held touches.
+struct MovementContext: Hashable {
+    enum Mode: Hashable { case walk, buttons, stick, none }
+    let world, interior, vehicle, seat: Int?
+    let mode: Mode
+
+    init(_ snapshot: WorldSnapshot) {
+        world = snapshot.virtualWorld
+        interior = snapshot.interior
+        vehicle = snapshot.vehicleControl?.vehicleID
+        seat = snapshot.vehicleControl?.seat
+        if !snapshot.spawned || snapshot.dialog != nil || (seat ?? 0) > 0 {
+            mode = .none
+        } else if snapshot.vehicleControl?.canControl == true {
+            mode = snapshot.drive == nil ? .stick : .buttons
+        } else {
+            mode = vehicle == nil && snapshot.walkingAvailable ? .walk : .none
+        }
+    }
+
+    func accepts(_ current: WorldSnapshot?, playing: Bool) -> Bool {
+        guard playing, mode != .none, let current else { return false }
+        return self == MovementContext(current)
+    }
+}
+
 struct DriveInput {
     enum Button { case left, right, brake, gas }
     private var held: [Button] = []
@@ -722,6 +749,12 @@ struct DriveInput {
     private func axis(_ negative: Button, _ positive: Button) -> Double {
         guard let last = held.last(where: { $0 == negative || $0 == positive }) else { return 0 }
         return last == negative ? -1 : 1
+    }
+
+    func packet(playing: Bool, stopping: Bool) -> (steer: Double, pedal: Double)? {
+        if stopping { return (0, 0) }
+        guard playing, !idle else { return nil }
+        return (steering, throttle)
     }
 
     var steering: Double { axis(.left, .right) }
