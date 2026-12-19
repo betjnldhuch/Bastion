@@ -8,7 +8,7 @@ final class LauncherUITests: XCTestCase {
         add(image)
     }
 
-    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false) -> XCUIApplication {
+    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false, holdBus: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchEnvironment["BASTION_UI_CATALOG"] = "bundled"
@@ -16,6 +16,7 @@ final class LauncherUITests: XCTestCase {
         let run = UUID().uuidString
         app.launchEnvironment["BASTION_UI_RUN"] = run
         if buses { app.launchEnvironment["BASTION_UI_BUS"] = run }
+        if holdBus { app.launchEnvironment["BASTION_UI_HOLD_BUS"] = run }
         if checkSkins { app.launchEnvironment["BASTION_SKIN_CHECK"] = run }
         if recall { app.launchEnvironment["BASTION_UI_RECALL"] = "1" }
         app.launch()
@@ -536,9 +537,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(original?.isSelected == true)
     }
 
-    func testChangedBusNeedsNewTapAndExitRestoresWalking() {
-        defer { XCUIDevice.shared.orientation = .portrait }
-        let snapshot = #"""
+    private let busWorld = #"""
         {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,
          "virtualWorld":0,"interior":0,"sequence":5,"canMove":true,
          "drive":{"canEnter":false,"canEnterPassenger":true,"passengerTarget":46,"canControl":false},
@@ -546,7 +545,31 @@ final class LauncherUITests: XCTestCase {
                      {"id":47,"model":431,"x":1740.2,"y":-1862,"z":13.58,"angle":0,"occupied":true}],
          "messages":[],"nearby":[]}
         """#
-        let app = openLauncherWithNickname(world: snapshot, landscape: true, buses: true)
+
+    func testPassengerButtonChangesWhileHeld() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = openLauncherWithNickname(world: busWorld, landscape: true, buses: true, holdBus: true)
+        let enter = app.buttons["enterOnline"]
+        guard enter.waitForExistence(timeout: 8) else { return XCTFail("Нет входа") }
+        enter.tap()
+        let oldBus = app.buttons["Пассажиром · G · №46"]
+        let newBus = app.buttons["Пассажиром · G · №47"]
+        let exit = app.buttons["Выйти из машины"]
+        guard oldBus.waitForExistence(timeout: 10) else { return XCTFail("Нет первого автобуса") }
+        XCTAssertEqual(oldBus.frame.height, 48, accuracy: 1)
+        oldBus.press(forDuration: 1.2)
+        XCTAssertFalse(exit.waitForExistence(timeout: 2), "Нажатие перешло на другой автобус")
+        XCTAssertFalse(oldBus.exists)
+        XCTAssertTrue(newBus.isHittable)
+        capture("bus-after-hold")
+        newBus.tap()
+        guard exit.waitForExistence(timeout: 6) else { return XCTFail("Новый выбор не принят") }
+        XCTAssertEqual(exit.frame.height, 48, accuracy: 1)
+    }
+
+    func testChangedBusNeedsNewTapAndExitRestoresWalking() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = openLauncherWithNickname(world: busWorld, landscape: true, buses: true)
         let enter = app.buttons["enterOnline"]
         guard enter.waitForExistence(timeout: 8) else { return XCTFail("Нет входа") }
         enter.tap()
@@ -603,6 +626,7 @@ final class LauncherUITests: XCTestCase {
             XCTAssertTrue(choice.isSelected)
             app.buttons["resumeOnline"].tap()
             XCTAssertTrue(menu.waitForExistence(timeout: 6))
+            XCTAssertEqual(app.buttons["Выйти из машины"].frame.height, CGFloat(side), accuracy: 1)
             for name in ["left", "right", "brake", "gas"] {
                 let key = app.descendants(matching: .any)["drive." + name]
                 XCTAssertTrue(key.waitForExistence(timeout: 3))

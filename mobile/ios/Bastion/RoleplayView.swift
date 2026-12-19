@@ -48,6 +48,21 @@ final class RoleplaySession: ObservableObject {
     // normal generation, delivery, draft and state handling after the request.
     private var boardingRefresh: WorldSnapshot?
 
+    func changeBusDuringPress() {
+        let env = ProcessInfo.processInfo.environment
+        guard let run = env["BASTION_UI_RUN"], env["BASTION_UI_HOLD_BUS"] == run,
+              env["BASTION_UI_BUS"] == run, api == nil, token == nil,
+              state?.vehicleControl?.passengerTarget == 46,
+              let source = env["BASTION_UI_WORLD"],
+              var json = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
+              var drive = json["drive"] as? [String: Any] else { return }
+        drive["passengerTarget"] = 47
+        json["drive"] = drive
+        guard let data = try? JSONSerialization.data(withJSONObject: json),
+              let updated = try? JSONDecoder().decode(WorldSnapshot.self, from: data) else { return }
+        state = updated
+    }
+
     private func boardingReply(_ command: DriveRequest) -> (() async throws -> WorldSnapshot)? {
         let env = ProcessInfo.processInfo.environment
         guard let run = env["BASTION_UI_RUN"], env["BASTION_UI_BUS"] == run,
@@ -1306,6 +1321,7 @@ struct RoleplayView: View {
                     HStack {
                         if let seat = drive.seat, seat > 0 { Text("Место \(seat)") }
                         Button("Выйти из машины") { request(.exit, cycle: cycle) }
+                            .buttonStyle(SeatButtonStyle(side: buttonSide))
                             .disabled(actions.pending || actionInFlight)
                     }
                     if source.mode == .buttons {
@@ -1319,6 +1335,7 @@ struct RoleplayView: View {
                         Button(drive.driverTarget.map { "За руль · №\($0)" } ?? "За руль") {
                             request(.enter, cycle: cycle, target: drive.driverTarget)
                         }
+                            .buttonStyle(SeatButtonStyle(side: buttonSide))
                             .id(drive.driverTarget)
                             .disabled(actions.pending || actionInFlight)
                     }
@@ -1326,6 +1343,13 @@ struct RoleplayView: View {
                         Button(drive.passengerTarget.map { "Пассажиром · G · №\($0)" } ?? "Пассажиром · G") {
                             request(.passenger, cycle: cycle, target: drive.passengerTarget)
                         }
+                            #if DEBUG && targetEnvironment(simulator)
+                            .buttonStyle(SeatButtonStyle(side: buttonSide, pressed: {
+                                session.changeBusDuringPress()
+                            }))
+                            #else
+                            .buttonStyle(SeatButtonStyle(side: buttonSide))
+                            #endif
                             .id(drive.passengerTarget)
                             .disabled(actions.pending || actionInFlight)
                     }
@@ -1370,6 +1394,22 @@ struct RoleplayView: View {
         .tint(Color(white: 0.18))
     }
 
+}
+
+private struct SeatButtonStyle: ButtonStyle {
+    let side: CGFloat
+    var pressed: (() -> Void)? = nil
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 12)
+            .frame(minWidth: side, minHeight: side)
+            .background(.black.opacity(configuration.isPressed ? 0.9 : 0.70), in: Capsule())
+            .contentShape(Rectangle())
+            .onChange(of: configuration.isPressed) { down in
+                if down { pressed?() }
+            }
+    }
 }
 
 private struct WorldButtonStyle: ButtonStyle {
