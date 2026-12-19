@@ -251,6 +251,23 @@ final class MapViewTests: XCTestCase {
         return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
     }
 
+    func testTapSelectsNearestVisibleMarkerAcrossOrientationAndPan() throws {
+        let world = try targets(checkpointX: 155)
+        let map = MapViewport(center: CGPoint(x: 100, y: 200), span: 260)
+        for size in [portrait, landscape] {
+            let mid = CGPoint(x: size.width / 2, y: size.height / 2)
+            XCTAssertEqual(map.marker(at: CGPoint(x: mid.x + 51, y: mid.y), in: size, world: world), .gps)
+            XCTAssertEqual(map.marker(at: CGPoint(x: mid.x + 54, y: mid.y), in: size, world: world), .checkpoint)
+            XCTAssertNil(map.marker(at: mid, in: size, world: world))
+            XCTAssertNil(map.marker(at: CGPoint(x: mid.x + 50, y: mid.y), in: size, world: try targets(interior: 1)))
+            let shifted = MapViewport(center: CGPoint(x: 100, y: 1700), span: 260)
+            XCTAssertEqual(shifted.marker(at: CGPoint(x: mid.x, y: mid.y - 100), in: size, world: world), .race)
+        }
+        let edge = MapViewport(center: CGPoint(x: 301, y: 200), span: 260)
+        XCTAssertNil(edge.marker(at: CGPoint(x: 1, y: 360), in: portrait, world: try targets()))
+        XCTAssertNil(map.marker(at: .zero, in: .zero, world: world))
+    }
+
     func testCheckpointRingClearsPlayerAndRadarEdge() {
         let arrival = GameCheckpoint(x: 0, y: 0, z: 0, radius: 1, inside: true)
         let far = GameCheckpoint(x: 500, y: 250, z: 0, radius: 100, inside: false)

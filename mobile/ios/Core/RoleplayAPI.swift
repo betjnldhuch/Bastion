@@ -2188,6 +2188,27 @@ struct MapViewport: Equatable {
         return Self(center: CGPoint(x: world.x, y: world.y), span: 400)
     }
 
+    // The full map uses the short drawing axis for both world coordinates.
+    // Accept a finger-sized hit area but never capture a marker off the canvas.
+    func marker(at point: CGPoint, in canvas: CGSize, world: WorldSnapshot) -> MapTarget? {
+        let bounds = CGRect(origin: .zero, size: canvas)
+        let drawing = Self.drawingSize(in: canvas)
+        let scale = min(drawing.width, drawing.height) / CGFloat(span)
+        guard scale.isFinite, scale > 0, bounds.contains(point) else { return nil }
+        var best: MapTarget?
+        var closest: CGFloat = 22
+        for target in MapTarget.allCases {
+            guard let goal = target.waypoint(in: world) else { continue }
+            let projected = CGPoint(x: bounds.midX + (CGFloat(goal.x) - center.x) * scale,
+                                    y: bounds.midY - (CGFloat(goal.y) - center.y) * scale)
+            guard bounds.contains(projected) else { continue }
+            let distance = hypot(point.x - projected.x, point.y - projected.y)
+            // Later rings are drawn above earlier markers at the same position.
+            if distance <= closest { best = target; closest = distance }
+        }
+        return best
+    }
+
     static func route(for world: WorldSnapshot, in size: CGSize, target: MapTarget = .gps) -> Self? {
         guard let goal = target.waypoint(in: world), let delta = goal.offset(from: world),
               size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }

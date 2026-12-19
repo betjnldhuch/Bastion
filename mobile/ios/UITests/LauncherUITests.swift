@@ -756,12 +756,27 @@ final class LauncherUITests: XCTestCase {
         XCTAssertEqual(span.label, "400 м")
         let canvas = app.descendants(matching: .any)["mapCanvas"]
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        // The race checkpoint is centred on the player in this snapshot.
+        let race = app.buttons["Показать гоночную точку"]
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(race.isSelected)
+        XCTAssertEqual(span.label, "80 м")
+        capture("map-tapped-marker")
+        app.buttons["К персонажу"].tap()
+        XCTAssertFalse(race.isSelected)
+        let origin = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        origin.press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        XCTAssertFalse(race.isSelected)
+        XCTAssertEqual(span.label, "400 м")
+        app.buttons["К персонажу"].tap()
         canvas.pinch(withScale: 1.6, velocity: 1)
+        XCTAssertFalse(race.isSelected)
         XCTAssertNotEqual(span.label, "400 м")
         let pinchedSpan = span.label
         let middle = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         middle.press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.6)))
         XCTAssertEqual(span.label, pinchedSpan)
+        XCTAssertFalse(race.isSelected)
         capture("map-pinch-drag")
         app.buttons["К персонажу"].tap()
         XCTAssertEqual(span.label, "400 м")

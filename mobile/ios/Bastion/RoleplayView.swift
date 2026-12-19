@@ -2350,8 +2350,8 @@ private struct InteractiveWorldMap: View {
                     .frame(width: size.width, height: size.height)
                     .clipped()
                     .overlay {
-                        MapGestures(viewport: map) { focus = .manual($0) }
-                            .frame(width: drawing.width, height: drawing.height)
+                        MapGestures(viewport: map, world: world, select: choose,
+                                    changed: { focus = .manual($0) })
                     }
                 controls(map, in: drawing, width: size.width, height: bar)
                     .frame(width: size.width, height: bar)
@@ -2384,6 +2384,12 @@ private struct InteractiveWorldMap: View {
             }
         }
         .onDisappear { detail = nil }
+    }
+
+    private func choose(_ target: MapTarget) {
+        guard target.waypoint(in: world) != nil else { return }
+        guidance = MapGuidance(target, in: world)
+        focus = .route(target)
     }
 
     private func zoom(_ map: MapViewport, factor: Double, in size: CGSize) {
@@ -2419,8 +2425,7 @@ private struct InteractiveWorldMap: View {
             .accessibilityLabel("Весь мир")
             ForEach(targets, id: \.self) { target in
                 Button {
-                    guidance = MapGuidance(target, in: world)
-                    focus = .route(target)
+                    choose(target)
                 } label: {
                     if target == .gps && width >= 640 {
                         Label(target.buttonLabel, systemImage: target.icon)
@@ -2455,6 +2460,8 @@ private struct InteractiveWorldMap: View {
 // a drag without waiting for a second gesture recognizer to start.
 private struct MapGestures: UIViewRepresentable {
     let viewport: MapViewport
+    let world: WorldSnapshot
+    let select: (MapTarget) -> Void
     let changed: (MapViewport) -> Void
 
     func makeUIView(context: Context) -> Surface {
@@ -2474,30 +2481,59 @@ private struct MapGestures: UIViewRepresentable {
         var parent: MapGestures?
         private var fingers = Set<UITouch>()
         private var track = MapTouchTrack()
+        private var tap: (target: MapTarget, origin: CGPoint, size: CGSize, time: TimeInterval)?
 
         private func sample() {
             guard let parent else { return }
-            let points = fingers.map { $0.location(in: self) }
-            if let map = track.update(points, size: bounds.size, displayed: parent.viewport) {
+            let size = MapViewport.drawingSize(in: bounds.size)
+            let points = fingers.map { touch -> CGPoint in
+                let p = touch.location(in: self)
+                return CGPoint(x: p.x - (bounds.width - size.width) / 2,
+                               y: p.y - (bounds.height - size.height) / 2)
+            }
+            if let map = track.update(points, size: size, displayed: parent.viewport) {
                 parent.changed(map)
             }
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            tap = nil
             fingers.formUnion(touches)
+            if fingers.count == 1, let touch = touches.first, let parent {
+                let p = touch.location(in: self)
+                if let target = parent.viewport.marker(at: p, in: bounds.size, world: parent.world) {
+                    tap = (target, p, bounds.size, touch.timestamp)
+                }
+            }
             sample()
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if let candidate = tap, let touch = touches.first {
+                let p = touch.location(in: self)
+                if bounds.size == candidate.size && hypot(p.x - candidate.origin.x, p.y - candidate.origin.y) < 8 {
+                    return
+                }
+                tap = nil
+            }
             sample()
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            let candidate = tap
+            tap = nil
             fingers.subtract(touches)
             sample()
+            guard fingers.isEmpty, let candidate, let touch = touches.first, let parent,
+                  touch.timestamp - candidate.time < 0.45, bounds.size == candidate.size else { return }
+            let p = touch.location(in: self)
+            guard hypot(p.x - candidate.origin.x, p.y - candidate.origin.y) < 8,
+                  parent.viewport.marker(at: p, in: bounds.size, world: parent.world) == candidate.target else { return }
+            parent.select(candidate.target)
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            tap = nil
             fingers.removeAll()
             track = MapTouchTrack()
         }
@@ -2505,6 +2541,7 @@ private struct MapGestures: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if window == nil {
+                tap = nil
                 fingers.removeAll()
                 track = MapTouchTrack()
             }
