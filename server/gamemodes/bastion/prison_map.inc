@@ -675,9 +675,7 @@ static PrMap_Lobby()
 	PrMap_Add(1569, 151.05, 2330.19, 17.45);
 	PrMap_Add(1893, 149.0, 2325.8, 21.45);
 	PrMap_Add(1616, 153.55, 2329.65, 21.43, 230.0);
-	new sign = PrMap_Add(19482, 149.0, 2320.9, 21.5, 270.0);
-	if (sign != INVALID_OBJECT_ID)
-		SetObjectMaterialText(sign, "КПП  01\nПОСЕТИТЕЛИ\nВХОД", 0, OBJECT_MATERIAL_SIZE_512x256, "Arial", 59, true, 0xFFFFCF85, 0xFF223644, OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+
 }
 
 // Периметр 112 на 56 м, расширение к востоку. Маршруты побега проходят
@@ -788,16 +786,23 @@ static PrMap_Plaza()
 		for (new j; j < 3; j++)
 			PrMap_Finish(PrMap_Add(19476,x-3.5+3.5*float(j),2316.0,17.51+0.024*(x-169.74+3.5*float(j)),0.0,-91.37,100.0,-5.14),PM_PAINT,0xFFFFFFFF);
 	}
-	for (new i; i < 4; i++)
+	// Пешеходная галерея отделена от манёвров на стоянке.
+	for (new i; i<3; i++)
 	{
-		new Float:x = 170.3 + 8.26*float(i);
-		new Float:rise = 0.024*(x-170.3);
-		PrMap_Finish(PrMap_Add(19464,x,2329.95,19.55,90.0),PM_STEEL,0xFF30505B);
-		PrMap_Add(1257,x,2327.0,17.88+rise,90.0);
-		PrMap_Add(1280,x,2323.3,17.33+rise,90.0);
-		PrMap_Add(638,x+0.4,2321.95,17.75+rise,90.0);
-		if (i==0 || i==3) PrMap_Add(1290,x,2310.4,23.2,90.0);
+		new Float:x=175.0+9.92*float(i), Float:rise=0.024*(x-170.3);
+		PrMap_Finish(PrMap_Add(18766,x,2327.70,20.72,0.0,0.0,200.0,90.0),PM_CONCRETE,0xFFEEE1C9);
+		PrMap_RoadPart(1893,x,2326.8,20.12,0.0,0.0,0.0);
+		PrMap_Finish(PrMap_Add(18766,x,2325.27,20.75,0.0,0.0,190.0,90.0),PM_STEEL,0xFF444B47);
+		PrMap_Add(1280,x,2327.4,17.04+rise,90.0);
+		PrMap_Add(638,x,2321.95,17.75+rise,90.0);
 	}
+	for (new i; i<4; i++)
+	{
+		new Float:x=170.28+9.76*float(i);
+		PrMap_Finish(PrMap_Add(18762,x,2325.69,17.74),PM_BRICK,0xFFD8B597);
+		PrMap_RoadPart(1215,x,2322.0,17.89+0.024*(x-171.0),0.0,0.0,0.0);
+	}
+	PrMap_Add(1294,198.8,2310.2,22.98,180.0);
 	// Разрыв стены на X 204.65 ведёт в открытый сквер перед складом.
 	PrMap_Board(204.65,2330.49,21.40,270.0,"03    СКВЕР\nСВОБОДНЫЙ ВХОД",0xFF17615D);
 	for (new j=-1; j<=1; j++)
@@ -815,29 +820,73 @@ static PrMap_Plaza()
 		PrMap_Add(638,x,2337.4,17.64+0.3*float(side),90.0);
 		PrMap_Add(1290,x,2339.1,21.55);
 	}
-	PrMap_Board(170.30,2329.81,20.56,270.0,"PEACE\nBONE COUNTY",0xFF17615D);
-	PrMap_Add(955,184.3,2328.1,17.35);
-	PrMap_Add(956,185.6,2328.1,17.35);
-	PrMap_Board(186.82,2329.81,20.56,270.0,"VISITORS\nПАРКОВКА   P",0xFF205C61);
-	PrMap_Board(195.08,2329.81,20.56,270.0,"COUNTY TRANSIT\nЗАЛ ОЖИДАНИЯ",0xFF205C61);
-	// Фасад главного входа. Тёмный козырёк и светлая полоса над проездом.
-	for (new i; i < 2; i++)
+	PrMap_Add(955,181.6,2328.7,17.34);
+	PrMap_Add(956,182.95,2328.7,17.37);
+	new lobby=PrMap_Add(19477,184.95,2322.72,20.87,270.0);
+	if (lobby!=INVALID_OBJECT_ID)
+		SetObjectMaterialText(lobby,"ОЖИДАНИЕ",0,OBJECT_MATERIAL_SIZE_256x128,"Arial",35,true,0xFFFFEAC7,0xFF315249,OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+}
+
+static PrMap_Gatehouse()
+{
+	// Два поста на кирпичных пилонах. Между внутренними гранями 21,4 м.
+	for (new side=-1; side<=1; side+=2)
 	{
-		new Float:x = 148.9 + 10.47 * float(i);
-		PrMap_Finish(PrMap_Add(19377,x,2324.9,22.74,0.0,90.0),PM_STEEL,0xFF345362);
-		for (new k=-1; k<=1; k++)
-			PrMap_Finish(PrMap_Add(19353,x+3.208*float(k),2320.18,24.53,90.0),PM_STEEL,0xFF315469);
-		PrMap_Finish(PrMap_Add(19353,x-4.74,2321.72,24.53),PM_STEEL,0xFF315469);
-		PrMap_Finish(PrMap_Add(19353,x+4.74,2321.72,24.53),PM_STEEL,0xFF315469);
-		PrMap_Add(1893,x,2321.9,22.52);
-		PrMap_Add(1893,x,2327.2,22.52);
+		new Float:k=float(side), Float:x=154.15+13.20*k;
+		PrMap_Finish(PrMap_Add(18764,x,2323.00,19.04),PM_CONCRETE,0xFFD0C3AC);
+		PrMap_Finish(PrMap_Add(18764,x,2323.00,24.03),PM_BRICK,0xFFE2BAA5);
+		PrMap_Finish(PrMap_Add(18764,x,2323.00,29.02),PM_BRICK,0xFFE2BAA5);
+		PrMap_Finish(PrMap_Add(19741,x,2323.00,31.54),PM_CONCRETE,0xFFDBCBB0);
+		PrMap_Add(3881,x+0.26,2323.48,33.44,180.0);
+		PrMap_RoadPart(19741,x,2323.0,21.53,0.0,0.0,0.0,PM_CONCRETE,0xFFCCBBA4);
+		PrMap_RoadPart(19741,x,2323.0,30.73,0.0,0.0,0.0,PM_STEEL,0xFF293C42);
+		PrMap_RoadPart(1616,x-2.0*k,2320.32,30.4,side>0 ? 240.0 : 295.0,0.0,0.0);
+		for (new j; j<2; j++)
+		{
+			new Float:z=23.55+5.23*float(j);
+			PrMap_RoadPart(19353,x,2320.46,z,90.0,0.0,0.0,PM_PAINT,0xFF243136);
+			for (new q=-1;q<=1;q++)
+				PrMap_RoadPart(19304,x,2320.32,z+1.18*float(q),0.0,0.0,0.0);
+		}
+		PrMap_RoadPart(638,x,2319.65,18.19-0.19*k,90.0,0.0,0.0);
+		PrMap_RoadPart(1215,x+1.97,2319.6,18.04-0.19*k,0.0,0.0,0.0);
+		PrMap_RoadPart(1215,x-1.97,2319.6,18.04-0.19*k,0.0,0.0,0.0);
 	}
-	PrMap_Board(148.9,2320.04,24.60,270.0,"01    ВХОД\nДЛЯ ВСЕХ",0xFF17615D);
-	PrMap_Board(159.4,2320.04,24.60,270.0,"02    ПРОЕЗД\nОХРАНА",0xFF9C4B20);
-	for (new i; i < 3; i++)
-		PrMap_Finish(PrMap_Add(18762,143.94+float(i)*10.47,2320.75,20.23),PM_BRICK,0xFFCEBAA8);
-	PrMap_Add(1290,142.5,2319.9,23.45);
-	PrMap_Add(1290,166.7,2319.9,23.1);
+	// Единый козырёк над приёмной и проездом.
+	for (new i; i<2; i++)
+	{
+		new Float:x=148.92+10.46*float(i);
+		PrMap_Finish(PrMap_Add(19377,x,2324.75,22.77,0.0,90.0),PM_CONCRETE,0xFFDFD3BD);
+		PrMap_Finish(PrMap_Add(19377,x,2324.75,29.06,0.0,90.0),PM_STEEL,0xFF384440);
+		PrMap_Finish(PrMap_Add(18766,x,2321.10,25.31),PM_BRICK,0xFFD0AC8D);
+		PrMap_Finish(PrMap_Add(18766,x,2329.01,25.31),PM_BRICK,0xFFC6AA92);
+		PrMap_Finish(PrMap_Add(18766,x,2321.86,28.46,0.0,0.0,190.0,90.0),PM_SLAB,0xFFD7C9AE);
+		PrMap_Finish(PrMap_Add(18766,x,2321.86,22.72,0.0,0.0,190.0,90.0),PM_SLAB,0xFFD7C9AE);
+		PrMap_Add(1893,x,2321.9,22.10);
+		PrMap_RoadPart(1893,x,2327.2,22.52,0.0,0.0,0.0);
+		if (!i) PrMap_RoadPart(984,154.15,2320.31,29.80,90.0,0.0,0.0);
+		PrMap_RoadPart(983,144.55+19.2*float(i),2320.31,29.80,90.0,0.0,0.0);
+		new lane=PrMap_Add(19477,x,2319.30,22.18,270.0);
+		if (lane!=INVALID_OBJECT_ID)
+			SetObjectMaterialText(lane,i ? ("02  ОХРАНА") : ("01  ВХОД"),0,OBJECT_MATERIAL_SIZE_256x128,"Arial",35,true,0xFFFFEAC7,i ? 0xFF934528 : 0xFF315249,OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+	}
+	PrMap_Finish(PrMap_Add(18762,154.15,2321.12,25.31),PM_BRICK,0xFFD3A891);
+	PrMap_Finish(PrMap_Add(18762,154.15,2329.04,25.31),PM_BRICK,0xFFD3A891);
+	for (new side=-1; side<=1; side+=2)
+	{
+		new Float:x = 154.15+9.02*float(side);
+		PrMap_RoadPart(19353,x,2320.45,25.34,90.0,0.0,0.0,PM_PAINT,0xFF243136);
+		for (new j=-1;j<=1;j++)
+			PrMap_RoadPart(19304,x,2320.34,25.34+1.18*float(j),0.0,0.0,0.0);
+		PrMap_RoadPart(18762,154.15+7.50*float(side),2320.16,25.31,0.0,0.0,0.0,PM_CONCRETE,0xFFECDABD);
+	}
+	new board=PrMap_Add(19479,154.15,2320.22,25.36,270.0);
+	if (board!=INVALID_OBJECT_ID)
+		SetObjectMaterialText(board,"BONE COUNTY\nSTATE PRISON",0,OBJECT_MATERIAL_SIZE_512x256,"Arial",64,true,0xFFF9E5BB,0xFF303C3D,OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+	PrMap_Finish(PrMap_Add(18762,154.32,2320.73,20.23),PM_CONCRETE,0xFFD9C9AF);
+	for (new i; i<2; i++)
+		PrMap_RoadPart(987,171.35+11.98*float(i),2331.11,16.81,0.0,0.0,0.0);
+	PrMap_Add(1294,137.4,2319.9,22.1,0.0);
 	PrMap_Add(638,145.5,2319.55,18.22,90.0);
 	PrMap_Add(638,152.7,2319.55,18.19,90.0);
 }
@@ -920,9 +969,7 @@ static PrMap_Outside()
 		for (new j = 0; j < 3; j++)
 			PrMap_Finish(PrMap_Add(19476, x, 2330.478, 17.98 + 0.27 * float(j), 270.0), PM_STRIPE, 0xFFFFFFFF);
 	}
-	new sign = PrMap_Add(19482, 178.56, 2329.81, 20.56, 270.0);
-	if (sign != INVALID_OBJECT_ID)
-		SetObjectMaterialText(sign, "BASTION\nBONE COUNTY\nТЮРЬМА", 0, OBJECT_MATERIAL_SIZE_512x256, "Arial", 59, true, 0xFFFFCF85, 0xFF223644, OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+	PrMap_Gatehouse();
 }
 
 stock bool:PrMap_Build()
