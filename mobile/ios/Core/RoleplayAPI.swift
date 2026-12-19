@@ -493,6 +493,30 @@ struct WorldSnapshot: Decodable {
     }
 }
 
+// A state poll can resynchronise the action counter but cannot prove delivery.
+// Keep only a draft identity, never a copy of the message or its arguments.
+struct ChatDelivery {
+    private var uncertain: UUID?
+
+    static func ambiguous(_ error: Error) -> Bool {
+        guard let failure = error as? GameFailure else { return true }
+        return failure.code == 408 || failure.code >= 500
+    }
+
+    mutating func lostReply(for revision: UUID) { uncertain = revision }
+
+    func needsConfirmation(for revision: UUID) -> Bool { uncertain == revision }
+
+    func permits(_ revision: UUID, confirmation: UUID?) -> Bool {
+        if let confirmation { return confirmation == revision && uncertain == revision }
+        return uncertain != revision
+    }
+
+    mutating func accepted(_ revision: UUID) {
+        if uncertain == revision { uncertain = nil }
+    }
+}
+
 struct ChatComposition {
     private(set) var revision = UUID()
     var text = "" {

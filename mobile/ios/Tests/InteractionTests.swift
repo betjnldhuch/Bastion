@@ -3,6 +3,31 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testUnconfirmedChatRequiresExplicitRetryForSameDraft() {
+        var delivery = ChatDelivery()
+        let sent = UUID(), changed = UUID()
+        XCTAssertTrue(delivery.permits(sent, confirmation: nil))
+        delivery.lostReply(for: sent)
+        XCTAssertFalse(delivery.permits(sent, confirmation: nil))
+        XCTAssertTrue(delivery.permits(sent, confirmation: sent))
+        XCTAssertFalse(delivery.permits(changed, confirmation: sent))
+        XCTAssertTrue(delivery.permits(changed, confirmation: nil))
+        delivery.accepted(changed)
+        XCTAssertTrue(delivery.needsConfirmation(for: sent))
+        delivery.accepted(sent)
+        XCTAssertFalse(delivery.permits(sent, confirmation: sent))
+        XCTAssertFalse(delivery.needsConfirmation(for: sent))
+    }
+
+    func testChatDistinguishesMissingReplyFromRejection() {
+        XCTAssertTrue(ChatDelivery.ambiguous(URLError(.networkConnectionLost)))
+        XCTAssertTrue(ChatDelivery.ambiguous(URLError(.timedOut)))
+        for code in [400, 401, 403, 409, 429, 408, 500, 502, 504] {
+            let error = GameFailure(code: code, text: "", reason: nil)
+            XCTAssertEqual(ChatDelivery.ambiguous(error), code == 408 || code >= 500)
+        }
+    }
+
     func testChatAcknowledgementOnlyClearsSubmittedRevision() {
         var chat = ChatComposition()
         chat.text = "Привет"

@@ -15,7 +15,8 @@ final class RoleplaySession: ObservableObject {
     private var api: RoleplayAPI?
     private var token: String?
     private var generation = UUID()
-    private var needsRefresh = false
+    @Published private(set) var needsRefresh = false
+    @Published private(set) var chatDelivery = ChatDelivery()
 
     #if DEBUG && targetEnvironment(simulator)
     init() {
@@ -30,6 +31,7 @@ final class RoleplaySession: ObservableObject {
         let id = UUID()
         generation = id
         needsRefresh = false
+        chatDelivery = ChatDelivery()
         busy = true
         message = ""
         let api = RoleplayAPI(endpoint)
@@ -112,10 +114,11 @@ final class RoleplaySession: ObservableObject {
                                           row: row, accepted: accepted, text: text))
     }
     @discardableResult
-    func chat(_ input: String) async -> Bool {
+    func chat(_ input: String, revision: UUID? = nil, confirmation: UUID? = nil) async -> Bool {
         guard let state, state.spawned, state.dialog == nil,
               let text = ChatRequest.message(input) else { return false }
-        return await act("chat", ChatRequest(text: text, sequence: state.sequence + 1))
+        if let revision, !chatDelivery.permits(revision, confirmation: confirmation) { return false }
+        return await act("chat", ChatRequest(text: text, sequence: state.sequence + 1), chatRevision: revision)
     }
     private var nextAction: ContinuousClock.Instant?
     var readyForAction: Bool { !busy && (nextAction.map { $0 <= .now } ?? true) }
@@ -147,7 +150,7 @@ final class RoleplaySession: ObservableObject {
     }
 
     @discardableResult
-    private func act<Body: Encodable>(_ name: String, _ body: Body, neutral: Bool = false) async -> Bool {
+    private func act<Body: Encodable>(_ name: String, _ body: Body, neutral: Bool = false, chatRevision: UUID? = nil) async -> Bool {
         guard !busy, let api, let token, (active && recovery == .playing) || neutral else { return false }
         // A lost response can leave the server one sequence ahead. A different
         // action must never reuse that sequence and appear to have succeeded.
@@ -166,10 +169,14 @@ final class RoleplaySession: ObservableObject {
             let result = try await api.post(name, token: token, body: body, as: WorldSnapshot.self)
             guard generation == id else { return false }
             state = result
+            if let chatRevision { chatDelivery.accepted(chatRevision) }
             busy = false
             return true
         } catch {
             guard generation == id else { return false }
+            if let chatRevision, ChatDelivery.ambiguous(error) {
+                chatDelivery.lostReply(for: chatRevision)
+            }
             await handleFailure(error, operation: name, id: id)
             return false
         }
@@ -177,7 +184,7 @@ final class RoleplaySession: ObservableObject {
 
     private func handleFailure(_ error: Error, operation: String, id: UUID) async {
         defer { if generation == id { busy = false } }
-        if !(error is GameFailure) || (error as? GameFailure)?.code == 409 {
+        if ChatDelivery.ambiguous(error) || (error as? GameFailure)?.code == 409 {
             needsRefresh = true
         }
         guard let failure = error as? GameFailure, let api, let token,
@@ -918,6 +925,7 @@ private struct WorldButtonStyle: ButtonStyle {
 private struct GameChat: View {
     @ObservedObject var session: RoleplaySession
     @Binding var composition: ChatComposition
+    @State private var retryRevision: UUID?
     let close: () -> Void
     @AppStorage("ios.chatLines") private var chatLines = 10
     @AppStorage("ios.chatKeyboard") private var keyboard = 0
@@ -971,6 +979,11 @@ private struct GameChat: View {
             if let warning = input.warning {
                 Text(warning).font(.footnote).foregroundStyle(.orange)
                     .accessibilityIdentifier("chatWarning")
+            } else if session.chatDelivery.needsConfirmation(for: composition.revision) {
+                Text(session.needsRefresh ? "Нет подтверждения. Проверяем связь с сервером…" :
+                     "Ответ потерян. Перед повтором проверь чат или результат команды.")
+                    .font(.footnote).foregroundStyle(.orange)
+                    .accessibilityIdentifier("chatUnconfirmed")
             } else if !session.message.isEmpty {
                 Text(session.message).font(.footnote).foregroundStyle(.orange)
             }
@@ -992,22 +1005,42 @@ private struct GameChat: View {
                     .accessibilityIdentifier("chatCount")
                 Button(action: send) { Image(systemName: "paperplane.fill") }
                     .buttonStyle(.borderedProminent).accessibilityLabel("Отправить")
-                    .disabled(session.busy || sending || input.message == nil)
+                    .disabled(session.busy || session.needsRefresh || sending || input.message == nil)
             }
             if keyboard == 0 && !composing {
                 GameKeyboard(draft: $composition.text, russian: $russian, symbols: $symbols)
             }
         }.padding(.horizontal, 8).padding(.bottom, 8)
             .onAppear { composing = keyboard != 0 }
+            .alert("Отправить ещё раз?", isPresented: Binding(
+                get: { retryRevision != nil },
+                set: { if !$0 { retryRevision = nil } }
+            ), presenting: retryRevision) { revision in
+                Button("Отправить повторно") { submit(confirmation: revision) }
+                Button("Оставить черновик", role: .cancel) {}
+            } message: { _ in
+                Text("Сервер мог уже принять сообщение или выполнить команду. Повтор может продублировать действие.")
+            }
     }
 
     private func send() {
-        guard !sending, !session.busy, let text = ChatRequest.message(composition.text) else { return }
+        guard retryRevision == nil, !session.needsRefresh else { return }
+        if session.chatDelivery.needsConfirmation(for: composition.revision) {
+            retryRevision = composition.revision
+            return
+        }
+        submit(confirmation: nil)
+    }
+
+    private func submit(confirmation: UUID?) {
+        guard !sending, !session.busy, !session.needsRefresh,
+              session.chatDelivery.permits(composition.revision, confirmation: confirmation),
+              let text = ChatRequest.message(composition.text) else { return }
         let submitted = composition.revision
         sending = true
         Task {
             defer { sending = false }
-            if await session.chat(text), composition.acknowledge(submitted) {
+            if await session.chat(text, revision: submitted, confirmation: confirmation), composition.acknowledge(submitted) {
                 close()
             }
         }
