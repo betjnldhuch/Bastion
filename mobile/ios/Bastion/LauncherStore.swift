@@ -49,6 +49,12 @@ final class LauncherStore: ObservableObject {
 
     init() {
         catalog = cached("servers.ini", parser: ServerCatalog.init)
+        #if BASTION_FULL_CACHE && DEBUG && targetEnvironment(simulator)
+        if let run = LauncherProfile.run,
+           ProcessInfo.processInfo.environment["BASTION_UI_MOVED"] == run.uuidString {
+            catalog = ServerCatalog("server = Bastion Peace | 192.0.2.27 | 25015 | Новый адрес")
+        }
+        #endif
         overrides = ServerOverrides(saved: defaults.dictionary(forKey: overridesKey) as? [String: String] ?? [:],
                                     servers: servers)
         news = cached("news.txt", parser: Self.readNews) ?? []

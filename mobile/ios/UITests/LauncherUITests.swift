@@ -147,6 +147,27 @@ final class LauncherUITests: XCTestCase {
         reset.tap()
         XCTAssertFalse(reset.exists)
         check("station-reset")
+
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        let profile = app.launchEnvironment["BASTION_UI_RUN"]
+        app.launchEnvironment["BASTION_UI_MOVED"] = profile
+        app.launch()
+        let moved = app.buttons["server.192.0.2.27:25015"]
+        guard moved.waitForExistence(timeout: 60) else { return XCTFail("Не сменился каталог") }
+        XCTAssertTrue(moved.isSelected)
+        let enter = app.buttons["enterOnline"]
+        guard enter.waitForExistence(timeout: 120) else {
+            capture("cache-move-failure")
+            return XCTFail("После смены адреса кэш не восстановлен")
+        }
+        XCTAssertEqual(enter.label, "ИГРАТЬ")
+        XCTAssertFalse(install.exists)
+        capture("cache-moved")
+        enter.tap()
+        guard scene.waitForExistence(timeout: 90) else { return XCTFail("Не открыт вокзал после переноса") }
+        originalViewport = nil
+        check("station-moved")
     }
     #endif
 

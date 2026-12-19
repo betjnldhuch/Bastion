@@ -89,7 +89,7 @@ struct GameCacheStorage {
 
     // Called only on an empty installation. Keep the original usable if the
     // server address changes back or the candidate fails native indexing.
-    func stageInstalledPeace() -> UUID? {
+    func stageInstalledPeace<T>(validate: (UUID, URL) async throws -> T?) async rethrows -> T? {
         let files = FileManager.default
         let digest = GameCachePackage.peace.sha256
         let parent = root.deletingLastPathComponent()
@@ -101,7 +101,7 @@ struct GameCacheStorage {
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             return values?.isDirectory == true && values?.isSymbolicLink == false
         }
-        for name in names where name != root.lastPathComponent && name.utf8.count == 64 &&
+        for name in names.sorted() where name != root.lastPathComponent && name.utf8.count == 64 &&
             name.allSatisfy(\.isHexDigit) {
             let other = Self(root: parent.appendingPathComponent(name, isDirectory: true))
             guard directoryWithoutLink(other.root),
@@ -118,10 +118,17 @@ struct GameCacheStorage {
                     discard(staged)
                     continue
                 }
-                return staged
             } catch {
                 discard(staged)
-                return nil
+                if (error as? CocoaError)?.code == .fileWriteOutOfSpace { return nil }
+                continue
+            }
+            do {
+                if let result = try await validate(staged, directory(staged)) { return result }
+                discard(staged)
+            } catch {
+                discard(staged)
+                throw error
             }
         }
         return nil

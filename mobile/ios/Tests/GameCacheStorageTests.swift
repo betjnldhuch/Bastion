@@ -12,7 +12,7 @@ final class GameCacheStorageTests: XCTestCase {
         return cache
     }
 
-    func testPeaceAddressChangeReusesOnlyCommittedFullPackage() throws {
+    func testPeaceAddressChangeReusesOnlyCommittedFullPackage() async throws {
         let parent = try store().root
         let old = GameCacheStorage(root: parent.appendingPathComponent(String(repeating: "a", count: 64)))
         let new = GameCacheStorage(root: parent.appendingPathComponent(String(repeating: "b", count: 64)))
@@ -22,24 +22,41 @@ final class GameCacheStorageTests: XCTestCase {
         try files.createDirectory(at: old.directory(id), withIntermediateDirectories: true)
         let marker = old.directory(id).appendingPathComponent("model")
         try Data([1]).write(to: marker)
+        func checkUnavailable() async {
+            let item: UUID? = await new.stageInstalledPeace { key, _ in key }
+            XCTAssertNil(item)
+        }
         try old.commit(.archive(id))
-        XCTAssertNil(new.stageInstalledPeace())
+        await checkUnavailable()
         try old.commit(.archive(id, digest: String(repeating: "f", count: 64)))
-        XCTAssertNil(new.stageInstalledPeace())
+        await checkUnavailable()
         try old.commit(.archive(id, digest: digest))
         let pending = old.directory(UUID())
         try files.createDirectory(at: pending, withIntermediateDirectories: true)
         try new.prepare()
         try Data([2]).write(to: new.partial(digest))
-        XCTAssertNil(new.stageInstalledPeace())
+        await checkUnavailable()
         try new.discardDownload(digest)
-        let rejected = try XCTUnwrap(new.stageInstalledPeace())
-        new.discard(rejected)
+        let rejected: UUID? = await new.stageInstalledPeace { _, _ in nil }
+        XCTAssertNil(rejected)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: new.root.path), [])
         XCTAssertNil(try new.restore())
-        let copy = try XCTUnwrap(new.stageInstalledPeace())
+        let broken = GameCacheStorage(root: parent.appendingPathComponent(String(repeating: "0", count: 64)))
+        let badID = UUID()
+        try files.createDirectory(at: broken.directory(badID), withIntermediateDirectories: true)
+        try broken.commit(.archive(badID, digest: digest))
+        var checked = 0
+        let valid: UUID? = await new.stageInstalledPeace { key, url in
+            checked += 1
+            return files.fileExists(atPath: url.appendingPathComponent("model").path) ? key : nil
+        }
+        XCTAssertEqual(checked, 2)
+        let copy = try XCTUnwrap(valid)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: new.root.path), [copy.uuidString])
+        XCTAssertTrue(files.fileExists(atPath: broken.directory(badID).path))
         XCTAssertTrue(files.fileExists(atPath: pending.path))
         try new.commit(.archive(copy, digest: digest))
-        XCTAssertNil(new.stageInstalledPeace())
+        await checkUnavailable()
         XCTAssertEqual(try old.restore(), .archive(id, digest: digest))
         try files.removeItem(at: marker)
         XCTAssertEqual(try Data(contentsOf: new.directory(copy).appendingPathComponent("model")), Data([1]))

@@ -291,15 +291,19 @@ final class LocalMapSession: ObservableObject {
             throw CacheTransferError.response
         case .saved(let legacy):
             let existing = try storage.restore() ?? legacy.map(GameCacheStorage.Source.folder)
-            if existing == nil, reusePeace, let id = storage.stageInstalledPeace() {
-                staged = id
-                digest = GameCachePackage.peace.sha256
-                record = .archive(id, digest: digest)
-                url = storage.directory(id)
-                label = "Кэш Peace восстановлен"
-                break
+            guard let source = existing else {
+                guard reusePeace else { return nil }
+                return try await storage.stageInstalledPeace { (id: UUID, folder: URL) -> Opened? in
+                    if progress.isCancelled { throw CancellationError() }
+                    guard let reader = try? LocalMapReader(folder) else { return nil }
+                    let assets = await reader.assets
+                    if progress.isCancelled { throw CancellationError() }
+                    guard assets.readyWithTextures else { return nil }
+                    let hash = GameCachePackage.peace.sha256
+                    return Opened(reader: reader, assets: assets, label: "Кэш Peace восстановлен",
+                                  record: .archive(id, digest: hash), digest: hash)
+                }
             }
-            guard let source = existing else { return nil }
             switch source {
             case .archive(let id, let savedDigest):
                 digest = savedDigest
@@ -337,7 +341,7 @@ final class LocalMapSession: ObservableObject {
                 NSLocalizedDescriptionKey: "В кэше не найдены \(index.missing.joined(separator: ", "))."
             ])
         }
-        if (requireTextures || (staged != nil && digest == GameCachePackage.peace.sha256)) && !index.readyWithTextures {
+        if requireTextures && !index.readyWithTextures {
             throw NSError(domain: "Bastion.Cache", code: 3, userInfo: [
                 NSLocalizedDescriptionKey: "Не удалось подключить текстуры интерьеров и транспорта."
             ])
