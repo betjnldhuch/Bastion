@@ -477,6 +477,27 @@ final class LauncherUITests: XCTestCase {
         XCTAssertFalse(newer.isEnabled)
     }
 
+    // UIKit can report the new orientation before the buttons reach their
+    // final positions. Measure without relaxing any hit or size assertions.
+    private func settledFrames(_ app: XCUIApplication, _ controls: [XCUIElement],
+                               _ orientation: UIDeviceOrientation) -> [CGRect]? {
+        let deadline = Date().addingTimeInterval(6)
+        var last: [CGRect] = []
+        repeat {
+            let screen = app.frame
+            let sample = [screen] + controls.map { $0.frame }
+            if (orientation == .portrait ? screen.height > screen.width : screen.width > screen.height),
+               sample == last, sample.allSatisfy({ !$0.isEmpty && !$0.isInfinite }) {
+                return sample
+            }
+            last = sample
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        } while Date() < deadline
+        capture("rotation-timeout")
+        XCTFail("Не завершён поворот \(orientation.rawValue), размеры \(last)")
+        return nil
+    }
+
     func testGraphicsChoicesFitAfterRotation() {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = openLauncherWithNickname()
@@ -494,26 +515,8 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(target.isSelected)
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
-            // XCUITest can return successive buttons from different frames of
-            // the rotation animation. Wait for geometry only, never for a pass.
-            let deadline = Date().addingTimeInterval(6)
-            var last: [CGRect] = []
-            var stable: [CGRect]?
-            repeat {
-                let screen = app.frame
-                let sample = [screen] + choices.map { $0.frame }
-                if (orientation == .portrait ? screen.height > screen.width : screen.width > screen.height),
-                   sample == last {
-                    stable = sample
-                    break
-                }
-                last = sample
-                RunLoop.current.run(until: Date().addingTimeInterval(0.15))
-            } while Date() < deadline
-            guard let frames = stable, let screen = frames.first else {
-                capture("graphics-rotation-timeout")
-                return XCTFail("Геометрия настроек не стабилизировалась \(orientation.rawValue) \(last)")
-            }
+            guard let frames = settledFrames(app, choices, orientation),
+                  let screen = frames.first else { return }
             var previous = screen.minX
             for (choice, frame) in zip(choices, frames.dropFirst()) {
                 XCTAssertTrue(choice.isHittable)
@@ -527,6 +530,7 @@ final class LauncherUITests: XCTestCase {
             capture(orientation == .portrait ? "graphics-portrait" : "graphics-landscape")
         }
         XCUIDevice.shared.orientation = .portrait
+        guard settledFrames(app, choices, .portrait) != nil else { return }
         original?.tap()
         XCTAssertTrue(original?.isSelected == true)
     }
@@ -567,11 +571,17 @@ final class LauncherUITests: XCTestCase {
             if size == "L" {
                 XCUIDevice.shared.orientation = .landscapeLeft
                 let keys = app.descendants(matching: .any)
+                let controls = [menu, keys["drive.left"], keys["drive.right"], keys["drive.brake"], keys["drive.gas"]]
+                guard settledFrames(app, controls, .landscapeLeft) != nil else { return }
                 XCTAssertTrue(keys["drive.left"].isHittable)
                 XCTAssertTrue(keys["drive.gas"].isHittable)
                 XCTAssertFalse(keys["drive.right"].frame.intersects(keys["drive.brake"].frame))
                 capture("driver-large")
                 XCUIDevice.shared.orientation = .portrait
+                guard settledFrames(app, controls, .portrait) != nil else { return }
+                XCTAssertTrue(menu.isHittable)
+                XCTAssertTrue(keys["drive.gas"].isHittable)
+                capture("driver-portrait-return")
             }
         }
     }
