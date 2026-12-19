@@ -194,6 +194,7 @@ final class LocalMapSession: ObservableObject {
         let request = selection
         let preserveCompleteMap = assets?.ready == true
         let preserveTextures = assets?.readyWithTextures == true
+        let reusePeace = reader == nil && package == .peace
         do {
             let opened: Opened?
             if case .remote(let package) = input {
@@ -221,7 +222,7 @@ final class LocalMapSession: ObservableObject {
             } else {
                 opened = try await Task.detached(priority: .userInitiated) {
                     try await Self.index(input, storage: storage, progress: progress,
-                                         preserveCompleteMap: preserveCompleteMap)
+                                         preserveCompleteMap: preserveCompleteMap, reusePeace: reusePeace)
                 }.value
             }
             guard let opened, selection == request else { return }
@@ -274,7 +275,7 @@ final class LocalMapSession: ObservableObject {
     }
 
     private nonisolated static func index(_ input: Input, storage: GameCacheStorage, progress: Progress,
-                                          preserveCompleteMap: Bool, requireTextures: Bool = false,
+                                          preserveCompleteMap: Bool, reusePeace: Bool = false, requireTextures: Bool = false,
                                           verifiedDigest: String? = nil) async throws -> Opened? {
         var digest = verifiedDigest
         var record: GameCacheStorage.Source?
@@ -289,7 +290,16 @@ final class LocalMapSession: ObservableObject {
         case .remote:
             throw CacheTransferError.response
         case .saved(let legacy):
-            guard let source = try storage.restore() ?? legacy.map(GameCacheStorage.Source.folder) else { return nil }
+            let existing = try storage.restore() ?? legacy.map(GameCacheStorage.Source.folder)
+            if existing == nil, reusePeace, let id = storage.stageInstalledPeace() {
+                staged = id
+                digest = GameCachePackage.peace.sha256
+                record = .archive(id, digest: digest)
+                url = storage.directory(id)
+                label = "Кэш Peace восстановлен"
+                break
+            }
+            guard let source = existing else { return nil }
             switch source {
             case .archive(let id, let savedDigest):
                 digest = savedDigest
@@ -327,7 +337,7 @@ final class LocalMapSession: ObservableObject {
                 NSLocalizedDescriptionKey: "В кэше не найдены \(index.missing.joined(separator: ", "))."
             ])
         }
-        if requireTextures && !index.readyWithTextures {
+        if (requireTextures || (staged != nil && digest == GameCachePackage.peace.sha256)) && !index.readyWithTextures {
             throw NSError(domain: "Bastion.Cache", code: 3, userInfo: [
                 NSLocalizedDescriptionKey: "Не удалось подключить текстуры интерьеров и транспорта."
             ])

@@ -12,6 +12,40 @@ final class GameCacheStorageTests: XCTestCase {
         return cache
     }
 
+    func testPeaceAddressChangeReusesOnlyCommittedFullPackage() throws {
+        let parent = try store().root
+        let old = GameCacheStorage(root: parent.appendingPathComponent(String(repeating: "a", count: 64)))
+        let new = GameCacheStorage(root: parent.appendingPathComponent(String(repeating: "b", count: 64)))
+        let digest = GameCachePackage.peace.sha256
+        let id = UUID()
+        let files = FileManager.default
+        try files.createDirectory(at: old.directory(id), withIntermediateDirectories: true)
+        let marker = old.directory(id).appendingPathComponent("model")
+        try Data([1]).write(to: marker)
+        try old.commit(.archive(id))
+        XCTAssertNil(new.stageInstalledPeace())
+        try old.commit(.archive(id, digest: String(repeating: "f", count: 64)))
+        XCTAssertNil(new.stageInstalledPeace())
+        try old.commit(.archive(id, digest: digest))
+        let pending = old.directory(UUID())
+        try files.createDirectory(at: pending, withIntermediateDirectories: true)
+        try new.prepare()
+        try Data([2]).write(to: new.partial(digest))
+        XCTAssertNil(new.stageInstalledPeace())
+        try new.discardDownload(digest)
+        let rejected = try XCTUnwrap(new.stageInstalledPeace())
+        new.discard(rejected)
+        XCTAssertNil(try new.restore())
+        let copy = try XCTUnwrap(new.stageInstalledPeace())
+        XCTAssertTrue(files.fileExists(atPath: pending.path))
+        try new.commit(.archive(copy, digest: digest))
+        XCTAssertNil(new.stageInstalledPeace())
+        XCTAssertEqual(try old.restore(), .archive(id, digest: digest))
+        try files.removeItem(at: marker)
+        XCTAssertEqual(try Data(contentsOf: new.directory(copy).appendingPathComponent("model")), Data([1]))
+        XCTAssertEqual(try new.restore(), .archive(copy, digest: digest))
+    }
+
     func testPausedExtractionRestoresOldMapAndKeepsDownloadUntilCommit() throws {
         let cache = try store()
         let old = UUID(), incomplete = UUID(), next = UUID()

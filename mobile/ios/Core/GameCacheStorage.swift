@@ -66,7 +66,8 @@ struct GameCacheStorage {
         #endif
     }
 
-    func restore() throws -> Source? {
+    // Reading another server's record must never prune its in-flight install.
+    private func recordedSource() throws -> Source? {
         let source: Source?
         do {
             source = try JSONDecoder().decode(Source.self, from: Data(contentsOf: record))
@@ -77,8 +78,53 @@ struct GameCacheStorage {
             // swift-corelibs-foundation reports ENOENT directly on a fresh install.
             source = nil
         }
+        return source
+    }
+
+    func restore() throws -> Source? {
+        let source = try recordedSource()
         prune(keeping: source)
         return source
+    }
+
+    // Called only on an empty installation. Keep the original usable if the
+    // server address changes back or the candidate fails native indexing.
+    func stageInstalledPeace() -> UUID? {
+        let files = FileManager.default
+        let digest = GameCachePackage.peace.sha256
+        let parent = root.deletingLastPathComponent()
+        guard !files.fileExists(atPath: record.path),
+              !files.fileExists(atPath: partial(digest).path),
+              let names = try? files.contentsOfDirectory(atPath: parent.path) else { return nil }
+
+        func directoryWithoutLink(_ url: URL) -> Bool {
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            return values?.isDirectory == true && values?.isSymbolicLink == false
+        }
+        for name in names where name != root.lastPathComponent && name.utf8.count == 64 &&
+            name.allSatisfy(\.isHexDigit) {
+            let other = Self(root: parent.appendingPathComponent(name, isDirectory: true))
+            guard directoryWithoutLink(other.root),
+                  (try? other.validateDownload(other.record)) != nil,
+                  let source = try? other.recordedSource(),
+                  case .archive(let id, let saved) = source, saved == digest,
+                  directoryWithoutLink(other.directory(id)) else { continue }
+
+            let staged = UUID()
+            do {
+                try prepare()
+                try files.copyItem(at: other.directory(id), to: directory(staged))
+                guard try other.recordedSource() == source else {
+                    discard(staged)
+                    continue
+                }
+                return staged
+            } catch {
+                discard(staged)
+                return nil
+            }
+        }
+        return nil
     }
 
     func commit(_ source: Source) throws {
