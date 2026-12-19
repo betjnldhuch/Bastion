@@ -44,8 +44,48 @@ final class RoleplaySession: ObservableObject {
     @Published private(set) var sentChat = SentChatHistory()
 
     #if DEBUG && targetEnvironment(simulator)
-    // Only the offline station scenario has scripted action replies. Use the
+    // Only the offline simulator scenarios have scripted action replies. Use the
     // normal generation, delivery, draft and state handling after the request.
+    private var boardingRefresh: WorldSnapshot?
+
+    private func boardingReply(_ command: DriveRequest) -> (() async throws -> WorldSnapshot)? {
+        let env = ProcessInfo.processInfo.environment
+        guard let run = env["BASTION_UI_RUN"], env["BASTION_UI_BUS"] == run,
+              let state, let control = state.vehicleControl, command.sequence == state.sequence + 1,
+              let snapshot = env["BASTION_UI_WORLD"],
+              var json = (try? JSONSerialization.jsonObject(with: Data(snapshot.utf8))) as? [String: Any]
+        else { return nil }
+
+        let rejected = command.action == "enter_passenger" && control.passengerTarget == 46
+        let riding: Bool
+        switch (command.action, command.expectedVehicleID, control.vehicleID) {
+        case ("enter_passenger", 46?, nil) where rejected: riding = false
+        case ("enter_passenger", 47?, nil) where control.passengerTarget == 47: riding = true
+        case ("exit", nil, 47?): riding = false
+        default: return nil
+        }
+        var drive: [String: Any] = ["canEnter": false, "canEnterPassenger": !riding, "canControl": false]
+        if riding {
+            drive["vehicleID"] = 47
+            drive["seat"] = 1
+        } else {
+            drive["passengerTarget"] = 47
+        }
+        json["drive"] = drive
+        json["canMove"] = !riding
+        json["sequence"] = rejected ? state.sequence : command.sequence
+        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return { [weak self] in
+            try await Task.sleep(nanoseconds: 200_000_000)
+            let reply = try JSONDecoder().decode(WorldSnapshot.self, from: data)
+            if rejected {
+                self?.boardingRefresh = reply
+                throw GameFailure(code: 409, text: "Ближайшая машина изменилась. Выбери машину ещё раз.", reason: nil)
+            }
+            return reply
+        }
+    }
+
     private func stationReply<Body>(_ name: String, _ body: Body) -> WorldSnapshot? {
         let env = ProcessInfo.processInfo.environment
         guard api == nil, token == nil, let state, let run = env["BASTION_SKIN_CHECK"],
@@ -161,6 +201,13 @@ final class RoleplaySession: ObservableObject {
     }
 
     func poll() async {
+        #if DEBUG && targetEnvironment(simulator)
+        if active, !busy, needsRefresh, api == nil, token == nil, let fresh = boardingRefresh {
+            boardingRefresh = nil
+            acceptRefresh(fresh)
+            return
+        }
+        #endif
         guard active, !busy, let api, let token else { return }
         if case .paused = recovery { return }
         let id = generation
@@ -227,10 +274,14 @@ final class RoleplaySession: ObservableObject {
             request = { try await api.post(name, token: token, body: body, as: WorldSnapshot.self) }
         } else {
             #if DEBUG && targetEnvironment(simulator)
-            guard let reply = stationReply(name, body) else { return false }
-            request = {
-                try await Task.sleep(nanoseconds: 150_000_000)
-                return reply
+            if name == "drive", let drive = body as? DriveRequest, let reply = boardingReply(drive) {
+                request = reply
+            } else {
+                guard let reply = stationReply(name, body) else { return false }
+                request = {
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                    return reply
+                }
             }
             #else
             return false
@@ -1268,12 +1319,14 @@ struct RoleplayView: View {
                         Button(drive.driverTarget.map { "За руль · №\($0)" } ?? "За руль") {
                             request(.enter, cycle: cycle, target: drive.driverTarget)
                         }
+                            .id(drive.driverTarget)
                             .disabled(actions.pending || actionInFlight)
                     }
                     if drive.canEnterPassenger == true {
                         Button(drive.passengerTarget.map { "Пассажиром · G · №\($0)" } ?? "Пассажиром · G") {
                             request(.passenger, cycle: cycle, target: drive.passengerTarget)
                         }
+                            .id(drive.passengerTarget)
                             .disabled(actions.pending || actionInFlight)
                     }
                 }

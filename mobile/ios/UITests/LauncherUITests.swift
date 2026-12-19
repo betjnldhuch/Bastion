@@ -8,13 +8,14 @@ final class LauncherUITests: XCTestCase {
         add(image)
     }
 
-    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false) -> XCUIApplication {
+    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchEnvironment["BASTION_UI_CATALOG"] = "bundled"
         if let world { app.launchEnvironment["BASTION_UI_WORLD"] = world }
         let run = UUID().uuidString
         app.launchEnvironment["BASTION_UI_RUN"] = run
+        if buses { app.launchEnvironment["BASTION_UI_BUS"] = run }
         if checkSkins { app.launchEnvironment["BASTION_SKIN_CHECK"] = run }
         if recall { app.launchEnvironment["BASTION_UI_RECALL"] = "1" }
         app.launch()
@@ -533,6 +534,46 @@ final class LauncherUITests: XCTestCase {
         guard settledFrames(app, choices, .portrait) != nil else { return }
         original?.tap()
         XCTAssertTrue(original?.isSelected == true)
+    }
+
+    func testChangedBusNeedsNewTapAndExitRestoresWalking() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let snapshot = #"""
+        {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,
+         "virtualWorld":0,"interior":0,"sequence":5,"canMove":true,
+         "drive":{"canEnter":false,"canEnterPassenger":true,"passengerTarget":46,"canControl":false},
+         "vehicles":[{"id":46,"model":431,"x":1744.5,"y":-1862,"z":13.58,"angle":0,"occupied":true},
+                     {"id":47,"model":431,"x":1740.2,"y":-1862,"z":13.58,"angle":0,"occupied":true}],
+         "messages":[],"nearby":[]}
+        """#
+        let app = openLauncherWithNickname(world: snapshot, landscape: true, buses: true)
+        let enter = app.buttons["enterOnline"]
+        guard enter.waitForExistence(timeout: 8) else { return XCTFail("Нет входа") }
+        enter.tap()
+        let first = app.buttons["Пассажиром · G · №46"]
+        let second = app.buttons["Пассажиром · G · №47"]
+        let leave = app.buttons["Выйти из машины"]
+        let stick = app.descendants(matching: .any)["onlineStick"]
+        guard first.waitForExistence(timeout: 10) else { return XCTFail("Нет первого автобуса") }
+        first.tap()
+        guard second.waitForExistence(timeout: 8) else { return XCTFail("Нет нового выбора после отказа") }
+        XCTAssertFalse(first.exists)
+        XCTAssertFalse(leave.exists)
+        XCTAssertTrue(stick.isHittable)
+        capture("bus-reselect")
+        XCTAssertTrue(second.isEnabled)
+        second.tap()
+        guard leave.waitForExistence(timeout: 8) else { return XCTFail("Посадка не подтверждена") }
+        XCTAssertTrue(app.staticTexts["Место 1"].exists)
+        XCTAssertFalse(stick.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["drive.gas"].exists)
+        capture("bus-passenger")
+        leave.tap()
+        XCTAssertTrue(stick.waitForExistence(timeout: 8))
+        XCTAssertTrue(stick.isHittable)
+        XCTAssertFalse(leave.exists)
+        XCTAssertTrue(second.isEnabled)
+        capture("bus-exit")
     }
 
     func testDriverControlsResizeWithoutLeavingVehicle() {
