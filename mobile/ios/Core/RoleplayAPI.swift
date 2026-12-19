@@ -762,6 +762,29 @@ struct DriveInput {
     var idle: Bool { held.isEmpty }
 }
 
+struct BoardingState {
+    struct Step: Equatable {
+        let entering: Bool
+        let east, up, south: Double
+        var duration: Double { min(0.55, 0.30 + hypot(east, south) * 0.09) }
+    }
+
+    private var previous: (x: Double, y: Double, z: Double, vehicle: Int?, visible: Bool)?
+
+    mutating func update(x: Double, y: Double, z: Double, vehicle: Int?,
+                         visible: Bool, reset: Bool) -> Step? {
+        guard x.isFinite, y.isFinite, z.isFinite else { previous = nil; return nil }
+        defer { previous = (x, y, z, vehicle, visible) }
+        guard !reset, let p = previous, (vehicle == nil) != (p.vehicle == nil),
+              (vehicle == nil ? p.visible : visible) else { return nil }
+        let offset = Step(entering: vehicle != nil, east: p.x - x, up: p.z - z, south: y - p.y)
+        // The server permits entry within 3 m. Do not animate teleports or
+        // a vehicle appearing late in the streamed set as a door crossing.
+        guard abs(offset.up) <= 1.25, hypot(hypot(offset.east, offset.south), offset.up) <= 3.05 else { return nil }
+        return offset
+    }
+}
+
 struct WalkingPhase {
     enum Change: Equatable { case stand, step(Double) }
     private var previous: (Double, Double)?
@@ -823,6 +846,7 @@ struct WalkingPhase {
     }
 
     static func weight(_ index: Int, phase: Double, runBlend: Double = 0) -> Double {
+        guard (0..<16).contains(index) else { return 0 }
         let gap = abs(Double(index % 8) - phase * 8)
         let share = index < 8 ? 1 - runBlend : runBlend
         return share * max(0, 1 - min(gap, 8 - gap))

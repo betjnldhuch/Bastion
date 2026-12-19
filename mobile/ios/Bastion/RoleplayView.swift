@@ -1839,6 +1839,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var carPaint: [Int: VehiclePaint] = [:]
         private var playerSources: [ObjectIdentifier: SCNNode] = [:]
         private var strides: [ObjectIdentifier: WalkingPhase] = [:]
+        private var boarding: [ObjectIdentifier: BoardingState] = [:]
         private var previousWorld: Int?
         private var previousInterior: Int?
         private var previousDriver: Int?
@@ -1926,8 +1927,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 placedModels = selected
                 if let selected { scene.rootNode.addChildNode(selected) }
             }
-            let teleported = previousInterior != world.interior || previousWorld != world.virtualWorld ||
-                previousDriver != world.vehicleControl?.vehicleID || (previousPosition.map {
+            let sceneChanged = previousInterior != world.interior || previousWorld != world.virtualWorld
+            let teleported = sceneChanged || previousDriver != world.vehicleControl?.vehicleID || (previousPosition.map {
                 hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10
             } ?? true)
             previousWorld = world.virtualWorld
@@ -1966,8 +1967,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 camera.look(at: SCNVector3(0, resolved.focusHeight, 0))
             }
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
-            own.isHidden = driving
             walk(own, x: world.x, y: world.y, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil)
+            updateBody(own, x: world.x, y: world.y, z: world.z, vehicle: world.vehicleControl?.vehicleID,
+                       inside: driving, reset: sceneChanged, yaw: own.eulerAngles.y)
             var seen = Set<String>()
             for player in world.nearby {
                 guard let point = LocalWorldPoint(player: player, relativeTo: world),
@@ -1985,14 +1987,16 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
                 let insideCar = player.vehicleID.map { streamedIDs.contains($0) } ?? false
                 walk(node, x: player.x, y: player.y, reset: teleported, inVehicle: player.vehicleID != nil)
+                let crossing = updateBody(node, x: player.x, y: player.y, z: player.z ?? world.z,
+                                          vehicle: player.vehicleID, inside: insideCar, reset: sceneChanged,
+                                          yaw: PlayerOrientation.radians(player.heading) ?? node.eulerAngles.y)
                 SCNTransaction.begin()
-                SCNTransaction.animationDuration = teleported || existing == nil ? 0 : 0.20
+                SCNTransaction.animationDuration = teleported || existing == nil || crossing ? 0 : 0.20
                 node.position = target
                 if let heading = PlayerOrientation.radians(player.heading) {
                     let delta = heading-node.eulerAngles.y
                     node.eulerAngles.y += atan2(sin(delta),cos(delta))
                 }
-                node.childNode(withName:"body",recursively:false)?.isHidden = insideCar
                 node.childNode(withName:"plate",recursively:false)?.position.y = insideCar ? 2.2 : 1.05
                 SCNTransaction.commit()
             }
@@ -2000,6 +2004,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 if let node = others.removeValue(forKey: name) {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
                     strides.removeValue(forKey: ObjectIdentifier(node))
+                    boarding.removeValue(forKey: ObjectIdentifier(node))
                     node.removeFromParentNode()
                 }
             }
@@ -2045,11 +2050,72 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
+        @discardableResult
+        private func updateBody(_ node: SCNNode, x: Double, y: Double, z: Double,
+                                vehicle: Int?, inside: Bool, reset: Bool, yaw: Float) -> Bool {
+            let key = ObjectIdentifier(node)
+            let step = boarding[key, default: BoardingState()].update(
+                x: x, y: y, z: z, vehicle: vehicle, visible: inside, reset: reset)
+            guard let body = node.childNode(withName: "body", recursively: false) else { return false }
+            let actionKey = "seatTransition"
+            let active = body.action(forKey: actionKey) != nil
+            if !reset && step == nil && active && inside == (vehicle != nil) { return false }
+            if active { body.removeAction(forKey: actionKey) }
+            body.isHidden = inside && step == nil
+            guard let step else {
+                if active {
+                    body.position = SCNVector3Zero
+                    body.opacity = 1
+                    if let morph = body.childNode(withName: "stride", recursively: true)?.morpher,
+                       morph.targets.count > 16 { morph.setWeight(0, forTargetAt: 16) }
+                }
+                return false
+            }
+
+            // Animate the visual child only. Keep the network origin, camera
+            // and nameplate attached to the confirmed server position.
+            let delta = SCNVector3(Float(step.east), Float(step.up), Float(step.south))
+            // The new peer heading may not have been applied to its node yet.
+            let start = SCNVector3(cos(yaw) * delta.x - sin(yaw) * delta.z, delta.y,
+                                   sin(yaw) * delta.x + cos(yaw) * delta.z)
+            body.position = start
+            body.opacity = step.entering ? 1 : 0
+            let pose = SCNAction.customAction(duration: step.duration) { target, elapsed in
+                let t = min(1, Double(elapsed) / step.duration)
+                let progress = t * t * (3 - 2 * t)
+                let bend = step.entering ? progress : 1 - progress
+                let remaining = Float(1 - progress)
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
+                target.position = SCNVector3(start.x * remaining, start.y * remaining, start.z * remaining)
+                target.opacity = CGFloat(min(1, (1 - bend) * 3))
+                if let rig = target.childNode(withName: "stride", recursively: true)?.morpher,
+                   rig.targets.count > 16 {
+                    rig.setWeight(CGFloat(bend), forTargetAt: 16)
+                }
+                SCNTransaction.commit()
+            }
+            body.runAction(.sequence([pose, .run { target in
+                target.isHidden = step.entering
+                target.position = SCNVector3Zero
+                target.opacity = 1
+                if let rig = target.childNode(withName: "stride", recursively: true)?.morpher,
+                   rig.targets.count > 16 { rig.setWeight(0, forTargetAt: 16) }
+            }]), forKey: actionKey)
+            return true
+        }
+
         private func walk(_ node: SCNNode, x: Double, y: Double, reset: Bool, inVehicle: Bool) {
             let key = ObjectIdentifier(node)
             guard let change = strides[key, default: WalkingPhase()].update(x: x, y: y, reset: reset, inVehicle: inVehicle),
                   let part = node.childNode(withName: "stride", recursively: true),
                   let morph = part.morpher else { return }
+            if !inVehicle, let body = node.childNode(withName: "body", recursively: false),
+               body.action(forKey: "seatTransition") != nil {
+                body.removeAction(forKey: "seatTransition")
+                body.position = SCNVector3Zero
+                body.opacity = 1
+            }
             part.removeAction(forKey: "settle")
             let count = morph.targets.count
             guard case .step = change, let gait = strides[key] else {
@@ -2088,7 +2154,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard old == nil || playerSources[key] !== prototype else { return }
             let color = local ? UIColor(red: 0.79, green: 0.64, blue: 0.29, alpha: 1)
                               : UIColor(red: 0.22, green: 0.72, blue: 0.82, alpha: 1)
-            let body = prototype?.clone() ?? avatar(color: color)
+            let body = SCNNode()
+            body.addChildNode(prototype?.clone() ?? avatar(color: color))
             // SceneKit clones may share geometry. Keep player weights independent.
             if let part = body.childNode(withName: "stride", recursively: true),
                let targets = part.morpher?.targets {

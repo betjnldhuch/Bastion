@@ -121,6 +121,33 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(gait.runBlend, 0)
     }
 
+    func testBoardingOnlyOnConfirmedVehicleChange() throws {
+        var state = BoardingState()
+        XCTAssertNil(state.update(x: 2, y: 1, z: 3, vehicle: nil, visible: false, reset: false))
+        let entry = try XCTUnwrap(state.update(x: 1, y: 2, z: 3.2, vehicle: 7, visible: true, reset: false))
+        XCTAssertTrue(entry.entering)
+        XCTAssertEqual(entry.east, 1)
+        XCTAssertEqual(entry.south, 1)
+        XCTAssertEqual(entry.up, -0.2, accuracy: 1e-8)
+        XCTAssertNil(state.update(x: 1, y: 2, z: 3.2, vehicle: 7, visible: true, reset: false))
+        let exit = try XCTUnwrap(state.update(x: 2, y: 1, z: 3, vehicle: nil, visible: false, reset: false))
+        XCTAssertFalse(exit.entering)
+        XCTAssertEqual(exit.east, -entry.east)
+        XCTAssertEqual(exit.south, -entry.south)
+        XCTAssertEqual(WalkingPhase.weight(16, phase: 0, runBlend: 1), 0)
+    }
+
+    func testBoardingSkipsStreamingTeleportAndSceneChanges() {
+        var state = BoardingState()
+        XCTAssertNil(state.update(x: 0, y: 0, z: 0, vehicle: nil, visible: false, reset: false))
+        XCTAssertNil(state.update(x: 0, y: 0, z: 0, vehicle: 5, visible: false, reset: false))
+        XCTAssertNil(state.update(x: 0, y: 0, z: 0, vehicle: 5, visible: true, reset: false))
+        XCTAssertNil(state.update(x: 0, y: 0, z: 0, vehicle: 6, visible: true, reset: false))
+        XCTAssertNil(state.update(x: 12, y: 0, z: 0, vehicle: nil, visible: false, reset: false))
+        XCTAssertNil(state.update(x: 12, y: 0, z: 0, vehicle: 7, visible: true, reset: true))
+        XCTAssertNil(state.update(x: 12, y: 0, z: 2, vehicle: nil, visible: false, reset: false))
+    }
+
     func testPassengerExitDoesNotAnimateDoorOffset() {
         var gait = WalkingPhase()
         _ = gait.update(x: 0, y: 0, reset: false, now: 0)
