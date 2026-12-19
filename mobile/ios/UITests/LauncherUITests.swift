@@ -450,10 +450,29 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(target.isSelected)
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
-            let screen = app.frame
+            // XCUITest can return successive buttons from different frames of
+            // the rotation animation. Wait for geometry only, never for a pass.
+            let deadline = Date().addingTimeInterval(6)
+            var last: [CGRect] = []
+            var stable: [CGRect]?
+            repeat {
+                let screen = app.frame
+                let sample = [screen] + choices.map { $0.frame }
+                if (orientation == .portrait ? screen.height > screen.width : screen.width > screen.height),
+                   sample == last {
+                    stable = sample
+                    break
+                }
+                last = sample
+                RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            } while Date() < deadline
+            guard let frames = stable, let screen = frames.first else {
+                capture("graphics-rotation-timeout")
+                return XCTFail("Геометрия настроек не стабилизировалась \(orientation.rawValue) \(last)")
+            }
             var previous = screen.minX
-            for choice in choices {
-                let frame = choice.frame
+            for (choice, frame) in zip(choices, frames.dropFirst()) {
+                XCTAssertTrue(choice.isHittable)
                 XCTAssertGreaterThanOrEqual(frame.minX, previous - 1)
                 XCTAssertLessThanOrEqual(frame.maxX, screen.maxX + 1)
                 XCTAssertGreaterThanOrEqual(frame.width, 43)
