@@ -424,6 +424,24 @@ struct VehiclePaint: Equatable {
     }
 }
 
+// All distances below are in camera space. Keep the anchor over its player
+// even at an edge. A player outside the frame must not leave a floating tag.
+struct NameplateFit {
+    let scale: Float
+    let shift: Float
+
+    init?(x: Float, depth: Float, aspect: Float, verticalFOV: Float, width: Float) {
+        guard x.isFinite, depth > 0.05, aspect > 0, verticalFOV > 0, verticalFOV < 180,
+              width.isFinite, width > 0 else { return nil }
+        let edge = depth * tan(verticalFOV * .pi / 360) * aspect
+        guard edge.isFinite, abs(x) < edge else { return nil }
+        let size = min(Float(0.28), 1.6 * edge / width)
+        let limit = max(0, edge * 0.96 - size * width / 2)
+        scale = size
+        shift = min(limit, max(-limit, x)) - x
+    }
+}
+
 #if canImport(SceneKit)
 import SceneKit
 import simd

@@ -1078,15 +1078,17 @@ struct RoleplayView: View {
         let destination = guidance?.active(in: world) ?? .gps
         let waypoint = destination.waypoint(in: world)
         return ZStack {
-            OnlineWorldViewport(world: world, freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
-                                orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
-                                region: localMap.visibleRegion(for: world), models: localMap.models)
-                .ignoresSafeArea()
-                .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
-                    .updating($cameraGestureActive) { _, active, _ in active = true },
-                    including: followCamera ? .all : .subviews)
-                .id(session.viewID)
-                .id(followCamera)
+            GeometryReader { frame in
+                OnlineWorldViewport(world: world, aspect: Float(frame.size.width / max(1, frame.size.height)),
+                                    freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
+                                    orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
+                                    region: localMap.visibleRegion(for: world), models: localMap.models)
+                    .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
+                        .updating($cameraGestureActive) { _, active, _ in active = true },
+                        including: followCamera ? .all : .subviews)
+                    .id(session.viewID)
+                    .id(followCamera)
+            }.ignoresSafeArea()
             VStack(spacing: 6) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
@@ -2612,6 +2614,7 @@ private final class StationCameraView: SCNView {
 
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
+    let aspect: Float
     let freeCamera: FreeCameraView
     let followCamera: Bool
     let gestureHeading: Double?
@@ -2649,7 +2652,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
 
     func updateUIView(_ uiView: SCNView, context: Context) {
         rendering.apply(to: uiView)
-        context.coordinator.update(world, gestureHeading: gestureHeading, orbit: orbit, zoom: zoom, region: region, models: models)
+        context.coordinator.update(world, aspect: aspect, gestureHeading: gestureHeading, orbit: orbit, zoom: zoom, region: region, models: models)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
             uiView.isAccessibilityElement = true
@@ -2687,6 +2690,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             scene.background.contents = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
             camera.camera = SCNCamera()
             camera.camera?.usesOrthographicProjection = !followCamera
+            camera.camera?.projectionDirection = .vertical
             camera.camera?.fieldOfView = 65
             if followCamera { camera.camera?.zNear = 0.05 }
             camera.camera?.orthographicScale = 15
@@ -2791,7 +2795,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
         }
 
-        func update(_ world: WorldSnapshot, gestureHeading: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
+        func update(_ world: WorldSnapshot, aspect: Float, gestureHeading: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
             let origin = -SceneMotion.position(x: world.x, y: world.y, z: world.z)
             SCNTransaction.begin()
@@ -2899,8 +2903,22 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 SCNTransaction.animationDuration = motion.actorDuration(new: existing == nil, jump: jumped, boarding: crossing)
                 if node.simdPosition != target { node.simdPosition = target }
                 PlayerOrientation.turn(node, to: peerYaw)
-                plate?.position.y = insideCar ? 2.2 : 1.05
+                let tagHeight: Float = insideCar ? 2.2 : 1.05
+                plate?.position.y = tagHeight
                 SCNTransaction.commit()
+                if followCamera, let plate, let lens = camera.camera, let text = plate.geometry {
+                    let anchor = camera.simdConvertPosition(target + SIMD3<Float>(0, tagHeight, 0), from: nil)
+                    let bounds = text.boundingBox
+                    if let fit = NameplateFit(x: anchor.x, depth: -anchor.z, aspect: aspect,
+                                              verticalFOV: Float(lens.fieldOfView), width: bounds.max.x - bounds.min.x) {
+                        let offset = node.simdConvertVector(SIMD3<Float>(fit.shift, 0, 0), from: camera)
+                        plate.simdPosition = SIMD3<Float>(offset.x, tagHeight, offset.z)
+                        plate.simdScale = SIMD3<Float>(repeating: fit.scale)
+                        plate.isHidden = false
+                    } else {
+                        plate.isHidden = true
+                    }
+                }
             }
             for name in Array(others.keys) where !seen.contains(name) {
                 if let node = others.removeValue(forKey: name) {

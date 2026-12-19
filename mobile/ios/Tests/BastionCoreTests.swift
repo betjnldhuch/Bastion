@@ -11,6 +11,27 @@ import Glibc
 #endif
 
 final class BastionCoreTests: XCTestCase {
+    func testNameplateTracksEdgesAndRestoresAfterRotation() throws {
+        func fit(_ x: Float, _ aspect: Float, width: Float = 6) -> NameplateFit? {
+            NameplateFit(x: x, depth: 4, aspect: aspect, verticalFOV: 90, width: width)
+        }
+        let left = try XCTUnwrap(fit(-1.9, 0.5))
+        let right = try XCTUnwrap(fit(1.9, 0.5))
+        XCTAssertGreaterThan(left.shift, 0)
+        XCTAssertEqual(left.shift, -right.shift, accuracy: 0.0001)
+        XCTAssertLessThan(1.9 + right.shift + 3 * right.scale, 2)
+        let wide = try XCTUnwrap(fit(1.9, 2))
+        XCTAssertEqual(wide.shift, 0)
+        XCTAssertEqual(wide.scale, 0.28)
+        let long = try XCTUnwrap(fit(0, 0.5, width: 30))
+        XCTAssertLessThan(long.scale * 30, 4)
+        XCTAssertNil(fit(-2.1, 0.5))
+        XCTAssertNil(fit(2.1, 0.5))
+        XCTAssertNil(fit(.nan, 1))
+        XCTAssertNil(fit(0, 0))
+        XCTAssertNil(NameplateFit(x: 0, depth: -1, aspect: 1, verticalFOV: 65, width: 5))
+    }
+
     func testDistantRadarMarkersPreserveBearing() {
         let east = BastionMapProjection.radarOffset(dx: 800, dy: -100, halfWidth: 80, halfHeight: 50)
         XCTAssertEqual(east.x, 80)
