@@ -489,8 +489,8 @@ void Model::preparePedestrian() {
     // Convert standing bind poses to +Z up, +Y forward before the common
     // world-to-SceneKit transform. Rotate only roots, keeping child joints local.
     const bool xUp = extent[0] > extent[1];
-    if (std::max(extent[0],extent[1]) <= extent[2]) return;
-    for (auto& frame : frames) if (frame.parent < 0) {
+    const bool rotate = std::max(extent[0],extent[1]) > extent[2];
+    for (auto& frame : frames) if (rotate && frame.parent < 0) {
         auto& a = frame.axes;
         for (int i=0; i<12; i+=3) {
             const float x=a[i], y=a[i+1], z=a[i+2];
@@ -499,6 +499,26 @@ void Model::preparePedestrian() {
             a[i+2] = xUp ?  x :  y;
         }
     }
+
+    // The walking sector reports the player origin one metre above ground.
+    // Compose the height row through the joint chain, including translations.
+    // Offset every root equally so attachments and running lift stay intact.
+    std::array<float,4> height{0,0,1,0};
+    std::vector<int> chain;
+    for (int f=int(body.frame); f>=0; f=frames[f].parent) chain.push_back(f);
+    for (auto it=chain.rbegin(); it!=chain.rend(); ++it) {
+        const auto& a=frames[*it].axes;
+        const auto row=height;
+        for (int j=0; j<4; ++j)
+            height[j]=row[0]*a[j*3]+row[1]*a[j*3+1]+row[2]*a[j*3+2];
+        height[3]+=row[3];
+    }
+    float bottom=std::numeric_limits<float>::infinity();
+    for (const auto& p:points)
+        bottom=std::min(bottom,height[0]*p[0]+height[1]*p[1]+height[2]*p[2]+height[3]);
+    const float shift=-1.f-bottom;
+    if (std::abs(shift)>0.00001f && std::abs(shift)<=0.25f)
+        for (auto& frame:frames) if (frame.parent<0) frame.axes[11]+=shift;
 }
 
 void Model::prepareVehicle() {
@@ -510,6 +530,13 @@ void Model::prepareVehicle() {
             (rgb == 0x00ffc8 || rgb == 0xb9ff00 || rgb == 0xffaf00 || rgb == 0xff3c00)) {
             // These colors select a light, while its visible color is in the atlas.
             c = {255,255,255,c[3]};
+        }
+        // Peace has only two network colours. Use the same pair for the
+        // additional opaque body masks, never for glass or light atlases.
+        if (c[3] == 255 && (part.texture.empty() || part.texture == "vehiclegrunge256" ||
+                            part.texture == "vehiclegeneric256" || part.texture == "remapcamperbody256")) {
+            if (rgb == 0x00ffff) { part.paintSlot=1; c = {42, 77, 111, 255}; }
+            if (rgb == 0xff00ff && part.texture.empty()) { part.paintSlot=2; c = {225, 176, 82, 255}; }
         }
         switch (rgb) {
             case 0x3cff00: part.paintSlot=1; c = {42, 77, 111, c[3]}; break;

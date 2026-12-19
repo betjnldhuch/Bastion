@@ -3,20 +3,99 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testReadingChatSurvivesRollingHistoryAndReturnsToLatest() {
+        let initial = (1...24).map { ChatLine("Строка \($0)") }
+        let updated = Array(initial.dropFirst(2)) + [ChatLine("Повтор"), ChatLine("Повтор")]
+        for limit in [10, 15, 20] {
+            var window = ChatWindow()
+            let visible = window.rows(initial, limit: limit)
+            XCTAssertEqual(visible.count, limit)
+            XCTAssertEqual(visible.last?.plain, "Строка 24")
+            window.pin(visible)
+            XCTAssertFalse(window.hasUpdates(initial, limit: limit))
+            window.pin(updated)
+            XCTAssertEqual(window.rows(updated, limit: limit), visible)
+            XCTAssertTrue(window.hasUpdates(updated, limit: limit))
+            window.follow()
+            XCTAssertFalse(window.readingHistory)
+            XCTAssertFalse(window.hasUpdates(updated, limit: limit))
+            XCTAssertEqual(window.rows(updated, limit: limit), Array(updated.suffix(limit)))
+        }
+    }
+
+    func testChatStyleCompatibilityAndNicknameBoundary() throws {
+        let messages = ["Тест{00ff00}!", "Иван: Привет: мир", "Без цвета"]
+        let base: [String: Any] = ["nick": "Ivan_Petrov", "spawned": true, "sequence": 1,
+                                   "x": 1, "y": 2, "z": 3, "nearby": [], "messages": messages]
+        func history(_ styles: [Any]?) throws -> [ChatLine] {
+            var payload = base
+            payload["messageStyles"] = styles
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            return try JSONDecoder().decode(WorldSnapshot.self, from: data).chatHistory
+        }
+        let legacy = try history(nil)
+        let orange: [String: Any] = ["rgb": 0xff8000, "nickOnly": false]
+        let blue: [String: Any] = ["rgb": 0x0000ff, "nickOnly": true]
+        XCTAssertEqual(try history([orange]), legacy)
+        let current = try history([orange, blue, NSNull()])
+        XCTAssertEqual(current.map(\.plain), legacy.map(\.plain))
+        guard current.count == 3 else { return XCTFail("Пропали сообщения") }
+        XCTAssertEqual(current[0].runs, [.init(text: "Тест", rgb: 0xff8000), .init(text: "!", rgb: 0x00ff00)])
+        XCTAssertEqual(current[1].runs, [.init(text: "Иван", rgb: 255), .init(text: ": Привет: мир", rgb: nil)])
+        XCTAssertEqual(current[2], ChatLine("Без цвета"))
+    }
+
+    func testInlineChatColorsPreserveTextAndResetBetweenMessages() {
+        let line = ChatLine("Иван: {Ff8000}Привет{ffffff}{00FF00} мир!{123456}")
+        XCTAssertEqual(line.plain, "Иван: Привет мир!")
+        XCTAssertEqual(line.runs, [
+            .init(text: "Иван: ", rgb: nil),
+            .init(text: "Привет", rgb: 0xff8000),
+            .init(text: " мир!", rgb: 0x00ff00)
+        ])
+        XCTAssertTrue(ChatLine("{ffffff}").runs.isEmpty)
+        XCTAssertTrue(ChatLine("").runs.isEmpty)
+        let invalid = "{+12345} {123} {AABBCCDD} {abcdeG} {00000"
+        XCTAssertEqual(ChatLine(invalid).runs, [.init(text: invalid, rgb: nil)])
+        XCTAssertEqual(ChatLine("ё{000000}🌍").runs.last, .init(text: "🌍", rgb: 0))
+    }
+
     func testUnconfirmedChatRequiresExplicitRetryForSameDraft() {
         var delivery = ChatDelivery()
-        let sent = UUID(), changed = UUID()
+        let sent = ChatAttempt(UUID(), "/gps"), changed = ChatAttempt(UUID(), "/stats")
         XCTAssertTrue(delivery.permits(sent, confirmation: nil))
         delivery.lostReply(for: sent)
         XCTAssertFalse(delivery.permits(sent, confirmation: nil))
-        XCTAssertTrue(delivery.permits(sent, confirmation: sent))
-        XCTAssertFalse(delivery.permits(changed, confirmation: sent))
+        XCTAssertTrue(delivery.permits(sent, confirmation: sent.revision))
+        XCTAssertFalse(delivery.permits(changed, confirmation: sent.revision))
         XCTAssertTrue(delivery.permits(changed, confirmation: nil))
         delivery.accepted(changed)
         XCTAssertTrue(delivery.needsConfirmation(for: sent))
         delivery.accepted(sent)
-        XCTAssertFalse(delivery.permits(sent, confirmation: sent))
+        XCTAssertFalse(delivery.permits(sent, confirmation: sent.revision))
         XCTAssertFalse(delivery.needsConfirmation(for: sent))
+    }
+
+    func testRetypedMessageStillNeedsFreshConfirmationAfterLostReply() {
+        var draft = ChatComposition()
+        var delivery = ChatDelivery()
+        draft.text = "/me Ёж"
+        let first = draft.attempt
+        delivery.lostReply(for: first)
+        draft.text = "/gps"
+        XCTAssertTrue(delivery.permits(draft.attempt, confirmation: nil))
+        delivery.lostReply(for: draft.attempt)
+        draft.text = "  /me Е\u{308}ж  "
+        XCTAssertFalse(draft.acknowledge(first.revision))
+        XCTAssertFalse(delivery.permits(draft.attempt, confirmation: nil))
+        XCTAssertFalse(delivery.permits(draft.attempt, confirmation: first.revision))
+        XCTAssertTrue(delivery.permits(draft.attempt, confirmation: draft.revision))
+        delivery.accepted(draft.attempt)
+        XCTAssertFalse(delivery.needsConfirmation(for: first))
+        draft.text = "/gps"
+        XCTAssertTrue(delivery.needsConfirmation(for: draft.attempt))
+        draft.text = " "
+        XCTAssertFalse(delivery.permits(draft.attempt, confirmation: nil))
     }
 
     func testChatDistinguishesMissingReplyFromRejection() {
@@ -26,6 +105,117 @@ final class InteractionTests: XCTestCase {
             let error = GameFailure(code: code, text: "", reason: nil)
             XCTAssertEqual(ChatDelivery.ambiguous(error), code == 408 || code >= 500)
         }
+    }
+
+    func testChatEditsAtCaretAndKeepsRevisionWhenOnlyMoving() {
+        var draft = ChatComposition()
+        draft.text = "/gs"
+        let before = draft.revision
+        draft.russian = false
+        draft.moveCursor(left: true)
+        XCTAssertEqual(draft.revision, before)
+        XCTAssertEqual(draft.selection, NSRange(location: 2, length: 0))
+        draft.replaceSelection(with: "p")
+        XCTAssertEqual(draft.text, "/gps")
+        XCTAssertFalse(draft.acknowledge(before))
+        draft.eraseBackward()
+        XCTAssertEqual(draft.text, "/gs")
+        draft.moveCursor(left: false)
+        draft.moveCursor(left: false)
+        XCTAssertEqual(draft.selection, NSRange(location: 3, length: 0))
+        draft.select(NSRange(location: 1, length: 2))
+        draft.replaceSelection(with: "help")
+        XCTAssertEqual(draft.text, "/help")
+        XCTAssertEqual(draft.selection, NSRange(location: 5, length: 0))
+        draft.select(NSRange(location: 1, length: 4))
+        draft.eraseBackward()
+        XCTAssertEqual(draft.text, "/")
+        XCTAssertEqual(draft.suggestions, RoleplayShortcut.allCases)
+        let revision = draft.revision
+        draft.moveCursor(left: true)
+        draft.eraseBackward()
+        XCTAssertEqual(draft.revision, revision)
+        XCTAssertEqual(draft.text, "/")
+        XCTAssertTrue(draft.acknowledge(revision))
+        XCTAssertFalse(draft.russian)
+        XCTAssertEqual(draft.selection, NSRange(location: 0, length: 0))
+    }
+
+    func testChatCursorUsesWholeCharactersWithUTF16Selection() {
+        var draft = ChatComposition()
+        draft.text = "Ае\u{308}🚗Б"
+        draft.moveCursor(left: true)
+        XCTAssertEqual(draft.selection.location, 5)
+        draft.select(NSRange(location: 2, length: 0))
+        XCTAssertEqual(draft.selection.location, 5)
+        draft.select(NSRange(location: 4, length: 0))
+        XCTAssertEqual(draft.selection.location, 5)
+        draft.eraseBackward()
+        XCTAssertEqual(draft.text, "АёБ")
+        XCTAssertEqual(draft.selection.location, 3)
+        draft.eraseBackward()
+        XCTAssertEqual(draft.text, "АБ")
+        draft.replaceSelection(with: "ё")
+        XCTAssertEqual(draft.text, "АёБ")
+        draft.select(NSRange(location: 0, length: 2))
+        draft.moveCursor(left: false)
+        XCTAssertEqual(draft.selection, NSRange(location: 2, length: 0))
+    }
+
+    func testSentChatRecallRestoresDraftAndSelectedCyrillicText() {
+        var history = SentChatHistory()
+        history.record("На вокзале")
+        history.record("/gps")
+        var draft = ChatComposition()
+        draft.text = "Привет, мир"
+        draft.select(NSRange(location: 8, length: 3))
+        let original = draft.revision
+        draft.older(history)
+        XCTAssertEqual(draft.text, "/gps")
+        history.record("Ответ пришёл позднее")
+        draft.older(history)
+        XCTAssertEqual(draft.text, "На вокзале")
+        XCTAssertFalse(draft.canRecallOlder(history))
+        draft.newer()
+        XCTAssertEqual(draft.text, "/gps")
+        draft.newer()
+        XCTAssertFalse(draft.browsing)
+        XCTAssertFalse(draft.acknowledge(original))
+        XCTAssertEqual(draft.selection, NSRange(location: 8, length: 3))
+        draft.replaceSelection(with: "друг")
+        XCTAssertEqual(draft.text, "Привет, друг")
+        draft.older(history)
+        draft.replaceSelection(with: "!")
+        draft.newer()
+        XCTAssertEqual(draft.text, "Ответ пришёл позднее!")
+        XCTAssertEqual(history.messages.first, "Ответ пришёл позднее")
+    }
+
+    func testSentHistoryBoundsAndExcludesSensitiveCommands() {
+        var history = SentChatHistory()
+        for index in 0..<12 { history.record("Строка " + String(index)) }
+        history.record("  Строка 11 ")
+        for text in [" /login test", "/password", "/gps 123", "/unknown", "", "🚗"] {
+            history.record(text)
+        }
+        XCTAssertEqual(history.messages.count, 10)
+        XCTAssertEqual(history.messages.last, "Строка 2")
+        XCTAssertEqual(history.messages.first, "Строка 11")
+        history.record("/GPS")
+        XCTAssertEqual(history.messages.first, "/GPS")
+        XCTAssertEqual(history.messages.count, 10)
+    }
+
+    func testDelayedAckDoesNotOwnReopenedChat() {
+        var draft = ChatComposition()
+        draft.opened()
+        draft.text = "У вокзала"
+        let submitted = draft.revision
+        let previous = draft.presentation
+        draft.opened()
+        XCTAssertTrue(draft.acknowledge(submitted))
+        XCTAssertTrue(draft.text.isEmpty)
+        XCTAssertNotEqual(previous, draft.presentation)
     }
 
     func testChatAcknowledgementOnlyClearsSubmittedRevision() {
@@ -48,6 +238,12 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(chat.suggestions, RoleplayShortcut.allCases)
         chat.text = "/GP"
         XCTAssertEqual(chat.suggestions, [.gps])
+        for option in [RoleplayShortcut.jobs, .skills, .rules, .time] {
+            chat.text = String(option.rawValue.dropLast()).uppercased()
+            XCTAssertEqual(chat.suggestions, [option])
+            chat.text = option.rawValue
+            XCTAssertTrue(chat.suggestions.isEmpty)
+        }
         for value in ["", "текст /g", "/gps", "/gps 12", "/pas ", "/неизвестно", "/help\n"] {
             chat.text = value
             XCTAssertTrue(chat.suggestions.isEmpty)
@@ -228,6 +424,28 @@ final class InteractionTests: XCTestCase {
         return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
     }
 
+    func testQuickCommandsShareChatRetryWithoutSwitchingVehicles() throws {
+        let driver = try snapshot(car: 17)
+        let command = QuickCommand(.engine, world: driver, cycle: UUID())
+        XCTAssertTrue(command.valid(in: driver))
+        XCTAssertFalse(command.valid(in: try snapshot(car: 18)))
+        XCTAssertFalse(command.valid(in: try snapshot(car: 17, seat: 1)))
+        XCTAssertFalse(command.valid(in: try snapshot(world: 2, car: 17)))
+        XCTAssertFalse(command.valid(in: try snapshot(interior: 1, car: 17)))
+        XCTAssertFalse(command.valid(in: try snapshot()))
+        var delivery = ChatDelivery()
+        delivery.lostReply(for: command.attempt)
+        XCTAssertFalse(delivery.permits(ChatAttempt(UUID(), " /engine "), confirmation: nil))
+        let retry = QuickCommand(.engine, world: driver, cycle: command.cycle)
+        XCTAssertFalse(delivery.permits(retry.attempt, confirmation: command.id))
+        XCTAssertTrue(delivery.permits(retry.attempt, confirmation: retry.id))
+        delivery.lostReply(for: ChatAttempt(UUID(), "/gps"))
+        for item in RoleplayShortcut.allCases {
+            let option = QuickCommand(.shortcut(item), world: driver, cycle: command.cycle)
+            XCTAssertEqual(delivery.needsConfirmation(for: option.attempt), item == .gps)
+        }
+    }
+
     func testOneTapSurvivesMovementAndIsConsumedBeforeSending() throws {
         let world = try snapshot()
         var actions = WorldActionQueue()
@@ -249,16 +467,49 @@ final class InteractionTests: XCTestCase {
         actions.enqueue(.key(.no), in: world, now: 2)
         actions.cancel()
         XCTAssertNil(actions.take(in: world, now: 2.1))
-        for stale in try [snapshot(world: 2), snapshot(interior: 4), snapshot(spawned: false),
-                          snapshot(canKey: false), snapshot(car: 44)] {
+        let changed = try [snapshot(world: 2), snapshot(interior: 4), snapshot(spawned: false),
+                           snapshot(canKey: false), snapshot(car: 44)]
+        for stale in changed {
             actions.enqueue(.key(.secondary), in: world, now: 3)
             XCTAssertNil(actions.take(in: stale, now: 3.1))
             XCTAssertFalse(actions.pending)
         }
     }
 
+    func testPassengerEjectionClearsQueuedExitAndWaitsForWalkingPermission() throws {
+        let seated = try snapshot(car: 12, seat: 1, canEnter: false)
+        func afterExit(canMove: Bool) throws -> WorldSnapshot {
+            let json = """
+            {"nick":"Ivan_Petrov","x":0,"y":0,"z":1000,"spawned":true,
+             "virtualWorld":0,"interior":0,"sequence":6,"messages":[],"nearby":[],
+             "canMove":\(canMove),"drive":{"canEnter":false,"canControl":false,
+             "vehicleID":null,"seat":null,"canEnterPassenger":true,"passengerTarget":12}}
+            """
+            return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+        }
+        let waiting = try afterExit(canMove: false)
+        let free = try afterExit(canMove: true)
+        var queue = WorldActionQueue()
+        queue.enqueue(.exit, in: seated, now: 1)
+        XCTAssertTrue(queue.pending)
+        XCTAssertEqual(MovementContext(seated).mode, .none)
+        XCTAssertEqual(MovementContext(waiting).mode, .none)
+        XCTAssertNil(queue.take(in: free, now: 1.1))
+        XCTAssertFalse(queue.blocksMovement(sending: nil))
+        XCTAssertEqual(MovementContext(free).mode, .walk)
+        XCTAssertFalse(WorldAction.exit.available(in: free))
+        XCTAssertFalse(WorldAction.engine.available(in: free))
+        XCTAssertTrue(WorldAction.passenger.available(in: free))
+        XCTAssertFalse(MovementContext(free).accepts(seated, playing: true))
+    }
+
     func testDriverAndPassengerHaveDifferentActions() throws {
         let walking = try snapshot(), driver = try snapshot(car: 5), rider = try snapshot(car: 5, seat: 1)
+        XCTAssertEqual(InteractionKey.shortcut(in: walking), .alt)
+        XCTAssertEqual(InteractionKey.shortcut(in: driver), .horn)
+        XCTAssertNil(InteractionKey.shortcut(in: rider))
+        XCTAssertNil(InteractionKey.shortcut(in: try snapshot(canKey: false)))
+        XCTAssertNil(InteractionKey.shortcut(in: try snapshot(spawned: false)))
         XCTAssertTrue(WorldAction.key(.alt).available(in: walking))
         XCTAssertFalse(WorldAction.key(.horn).available(in: walking))
         XCTAssertFalse(WorldAction.exit.available(in: walking))
@@ -275,6 +526,106 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(WorldAction.exit.driveCommand, "exit")
         XCTAssertNil(WorldAction.key(.secondary).driveCommand)
         XCTAssertEqual(InteractionKey.secondary.rawValue, "F")
+    }
+
+    func testSeatChangesLockMovementUntilReplyOrExpiry() throws {
+        let walking = try snapshot(), driving = try snapshot(car: 5)
+        for action in [WorldAction.enter, .passenger, .exit] {
+            let state = action == .exit ? driving : walking
+            var queue = WorldActionQueue()
+            queue.enqueue(action, in: state, now: 0)
+            XCTAssertTrue(queue.blocksMovement(sending: nil))
+            let sending = try XCTUnwrap(queue.take(in: state, now: 0.1))
+            XCTAssertTrue(queue.blocksMovement(sending: sending))
+            XCTAssertFalse(queue.blocksMovement(sending: nil))
+            queue.enqueue(action, in: state, now: 1)
+            XCTAssertNil(queue.take(in: state, now: 2))
+            XCTAssertFalse(queue.blocksMovement(sending: nil))
+            queue.enqueue(action, in: state, now: 3)
+            queue.cancel()
+            XCTAssertFalse(queue.blocksMovement(sending: nil))
+        }
+        for action in [WorldAction.key(.horn), .engine] {
+            var queue = WorldActionQueue()
+            queue.enqueue(action, in: driving, now: 0)
+            XCTAssertTrue(queue.pending)
+            XCTAssertFalse(queue.blocksMovement(sending: nil))
+            let sending = try XCTUnwrap(queue.take(in: driving, now: 0.1))
+            XCTAssertFalse(queue.blocksMovement(sending: sending))
+        }
+    }
+
+    func testBoardingTargetsSurviveMenuAndModelLimits() throws {
+        let cars: [[String: Any]] = (1...10).map { id in
+            ["id": id, "model": 400 + id, "x": Double(id) / 4, "y": 0, "z": 0, "angle": 0]
+        }
+        func snapshot(_ control: [String: Any]) throws -> WorldSnapshot {
+            let data: [String: Any] = ["nick": "Ivan_Petrov", "spawned": true, "sequence": 1,
+                                       "x": 0, "y": 0, "z": 0, "vehicles": cars, "messages": [],
+                                       "nearby": [], "drive": control]
+            return try JSONDecoder().decode(WorldSnapshot.self, from: JSONSerialization.data(withJSONObject: data))
+        }
+        var control: [String: Any] = ["canEnter": true, "canEnterPassenger": true, "canControl": false,
+                                      "driverTarget": 10, "passengerTarget": 9]
+        let world = try snapshot(control)
+        XCTAssertEqual(world.nearestVehicles.first?.id, 1)
+        XCTAssertEqual(world.boardingPriority.prefix(5).map(\.id), [9, 10, 1, 2, 3])
+        XCTAssertEqual(world.visibleModels.count, 8)
+        XCTAssertTrue(world.visibleModels.contains(.vehicle(410)))
+        XCTAssertTrue(world.visibleModels.contains(.vehicle(409)))
+        XCTAssertEqual(world.boardingRole(for: 9), .passenger)
+        XCTAssertEqual(world.boardingRole(for: 10), .driver)
+        control["passengerTarget"] = 10
+        let same = try snapshot(control)
+        XCTAssertEqual(same.boardingRole(for: 10), .both)
+        XCTAssertEqual(same.boardingPriority.map(\.id), [10, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+        control["vehicleID"] = 10
+        XCTAssertNil(try snapshot(control).boardingRole(for: 10))
+        let legacy = try snapshot(["canEnter": true, "canControl": false])
+        XCTAssertEqual(legacy.boardingPriority.map(\.id), Array(1...10))
+    }
+
+    func testBoardingTargetsAreIndependentAndOldServersNeedNoID() throws {
+        func nearby(_ driver: Int, _ passenger: Int) throws -> WorldSnapshot {
+            let payload = #"""
+            {"nick":"Ivan_Petrov","x":0,"y":0,"z":0,"spawned":true,"sequence":5,"messages":[],"nearby":[],
+             "virtualWorld":0,"interior":0,"drive":{"canEnter":true,"canEnterPassenger":true,"seat":0,
+             "canControl":false,"driverTarget":\#(driver),"passengerTarget":\#(passenger)}}
+            """#
+            return try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        }
+        let start = try nearby(12, 14), changed = try nearby(13, 14)
+        var queue = WorldActionQueue()
+        queue.enqueue(.enter, in: start, now: 0)
+        XCTAssertNil(queue.take(in: changed, now: 0.1))
+        queue.enqueue(.passenger, in: start, now: 1)
+        XCTAssertEqual(queue.take(in: changed, now: 1.1), .passenger)
+        queue.enqueue(.passenger, in: start, now: 2)
+        XCTAssertNil(queue.take(in: try nearby(12, 15), now: 2.1))
+        func encoded(_ world: WorldSnapshot, _ command: String) throws -> Int? {
+            let request = DriveRequest(action: command, dx: 0, dy: 0, sequence: 6,
+                                       expectedVehicleID: world.vehicleControl?.target(for: command))
+            let data = try JSONEncoder().encode(request)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertFalse(json["expectedVehicleID"] is NSNull)
+            return json["expectedVehicleID"] as? Int
+        }
+        XCTAssertEqual(try encoded(start, "enter"), 12)
+        XCTAssertEqual(try encoded(start, "enter_passenger"), 14)
+        XCTAssertNil(try encoded(start, "step"))
+        XCTAssertNil(try encoded(snapshot(), "enter"))
+    }
+
+    func testDeniedVehicleInputRequiresStateButNeverRetriesBoarding() {
+        let denied = GameFailure(code: 403, text: "Нет доступной машины.", reason: nil)
+        XCTAssertTrue(denied.invalidatesState(operation: "drive"))
+        XCTAssertFalse(denied.invalidatesState(operation: "chat"))
+        XCTAssertFalse(denied.invalidatesState(operation: "state"))
+        XCTAssertFalse(ChatDelivery.ambiguous(denied))
+        let changed = GameFailure(code: 409, text: "Машина больше недоступна.", reason: nil)
+        XCTAssertTrue(changed.invalidatesState(operation: "drive"))
+        XCTAssertTrue(changed.invalidatesState(operation: "dialog"))
+        XCTAssertFalse(GameFailure(code: 429, text: "", reason: nil).invalidatesState(operation: "drive"))
     }
 
     func testVehicleChoicesRevalidateAvailabilityIdentityAndSeat() throws {

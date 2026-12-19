@@ -101,6 +101,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
 + (BOOL)unpackArchive:(NSURL *)archive toDirectory:(NSURL *)directory
              progress:(NSProgress *)progress error:(NSError **)error {
     using Error = bastion::cache::Error;
+    NSInteger writeError = 0;
     NSString *message = @"Не удалось установить карту. Проверь свободное место и доступ к ZIP.";
     try {
         const char *input = archive.fileSystemRepresentation;
@@ -123,16 +124,18 @@ simd_float4x4 frameMatrix(const Axes& axes) {
             case Error::unsafe: message = @"В ZIP есть недопустимые пути или ссылки."; break;
             case Error::tooLarge: message = @"В ZIP больше 8192 файлов или объём карты превышает 2 ГиБ."; break;
             case Error::noSpace:
+                writeError = NSFileWriteOutOfSpaceError;
                 message = [NSString stringWithFormat:@"Не хватает места. Для установки нужно %llu МиБ.",
                            (unsigned long long)((failure.bytesNeeded + 1048575) / 1048576)];
                 break;
-            case Error::write: break;
+            case Error::write: writeError = NSFileWriteUnknownError; break;
             case Error::cancelled: message = @"Установка отменена."; break;
         }
     } catch (const std::exception &) {
         // Keep C++ exceptions inside the bridge.
     }
-    if (error) *error = [NSError errorWithDomain:@"Bastion.Cache" code:1
+    if (error) *error = [NSError errorWithDomain:(writeError ? NSCocoaErrorDomain : @"Bastion.Cache")
+        code:(writeError ? writeError : 1)
         userInfo:@{NSLocalizedDescriptionKey:message}];
     return NO;
 }

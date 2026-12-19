@@ -20,6 +20,16 @@ struct ServerEndpoint: Hashable {
         self.port = port
     }
 
+    // Launcher input only. A pasted port takes precedence over the previous
+    // field, and an incomplete pair must never fall back to that old port.
+    init?(input: String, separatePort: String) {
+        if let colon = input.firstIndex(of: ":") {
+            self.init(host: String(input[..<colon]), port: String(input[input.index(after: colon)...]))
+        } else {
+            self.init(host: input, port: separatePort)
+        }
+    }
+
     var address: String { "\(host):\(port)" }
 }
 
@@ -33,6 +43,29 @@ struct GameServer: Identifiable, Hashable {
 // Keep the catalog id for selection and cache ownership. Only UDP and the
 // manual connection screen use the local address.
 struct ServerOverrides {
+    // Check the whole draft together so swapping two local endpoints is valid.
+    static func addressIssues(_ entries: [String: ServerEndpoint], servers: [GameServer]) -> [String: String] {
+        var issues = [String: String]()
+        var owners = [ServerEndpoint: GameServer]()
+        for server in servers { owners[server.endpoint] = server }
+        var assigned = [ServerEndpoint: GameServer]()
+        for server in servers {
+            guard let endpoint = entries[server.id] else {
+                issues[server.id] = "Укажи IP или хост и порт от 1 до 65535, например 192.168.1.10:7777."
+                continue
+            }
+            if let owner = owners[endpoint], owner.id != server.id {
+                issues[server.id] = "Адрес \(endpoint.address) закреплён за \(owner.name). Выбери другой адрес или порт."
+            } else if let other = assigned[endpoint] {
+                issues[server.id] = "Адрес и порт совпадают с \(other.name). Измени адрес или порт."
+                issues[other.id] = "Адрес и порт совпадают с \(server.name). Измени адрес или порт."
+            } else {
+                assigned[endpoint] = server
+            }
+        }
+        return issues
+    }
+
     private(set) var entries: [String: ServerEndpoint] = [:]
     var saved: [String: String] { entries.mapValues(\.address) }
 
@@ -187,6 +220,26 @@ struct GameAssets: Equatable {
     var readyWithTextures: Bool { ready && interiorTextures && vehicleTextures }
 }
 
+// One explicit tap authorizes a single launch for this installation only.
+struct InstallPlayRequest: Equatable {
+    let serverID: String
+    let address: ServerEndpoint
+    let api: RoleplayEndpoint?
+    let nickname: String
+    let package: GameCachePackage
+    let version: Int
+
+    func completed(current: Self?, assets: GameAssets?, installedDigest: String?) -> Bool {
+        guard installedDigest == package.sha256, let current, current.version == version + 1,
+              assets?.ready == true else { return false }
+        if package.sha256 == GameCachePackage.peace.sha256 && assets?.readyWithTextures != true {
+            return false
+        }
+        return current.serverID == serverID && current.address == address &&
+            current.api == api && current.nickname == nickname && current.package == package
+    }
+}
+
 enum LauncherAction: Equatable {
     case install(GameCachePackage)
     case connect
@@ -196,6 +249,22 @@ enum LauncherAction: Equatable {
         if assets?.ready == true { return .play }
         if let package { return .install(package) }
         return .connect
+    }
+}
+
+// Rows, login destinations and cache packages always come from one servers.ini.
+struct ServerCatalog {
+    let servers: [GameServer]
+    let endpoints: [String: RoleplayEndpoint]
+    let packages: [String: GameCachePackage]
+
+    init?(_ text: String) {
+        let rows = Catalog.servers(text)
+        guard !rows.isEmpty else { return nil }
+        let ids = Set(rows.map(\.id))
+        servers = rows
+        endpoints = RoleplayEndpoint.catalog(text).filter { ids.contains($0.key) }
+        packages = GameCachePackage.catalog(text).filter { ids.contains($0.key) }
     }
 }
 
@@ -227,6 +296,27 @@ enum Catalog {
             guard fields.count == 3, !fields[0].isEmpty, !fields[1].isEmpty else { return nil }
             return NewsItem(date: fields[0], title: fields[1], body: fields[2])
         }
+    }
+
+    enum NicknameFeedback: Equatable {
+        case hint(String)
+        case suggestion(String)
+    }
+
+    // Only offer a correction for two unambiguous ASCII words. Never silently
+    // change an account name or relax the server's validation rules.
+    static func nicknameFeedback(_ name: String) -> NicknameFeedback? {
+        guard !validNickname(name) else { return nil }
+        if name.isEmpty { return .hint("Введи ник, например Ivan_Petrov") }
+        guard name.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || $0 == 95 || $0 == 32 }) else {
+            return .hint("Только латинские буквы и знак _")
+        }
+        guard (6...24).contains(name.utf8.count) else { return .hint("Длина ника от 6 до 24 символов") }
+        let words = name.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "_" || $0 == " " })
+        guard words.count == 2 else { return .hint("Раздели имя и фамилию одним знаком _") }
+        guard words.allSatisfy({ $0.count >= 2 }) else { return .hint("В имени и фамилии нужно по две буквы или больше") }
+        let corrected = words.map { $0.prefix(1).uppercased() + $0.dropFirst().lowercased() }.joined(separator: "_")
+        return validNickname(corrected) ? .suggestion(corrected) : .hint("Напиши ник по образцу Ivan_Petrov")
     }
 
     static func validNickname(_ name: String) -> Bool {

@@ -1,0 +1,103 @@
+"""Choose an available iPhone and verify it against the actual Xcode scheme."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+import uuid
+
+PROJECT = Path(__file__).resolve().parent
+
+
+def eligible(report):
+    result = set()
+    for line in report.splitlines():
+        if "Ineligible destinations" in line:
+            break
+        if not re.search(r"platform:\s*iOS Simulator\s*,", line) or "error:" in line:
+            continue
+        match = re.search(r"\bid:\s*([0-9a-fA-F-]{36})\s*[,}]", line)
+        if match:
+            result.add(match.group(1).upper())
+    return result
+
+
+def candidates(devices, requested=None):
+    choices = []
+    for runtime, entries in devices.items():
+        match = re.search(r"SimRuntime\.iOS-(\d+(?:-\d+)*)$", runtime)
+        if not match:
+            continue
+        version = tuple(map(int, match[1].split("-")))
+        for item in entries:
+            if version < (16,) or not item.get("isAvailable"):
+                continue
+            model = item.get("deviceTypeIdentifier", "")
+            if not (".iPhone-" in model if model else item["name"].startswith("iPhone")):
+                continue
+            uid = str(uuid.UUID(item["udid"])).upper()
+            if requested and requested.upper() != uid:
+                continue
+            choices.append((item.get("state") == "Booted", version, uid))
+    return [uid for _, _, uid in sorted(choices, reverse=True)]
+
+
+def inventory():
+    return json.loads(subprocess.check_output(
+        ["xcrun", "simctl", "list", "devices", "available", "-j"], timeout=45))["devices"]
+
+
+def destinations():
+    return subprocess.check_output(
+        ["xcodebuild", "-project", "Bastion.xcodeproj", "-scheme", "Bastion", "-showdestinations"],
+        cwd=PROJECT, text=True, timeout=90)
+
+
+def boot(uid):
+    subprocess.run(["xcrun", "simctl", "bootstatus", uid, "-b"], check=True, timeout=420)
+
+
+def select(requested=None, devices=inventory, report=destinations, start=boot, sleep=time.sleep):
+    # A cold CoreSimulator may expose only the generic placeholder. Boot one
+    # iPhone to refresh discovery, then require a concrete Xcode destination.
+    tried = set()
+    started = set()
+    for attempt in range(3):
+        listing = report()
+        allowed = eligible(listing)
+        phones = candidates(devices(), requested)
+        for uid in phones:
+            if uid in started and uid in allowed:
+                return uid
+        excluded = listing.partition("Ineligible destinations")[2].upper()
+        untried = [uid for uid in phones if uid not in tried and uid not in excluded]
+        ready = [uid for uid in untried if uid in allowed]
+        if ready or untried:
+            uid = (ready or untried)[0]
+            tried.add(uid)
+            print("Starting iPhone", uid, flush=True)
+            try:
+                start(uid)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                print("Boot failed:", exc, flush=True)
+            else:
+                started.add(uid)
+                for delay in (0, 5, 10):
+                    if delay:
+                        sleep(delay)
+                    listing = report()
+                    if uid in eligible(listing) and uid in candidates(devices(), requested):
+                        return uid
+        if attempt < 2:
+            sleep(5)
+    print(listing, flush=True)
+    raise SystemExit("No booted iPhone confirmed by Xcode for Bastion")
+
+
+if __name__ == "__main__":
+    import os
+    selected = select()
+    print("Bastion simulator", selected)
+    if "GITHUB_ENV" in os.environ:
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+            print("SIMULATOR_ID=" + selected, file=output)

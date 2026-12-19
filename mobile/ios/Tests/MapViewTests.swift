@@ -6,6 +6,15 @@ import XCTest
 @testable import BastionCore
 
 final class MapViewTests: XCTestCase {
+    func testBoardingBearingUsesNorthUpRadarAxes() throws {
+        XCTAssertNil(MapLabelLayout.boardingBearing(east: 0, north: 0))
+        XCTAssertNil(MapLabelLayout.boardingBearing(east: .nan, north: 1))
+        XCTAssertEqual(try XCTUnwrap(MapLabelLayout.boardingBearing(east: 2, north: 0)), 0, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(MapLabelLayout.boardingBearing(east: 0, north: 2)), -.pi / 2, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(MapLabelLayout.boardingBearing(east: -2, north: 2)), -3 * .pi / 4, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(MapLabelLayout.boardingBearing(east: 0, north: -1)), .pi / 2, accuracy: 0.001)
+    }
+
     private let landscape = CGSize(width: 720, height: 300)
     private let portrait = CGSize(width: 300, height: 720)
 
@@ -26,6 +35,43 @@ final class MapViewTests: XCTestCase {
         XCTAssertEqual(inside, .overview)
         XCTAssertEqual(inside.scaleTitle, "6 км")
         XCTAssertEqual(MapViewport.initial(for: try snapshot()), outside)
+    }
+
+    func testDragPinchDragWithoutWaitingForViewRefresh() throws {
+        var track = MapTouchTrack()
+        let start = MapViewport(center: .zero, span: 300)
+        func sample(_ xs: [CGFloat]) -> MapViewport? {
+            track.update(xs.map { CGPoint(x: $0, y: 150) }, size: landscape, displayed: start)
+        }
+        XCTAssertNil(sample([200]))
+        XCTAssertEqual(try XCTUnwrap(sample([220])).center.x, -20)
+        XCTAssertNil(sample([220, 500]))
+        let zoom = try XCTUnwrap(sample([640, 80]))
+        XCTAssertEqual(zoom.span, 150)
+        XCTAssertEqual(zoom.center.x, -20)
+        XCTAssertNil(sample([80]))
+        let drag = try XCTUnwrap(sample([100]))
+        XCTAssertEqual(drag.center.x, -30)
+        XCTAssertEqual(drag.span, 150)
+        XCTAssertNil(sample([]))
+        XCTAssertNil(sample([100]))
+        XCTAssertEqual(try XCTUnwrap(sample([110])).center.x, -10)
+    }
+
+    func testReversingAtZoomLimitAndRotatingDuringPinch() throws {
+        var track = MapTouchTrack()
+        let start = MapViewport(center: .zero, span: 100)
+        func pinch(_ half: CGFloat, size: CGSize) -> MapViewport? {
+            track.update([CGPoint(x: size.width / 2 - half, y: 120),
+                          CGPoint(x: size.width / 2 + half, y: 120)], size: size, displayed: start)
+        }
+        XCTAssertNil(pinch(40, size: landscape))
+        XCTAssertEqual(try XCTUnwrap(pinch(100, size: landscape)).span, 80)
+        XCTAssertEqual(try XCTUnwrap(pinch(80, size: landscape)).span, 100, accuracy: 0.001)
+        XCTAssertNil(pinch(50, size: portrait))
+        XCTAssertEqual(try XCTUnwrap(pinch(25, size: portrait)).span, 200, accuracy: 0.001)
+        XCTAssertNil(track.update([.zero, .zero, .zero], size: portrait, displayed: start))
+        XCTAssertNil(pinch(40, size: portrait))
     }
 
     func testMovingPinchKeepsTheWorldPointUnderTheFingers() {
@@ -70,7 +116,7 @@ final class MapViewTests: XCTestCase {
 
     func testRouteFocusRefitsOnRotationAndReleasesOnManualZoom() throws {
         let world = try snapshot(gps: CGPoint(x: -2020, y: 200))
-        let focus = MapFocus.route
+        let focus = MapFocus.route(.gps)
         let wide = focus.viewport(for: world, in: landscape)
         let tall = focus.viewport(for: world, in: portrait)
         XCTAssertLessThan(wide.span, tall.span)
@@ -134,6 +180,130 @@ final class MapViewTests: XCTestCase {
         XCTAssertNil(layout.place(at: CGPoint(x: -10, y: 200), text: text))
         XCTAssertNil(layout.place(at: dot, text: CGSize(width: 300, height: 14)))
         XCTAssertNil(layout.place(at: dot, text: text))
+    }
+
+    func testOutdoorGPSDoesNotLeakIntoAnInteriorOrOverrideLocalCheckpoints() throws {
+        let room = try targets(interior: 2, dimension: 51)
+        XCTAssertNotNil(room.gps)
+        XCTAssertNil(room.visibleGPS)
+        XCTAssertNil(MapTarget.gps.waypoint(in: room))
+        XCTAssertNotNil(room.checkpoint?.distance(from: room))
+        XCTAssertNotNil(room.raceCheckpoint?.distance(from: room))
+        let street = try targets(dimension: 51)
+        XCTAssertEqual(street.visibleGPS?.x, 150)
+        XCTAssertEqual(MapTarget.gps.waypoint(in: street)?.x, street.visibleGPS?.x)
+        XCTAssertNil(try snapshot(gps: CGPoint(x: 3001, y: 40)).visibleGPS)
+        XCTAssertNil(try snapshot().visibleGPS)
+    }
+
+    func testRadarGuidanceTracksServerUpdatesOnlyInTheSameWorld() throws {
+        let start = try targets()
+        let route = MapGuidance(.checkpoint, in: start)
+        let next = try targets(checkpointX: 450)
+        XCTAssertEqual(route.active(in: next)?.waypoint(in: next)?.x, 450)
+        XCTAssertNil(route.active(in: try targets(radius: 0)))
+        XCTAssertNil(route.active(in: try targets(interior: 1)))
+        XCTAssertNil(route.active(in: try targets(dimension: 8)))
+        XCTAssertNil(route.active(in: nil))
+        XCTAssertEqual(MapGuidance(.race, in: start).active(in: next), .race)
+        XCTAssertEqual(MapGuidance(.gps, in: start).active(in: next), .gps)
+    }
+
+    func testExplicitGPSSelectionOverridesCheckpointOnlyAfterPlacement() throws {
+        let world = try targets()
+        let moved = try snapshot(gps: CGPoint(x: -1061, y: -1195))
+        let places = GameDialog(id: 1, revision: 1, style: 2, title: "Другое",
+                                body: "Свалка {AAAAAA}— 461 м\nАмбар фермы {AAAAAA}— 2.8 км",
+                                first: "Метка", second: "Назад")
+        let menu = GameDialog(id: 2, revision: 2, style: 2, title: "GPS",
+                              body: "» Другое\nУбрать метку GPS\nМоя машина", first: "Выбор", second: "Закрыть")
+        func selects(_ dialog: GameDialog, _ row: Int, _ result: WorldSnapshot, accepted: Bool = true) -> Bool {
+            MapGuidance.selectsGPS(dialog, accepted: accepted, row: row, before: world, after: result)
+        }
+        XCTAssertTrue(selects(places, 1, moved))
+        XCTAssertTrue(selects(places, 0, world))
+        XCTAssertFalse(selects(places, 1, moved, accepted: false))
+        XCTAssertFalse(selects(places, 2, moved))
+        XCTAssertFalse(selects(places, 1, try targets(interior: 1)))
+        XCTAssertFalse(selects(places, 1, try targets(dimension: 1)))
+        XCTAssertFalse(selects(menu, 0, world))
+        XCTAssertFalse(selects(menu, 1, try snapshot()))
+        XCTAssertTrue(selects(menu, 2, moved))
+        let quest = GameDialog(id: 3, revision: 1, style: 2, title: "[ui:quest]",
+                               body: #"{"intro":0,"cur":0,"cnt":0,"need":0,"sum":100,"steps":[["passport","Паспорт","Мэрия",100]]}"#,
+                               first: "Метка GPS", second: "Закрыть")
+        XCTAssertTrue(selects(quest, 0, world))
+        XCTAssertFalse(selects(quest, 1, world))
+        let plain = GameDialog(id: 4, revision: 1, style: 0, title: "Первые шаги",
+                               body: "Паспорт", first: "Метка GPS", second: "Ещё")
+        XCTAssertTrue(selects(plain, -1, world))
+        XCTAssertFalse(selects(plain, -1, world, accepted: false))
+    }
+
+    private func targets(interior: Int = 0, checkpointX: Int = -1800, radius: Int = 3, dimension: Int = 0) throws -> WorldSnapshot {
+        let json = """
+        {"nick":"Ivan_Petrov","x":100,"y":200,"z":10,"spawned":true,
+         "virtualWorld":\(dimension),"interior":\(interior),"sequence":5,"messages":[],"nearby":[],
+         "gps":{"x":150,"y":200,"z":10},
+         "checkpoint":{"x":\(checkpointX),"y":200,"z":10,"radius":\(radius),"inside":false},
+         "raceCheckpoint":{"x":100,"y":1800,"z":10,"radius":5,"inside":false}}
+        """
+        return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+    }
+
+    func testCheckpointRingClearsPlayerAndRadarEdge() {
+        let arrival = GameCheckpoint(x: 0, y: 0, z: 0, radius: 1, inside: true)
+        let far = GameCheckpoint(x: 500, y: 250, z: 0, radius: 100, inside: false)
+        XCTAssertEqual(arrival.ringRadius(pointsPerMetre: 0.1), 13)
+        XCTAssertEqual(far.ringRadius(pointsPerMetre: 0.01), 4)
+        let radius = far.ringRadius(pointsPerMetre: 1)
+        XCTAssertEqual(radius, 18)
+        let inset = radius + 2
+        let offset = BastionMapProjection.radarOffset(dx: far.x, dy: far.y,
+                                                     halfWidth: 70 - inset, halfHeight: 50 - inset)
+        XCTAssertLessThanOrEqual(abs(offset.x) + radius + 2, 70)
+        XCTAssertLessThanOrEqual(abs(offset.y) + radius + 2, 50)
+        XCTAssertEqual(offset.x / offset.y, 2, accuracy: 0.0001)
+    }
+
+    func testEachMapTargetFitsIndependentlyAfterRotation() throws {
+        let world = try targets()
+        let normal = MapFocus.route(.checkpoint)
+        let race = MapFocus.route(.race)
+        XCTAssertEqual(MapTarget.checkpoint.waypoint(in: world)?.distance(from: world), 1900)
+        XCTAssertEqual(MapTarget.race.waypoint(in: world)?.distance(from: world), 1600)
+        XCTAssertLessThan(normal.viewport(for: world, in: landscape).span, normal.viewport(for: world, in: portrait).span)
+        XCTAssertGreaterThan(race.viewport(for: world, in: landscape).span, race.viewport(for: world, in: portrait).span)
+        for target in MapTarget.allCases {
+            let point = try XCTUnwrap(target.waypoint(in: world))
+            for size in [portrait, landscape] {
+                let map = MapFocus.route(target).viewport(for: world, in: size)
+                let scale = min(size.width, size.height) / CGFloat(map.span)
+                for position in [CGPoint(x: world.x, y: world.y), CGPoint(x: point.x, y: point.y)] {
+                    XCTAssertLessThanOrEqual(abs(position.x - map.center.x) * scale, size.width / 2)
+                    XCTAssertLessThanOrEqual(abs(position.y - map.center.y) * scale, size.height / 2)
+                }
+            }
+        }
+    }
+
+    func testRemovedTargetReturnsToPlayerWithoutFollowingANewMission() throws {
+        let world = try targets()
+        var focus = MapFocus.route(.checkpoint)
+        let replacement = try targets(checkpointX: 100)
+        focus.removeMissingTarget(in: replacement)
+        XCTAssertEqual(focus.viewport(for: replacement, in: portrait).span, 80)
+        focus.removeMissingTarget(in: try snapshot(gps: .zero))
+        XCTAssertEqual(focus, .player())
+        XCTAssertEqual(focus.viewport(for: world, in: portrait).span, 400)
+        let manual = MapFocus.route(.race).zoomed(from: .overview, factor: 2, in: portrait)
+        XCTAssertNil(manual.target)
+        for target in MapTarget.allCases {
+            XCTAssertNil(target.waypoint(in: try targets(interior: 1)))
+        }
+        XCTAssertNil(MapTarget.checkpoint.waypoint(in: try targets(radius: 0)))
+        XCTAssertNil(MapTarget.checkpoint.waypoint(in: try targets(checkpointX: 3001)))
+        XCTAssertNotNil(MapTarget.race.waypoint(in: try targets(radius: 0)))
     }
 
     func testGPSFitRequiresOutdoorPositionAndValidGoal() throws {

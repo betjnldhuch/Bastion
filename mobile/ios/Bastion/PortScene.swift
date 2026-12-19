@@ -123,9 +123,10 @@ final class PortScene: NSObject, ObservableObject {
     private func refreshCamera() {
         let p = world.position
         let focus = SCNVector3(p.x * 0.74, 0.25 + world.elevation, p.z * 0.74 - 1)
-        camera.position = SCNVector3(focus.x + sin(cameraYaw) * 12, 12 + world.elevation,
-                                     focus.z + cos(cameraYaw) * 12)
-        camera.look(at: focus)
+        let position = SCNVector3(focus.x + sin(cameraYaw) * 12, 12 + world.elevation,
+                                  focus.z + cos(cameraYaw) * 12)
+        LevelCameraFrame(yaw: cameraYaw, arm: FollowCameraOffset(back: 12, up: 11.75))
+            .place(camera, at: position)
         camera.camera?.orthographicScale = cameraZoom
     }
 

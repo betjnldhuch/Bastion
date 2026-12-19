@@ -3,6 +3,76 @@ import XCTest
 @testable import BastionCore
 
 final class SessionResumeTests: XCTestCase {
+    func testNewViewRejectsOldGestureWithoutResettingFastDriving() throws {
+        func sample(x: Int = 0, z: Int = 0, dimension: Int = 0, interior: Int = 0,
+                    driving: Bool = false, spawned: Bool = true) throws -> WorldSnapshot {
+            let drive = driving ? #"{"vehicleID":3,"seat":0,"canEnter":false,"canControl":true}"# : "null"
+            let data = """
+            {"nick":"Ivan_Petrov","x":\(x),"y":0,"z":\(z),"spawned":\(spawned),
+             "virtualWorld":\(dimension),"interior":\(interior),"canMove":true,"drive":\(drive),
+             "sequence":8,"messages":[],"nearby":[]}
+            """
+            return try JSONDecoder().decode(WorldSnapshot.self, from: Data(data.utf8))
+        }
+        let start = try sample()
+        XCTAssertFalse(try sample(x: 10).startsNewView(after: start))
+        XCTAssertTrue(try sample(x: 11).startsNewView(after: start))
+        XCTAssertTrue(try sample(z: 11).startsNewView(after: start))
+        XCTAssertTrue(try sample(dimension: 1).startsNewView(after: start))
+        XCTAssertTrue(try sample(interior: 2).startsNewView(after: start))
+        XCTAssertTrue(try sample(spawned: false).startsNewView(after: start))
+        let driver = try sample(driving: true)
+        XCTAssertFalse(try sample(x: 45, driving: true).startsNewView(after: driver))
+        XCTAssertTrue(try sample(dimension: 1, driving: true).startsNewView(after: driver))
+        var cycle = ControlCycle()
+        let old = cycle.id
+        let moved = try sample(z: 12)
+        if moved.startsNewView(after: start) { cycle.invalidate() }
+        var release = MovementRelease()
+        release.schedule(MovementContext(start))
+        XCTAssertEqual(release.take(in: moved, busy: false, needsRefresh: false), .walk)
+        XCTAssertNil(release.take(in: moved, busy: false, needsRefresh: false))
+        release.schedule(MovementContext(start))
+        XCTAssertNil(release.take(in: try sample(interior: 1), busy: false, needsRefresh: false))
+        XCTAssertFalse(release.pending)
+        XCTAssertFalse(cycle.accepts(old))
+        cycle.finishReset()
+        XCTAssertFalse(cycle.accepts(old))
+        XCTAssertTrue(cycle.accepts(cycle.id))
+    }
+
+    func testFastRefreshCannotResumeHeldControlsOrAcceptOldRelease() {
+        var input = ControlCycle()
+        let oldTouch = input.id
+        XCTAssertTrue(input.accepts(oldTouch))
+        input.invalidate()
+        XCTAssertFalse(input.accepts(oldTouch))
+        input.invalidate()
+        XCTAssertTrue(input.pendingReset)
+        input.finishReset()
+        XCTAssertFalse(input.accepts(oldTouch))
+        let newTouch = input.id
+        XCTAssertTrue(input.accepts(newTouch))
+        input.finishReset()
+        XCTAssertTrue(input.accepts(newTouch))
+    }
+
+    func testNetworkRefreshAcceptsOnlyCurrentStateInActiveSession() {
+        var session = SessionResume.playing
+        XCTAssertFalse(session.confirm(sequence: 7, previous: 8))
+        XCTAssertTrue(session.confirm(sequence: 8, previous: 8))
+        session = .paused(.walk)
+        XCTAssertFalse(session.confirm(sequence: 9, previous: 8))
+        XCTAssertEqual(session, .paused(.walk))
+        session.activate()
+        XCTAssertFalse(session.confirm(sequence: 7, previous: 8))
+        XCTAssertEqual(session, .checking)
+        XCTAssertTrue(session.confirm(sequence: 9, previous: 8))
+        XCTAssertEqual(session, .playing)
+        session = .disconnected
+        XCTAssertFalse(session.confirm(sequence: 10, previous: 9))
+    }
+
     private func world(walking: Bool = false, driving: Bool = false) throws -> WorldSnapshot {
         let json = """
         {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,
@@ -37,11 +107,50 @@ final class SessionResumeTests: XCTestCase {
         var input = DriveInput()
         input.set(.gas, pressed: true)
         input.set(.left, pressed: true)
-        XCTAssertEqual(input.packet(playing: true, stopping: false)?.pedal, 1)
-        XCTAssertNil(input.packet(playing: false, stopping: false))
-        let stop = try XCTUnwrap(input.packet(playing: false, stopping: true))
-        XCTAssertEqual(stop.steer, 0)
-        XCTAssertEqual(stop.pedal, 0)
+        XCTAssertEqual(input.packet(playing: true)?.pedal, 1)
+        XCTAssertNil(input.packet(playing: false))
+        let driver = try world(driving: true)
+        var release = MovementRelease()
+        release.schedule(MovementContext(driver))
+        XCTAssertNil(release.take(in: driver, busy: true, needsRefresh: false))
+        XCTAssertNil(release.take(in: driver, busy: false, needsRefresh: true))
+        XCTAssertTrue(release.pending)
+        XCTAssertEqual(release.take(in: driver, busy: false, needsRefresh: false), .drive)
+        XCTAssertNil(release.take(in: driver, busy: false, needsRefresh: false))
+    }
+
+    func testReleaseWaitsForFreshStateAndNeverTransfersToAnotherScene() throws {
+        func sample(_ vehicle: Int, seat: Int = 0, interior: Int = 0, scene: Int = 0,
+                    sequence: Int = 8, legacy: Bool = false) throws -> WorldSnapshot {
+            let field = legacy ? "testDrive" : "drive"
+            let json = """
+            {"nick":"Ivan_Petrov","x":1,"y":0,"z":1,"spawned":true,
+             "sequence":\(sequence),"messages":[],"nearby":[],"interior":\(interior),"virtualWorld":\(scene),
+             "\(field)":{"vehicleID":\(vehicle),"seat":\(seat),"canEnter":false,"canControl":true}}
+            """
+            return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+        }
+        let driver = MovementContext(try sample(3))
+        var release = MovementRelease()
+        let changed = try [sample(4), sample(3, seat: 1), sample(3, interior: 2),
+                           sample(3, scene: 1), sample(3, legacy: true), world(walking: true)]
+        for snapshot in changed {
+            release.schedule(driver)
+            XCTAssertNil(release.take(in: snapshot, busy: false, needsRefresh: false))
+            XCTAssertFalse(release.pending)
+        }
+        release.schedule(driver)
+        XCTAssertEqual(release.take(in: try sample(3, sequence: 10), busy: false, needsRefresh: false), .drive)
+        let stick = try sample(3, legacy: true)
+        release.schedule(MovementContext(stick))
+        XCTAssertEqual(release.take(in: stick, busy: false, needsRefresh: false), .drive)
+        let player = try world(walking: true)
+        release.schedule(MovementContext(player))
+        XCTAssertNil(release.take(in: player, busy: false, needsRefresh: true))
+        XCTAssertEqual(release.take(in: player, busy: false, needsRefresh: false), .walk)
+        release.schedule(MovementContext(player))
+        release.cancel()
+        XCTAssertNil(release.take(in: player, busy: false, needsRefresh: false))
     }
 
     func testInterruptionStopsOnceAndRequiresFreshStateEvenWithoutBackground() throws {

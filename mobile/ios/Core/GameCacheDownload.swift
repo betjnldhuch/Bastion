@@ -6,6 +6,46 @@ import FoundationNetworking
 import CryptoKit
 #endif
 
+// Keep a single cancellation identity across transfer, extraction and commit.
+// A button rendered in the previous stage must stop the current stage only
+// if it still belongs to the same installation.
+struct CacheInstallControl {
+    let id = UUID()
+    private(set) var stopped = false
+
+    mutating func stop(_ requestedID: UUID, current: Progress?, pause: Bool) {
+        guard id == requestedID, !stopped else { return }
+        stopped = true
+        // Once the atomic commit starts, only suppress automatic entry.
+        if pause { current?.pause() }
+        current?.cancel()
+    }
+}
+
+struct CacheNotices {
+    enum Outcome: Equatable {
+        case installed, paused, cancelled, failed(String)
+    }
+
+    struct Notice: Identifiable, Equatable {
+        let id: String
+        let outcome: Outcome
+    }
+
+    private(set) var items: [Notice] = []
+
+    mutating func clear(_ server: String) {
+        items.removeAll { $0.id == server }
+    }
+
+    mutating func record(_ outcome: Outcome, server: String, selected: String) {
+        clear(server)
+        guard server != selected else { return }
+        items.insert(Notice(id: server, outcome: outcome), at: 0)
+        if items.count > 4 { items.removeLast() }
+    }
+}
+
 struct CacheSpeedMeter {
     private var start: (time: TimeInterval, bytes: Int64)?
     private(set) var bytesPerSecond: Double?
@@ -38,15 +78,68 @@ struct CacheSpeedMeter {
     }
 }
 
+struct CacheSpace {
+    let required: Int64
+    let available: Int64?
+
+    var missing: Int64? {
+        guard let available, available >= 0 else { return nil }
+        return max(0, required - available)
+    }
+
+    var message: String {
+        let needed = (required + 999_999) / 1_000_000
+        let summary = "Для установки нужно \(needed) МБ свободного места."
+        guard let missing, missing > 0 else { return summary }
+        return summary + " Освободи ещё \((missing + 999_999) / 1_000_000) МБ и повтори."
+    }
+}
+
 enum CacheTransferError: LocalizedError {
-    case response, digest, space(Int64), interrupted
+    case response, digest, space(CacheSpace), interrupted
 
     var errorDescription: String? {
         switch self {
         case .response: return "Сервер не отдал нужный файл кэша. Попробуй ещё раз или выбери ZIP."
         case .digest: return "Контрольная сумма кэша не совпала. Скачай файл заново."
-        case .space(let bytes): return "Для загрузки и установки нужно \(Int(ceil(Double(bytes) / 1_000_000))) МБ свободного места."
-        case .interrupted: return "Загрузка прервана. Нажми «Скачать и установить» для продолжения."
+        case .space(let space): return space.message
+        case .interrupted: return "Загрузка прервана. Проверь сеть и продолжи загрузку кэша."
+        }
+    }
+}
+
+struct CacheRetry {
+    static let delays = [1, 2, 4]
+    static let statusKey = ProgressUserInfoKey(rawValue: "bastion.cache.retry")
+    private(set) var attempts = 0
+
+    mutating func next(after error: Error) -> Int? {
+        guard attempts < Self.delays.count else { return nil }
+        if let network = error as? URLError {
+            switch network.code {
+            case .timedOut, .networkConnectionLost, .notConnectedToInternet,
+                 .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed: break
+            default: return nil
+            }
+        } else if case CacheTransferError.interrupted = error {
+            // A valid response ended before its advertised length.
+        } else {
+            return nil
+        }
+        let seconds = Self.delays[attempts]
+        attempts += 1
+        return seconds
+    }
+
+    func wait(seconds: Int, progress: Progress) async throws {
+        defer { progress.setUserInfoObject(nil, forKey: Self.statusKey) }
+        for remaining in (1...seconds).reversed() {
+            let status = "Нет связи · повтор \(attempts) из \(Self.delays.count) через \(remaining) с"
+            progress.setUserInfoObject(status, forKey: Self.statusKey)
+            for _ in 0..<10 {
+                if progress.isCancelled { throw CancellationError() }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
         }
     }
 }
@@ -90,6 +183,38 @@ struct GameCachePackage: Equatable {
         return packages
     }
 
+    func shouldOffer(assets: GameAssets?, installedDigest: String?) -> Bool {
+        // A complete manual import or pre-versioned archive has no known digest.
+        // Don't ask the player to download it again on every launch.
+        guard assets?.readyWithTextures == true else { return true }
+        guard let installedDigest else { return false }
+        return installedDigest != sha256
+    }
+
+    func updateLabel(received: Int64, hasTextures: Bool) -> String {
+        let title: String
+        if received == bytes {
+            title = "Установить из загрузки"
+        } else if received > 0 {
+            title = "Продолжить"
+        } else {
+            title = !hasTextures && sha256 == Self.peace.sha256 ? "Полные текстуры" : "Обновить кэш"
+        }
+        return received == bytes ? title : title + " · " + sizeLabel(received: received)
+    }
+
+    func installTitle(received: Int64, updating: Bool) -> String {
+        if received == bytes { return "Установить из загрузки" }
+        if received > 0 { return "Продолжить загрузку" }
+        return updating ? "Обновить кэш" : "Скачать и установить"
+    }
+
+    func sizeLabel(received: Int64) -> String {
+        if received == bytes { return "ZIP загружен" }
+        if received > 0 { return "Осталось \((bytes - received + 999_999) / 1_000_000) МБ" }
+        return "\(bytes / 1_000_000) МБ"
+    }
+
     func requiredSpace(received: Int64) -> Int64 {
         bytes - received + unpackedBytes + (64 << 20)
     }
@@ -125,6 +250,27 @@ struct GameCachePackage: Equatable {
     }
 }
 
+struct CacheStage: Equatable {
+    enum Kind { case replay, verifying }
+    static let key = ProgressUserInfoKey(rawValue: "bastion.cache.stage")
+    let kind: Kind
+    let percent: Int
+
+    init(_ kind: Kind, completed: Int64, total: Int64) {
+        self.kind = kind
+        // Archive sizes are bounded to 2 GiB by the catalog.
+        guard total > 0, total <= Int64.max / 100 else { percent = 0; return }
+        percent = Int(min(total, max(0, completed)) * 100 / total)
+    }
+
+    var label: String {
+        switch kind {
+        case .replay: return "Сервер начал сначала · пропуск сохранённой части \(percent) %"
+        case .verifying: return "Проверка SHA-256 · \(percent) %"
+        }
+    }
+}
+
 struct CacheResponseWindow {
     var skip, remaining: Int64
 
@@ -149,6 +295,7 @@ extension GameCachePackage {
         if !manager.fileExists(atPath: file.path) {
             try Data().write(to: file, options: .withoutOverwriting)
         }
+        try storage.validateDownload(file)
         let output = try FileHandle(forWritingTo: file)
         defer { try? output.close() }
         var received = Int64(try output.seekToEnd())
@@ -158,20 +305,37 @@ extension GameCachePackage {
         }
         let free = try manager.attributesOfFileSystem(forPath: storage.root.path)[.systemFreeSize] as? NSNumber
         let needed = requiredSpace(received: received)
-        guard let free, free.int64Value >= needed else { throw CacheTransferError.space(needed) }
+        let space = CacheSpace(required: needed, available: free?.int64Value)
+        guard space.missing == 0 else { throw CacheTransferError.space(space) }
         progress.completedUnitCount = received
         do {
             if progress.isCancelled { throw CancellationError() }
-            if received < bytes {
+            var retry = CacheRetry()
+            while received < bytes {
+                try Task.checkCancellation()
+                if progress.isCancelled { throw CancellationError() }
                 let transfer = GameCacheTransfer(self, received: received, output: output, progress: progress)
-                try await transfer.receive(configuration: configuration)
+                do {
+                    try await transfer.receive(configuration: configuration)
+                    break
+                } catch {
+                    if progress.isCancelled { throw CancellationError() }
+                    guard let delay = retry.next(after: error) else { throw error }
+                    // The delegate has finished writing. Resume from the actual
+                    // file length, even if the connection died after the last byte.
+                    received = Int64(try output.seekToEnd())
+                    guard received <= bytes else { throw CacheTransferError.response }
+                    progress.completedUnitCount = received
+                    if received == bytes { break }
+                    try await retry.wait(seconds: delay, progress: progress)
+                }
             }
             try output.synchronize()
             try verify(file, progress: progress)
             return file
         } catch {
             if progress.isCancelled || error is CancellationError {
-                if !progress.isPaused { try? manager.removeItem(at: file) }
+                if progress.isCancelled && !progress.isPaused { try? manager.removeItem(at: file) }
                 throw CancellationError()
             }
             if case CacheTransferError.digest = error { try? manager.removeItem(at: file) }
@@ -183,12 +347,19 @@ extension GameCachePackage {
     func verify(_ file: URL, progress: Progress) throws {
         let input = try FileHandle(forReadingFrom: file)
         defer { try? input.close() }
+        defer { progress.setUserInfoObject(nil, forKey: CacheStage.key) }
         var hash = SHA256()
         var length: Int64 = 0
+        var lastPercent = -1
         while let data = try input.read(upToCount: 1024 * 1024), !data.isEmpty {
             if progress.isCancelled { throw CancellationError() }
             length += Int64(data.count)
             hash.update(data: data)
+            let stage = CacheStage(.verifying, completed: length, total: bytes)
+            if stage.percent != lastPercent {
+                progress.setUserInfoObject(stage, forKey: CacheStage.key)
+                lastPercent = stage.percent
+            }
         }
         let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
         guard bytes == length, digest == sha256 else { throw CacheTransferError.digest }
@@ -203,6 +374,19 @@ private final class GameCacheTransfer: NSObject, URLSessionDataDelegate, @unchec
     private let output: FileHandle
     private let progress: Progress
     private var window: CacheResponseWindow?
+    private var replayPercent: Int?
+
+    private func showReplay(remaining: Int64) {
+        if remaining > 0 {
+            let stage = CacheStage(.replay, completed: received - remaining, total: received)
+            guard stage.percent != replayPercent else { return }
+            replayPercent = stage.percent
+            progress.setUserInfoObject(stage, forKey: CacheStage.key)
+        } else if replayPercent != nil {
+            replayPercent = nil
+            progress.setUserInfoObject(nil, forKey: CacheStage.key)
+        }
+    }
     private var failure: Error?
     private var completion: CheckedContinuation<Void, Error>?
 
@@ -240,7 +424,9 @@ private final class GameCacheTransfer: NSObject, URLSessionDataDelegate, @unchec
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         do {
             guard let http = response as? HTTPURLResponse else { throw CacheTransferError.response }
-            window = try package.window(http, received: received)
+            let responseWindow = try package.window(http, received: received)
+            window = responseWindow
+            showReplay(remaining: responseWindow.skip)
             completionHandler(.allow)
         } catch {
             failure = error
@@ -252,6 +438,7 @@ private final class GameCacheTransfer: NSObject, URLSessionDataDelegate, @unchec
         guard failure == nil, var part = window else { return }
         do {
             let bytes = try part.take(data)
+            showReplay(remaining: part.skip)
             if !bytes.isEmpty {
                 try output.write(contentsOf: bytes)
                 let done = package.bytes - part.remaining
@@ -269,6 +456,7 @@ private final class GameCacheTransfer: NSObject, URLSessionDataDelegate, @unchec
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let completion else { return }
         self.completion = nil
+        showReplay(remaining: 0)
         if let error = failure ?? error { completion.resume(throwing: error) }
         else if window?.remaining != 0 { completion.resume(throwing: CacheTransferError.interrupted) }
         else { completion.resume() }

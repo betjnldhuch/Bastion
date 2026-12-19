@@ -1,8 +1,109 @@
+import Foundation
 import XCTest
 @testable import BastionCore
 
 final class FollowCameraTests: XCTestCase {
     private let desired = FollowCameraOffset(back: 4.5, up: 1.3)
+
+    func testPinchKeepsSeparateFootAndVehicleDistancesAndRespectsWalls() {
+        let start = FollowZoom()
+        XCTAssertEqual(start.radius(driving: false), 4.7, accuracy: 0.001)
+        XCTAssertEqual(start.radius(driving: true), 10.5, accuracy: 0.001)
+        XCTAssertEqual(start.pinched(1.5).pinched(1 / 1.5).factor, 1, accuracy: 0.0001)
+        XCTAssertEqual(start.pinched(.nan), start)
+        XCTAssertEqual(start.pinched(0), start)
+        XCTAssertEqual(start.pinched(.infinity), start)
+        for driving in [false, true] {
+            let close = start.pinched(100).radius(driving: driving)
+            let far = start.pinched(0.01).radius(driving: driving)
+            XCTAssertGreaterThan(close, driving ? 3.8 : 2.15)
+            XCTAssertLessThan(close, start.radius(driving: driving))
+            let arm = FollowCameraOffset(back: far, up: 0)
+            XCTAssertEqual(arm.resolved(driving: driving) { _ in 5 }.distance, 4.75, accuracy: 0.001)
+            XCTAssertEqual(arm.resolved(driving: driving) { _ in nil }.distance, far, accuracy: 0.001)
+        }
+    }
+
+    #if DEBUG
+    func testSingleRolledFrameStaysVisibleAfterCameraReturnsToLevel() {
+        var trace = CameraRollSamples()
+        for _ in 0..<20 { trace.record(rightY: 0, upY: 1) }
+        XCTAssertNil(trace.firstFailure)
+        let angle = -Float.pi / 180
+        trace.record(rightY: sin(angle), upY: cos(angle))
+        for _ in 0..<60 { trace.record(rightY: 0, upY: 1) }
+        XCTAssertEqual(trace.count, 81)
+        XCTAssertEqual(trace.firstFailure, 21)
+        XCTAssertEqual(trace.peak, 1, accuracy: 0.0001)
+        trace.record(rightY: 0, upY: 0)
+        XCTAssertEqual(trace.undefinedCount, 1)
+        XCTAssertEqual(trace.firstFailure, 21)
+    }
+
+    func testStationIgnoresPlaceholdersAndRetainsOneFramePeerTilt() {
+        let up = SIMD3<Float>(0, 1, 0)
+        var trace = CameraRollSamples()
+        trace.record(rightY: 0, upY: 1)
+        trace.recordSkins([up, up])
+        XCTAssertEqual(trace.skinFrames, 0)
+        trace.recordSkins([up, up * 2, up])
+        XCTAssertNil(trace.firstSkinFailure)
+        trace.record(rightY: 0, upY: 1)
+        trace.recordSkins([up, SIMD3(1, 0, 0), up])
+        trace.record(rightY: 0, upY: 1)
+        trace.recordSkins([up, up, up])
+        XCTAssertEqual(trace.skinFrames, 3)
+        XCTAssertEqual(trace.firstSkinFailure, 2)
+        XCTAssertNil(trace.firstFailure)
+    }
+
+    func testUndefinedHorizonCannotPassAsLevel() {
+        var trace = CameraRollSamples()
+        trace.record(rightY: 0, upY: 0)
+        trace.record(rightY: 0, upY: 1)
+        XCTAssertEqual(trace.firstFailure, 1)
+        XCTAssertEqual(trace.undefinedCount, 1)
+        XCTAssertEqual(trace.peak, 0)
+    }
+    #endif
+
+    func testRollUsesProjectedVerticalAtDifferentPitches() throws {
+        XCTAssertNil(LevelCameraFrame.rollDegrees(rightY: 0, upY: 0))
+        XCTAssertNil(LevelCameraFrame.rollDegrees(rightY: .nan, upY: 1))
+        XCTAssertNil(LevelCameraFrame.rollDegrees(rightY: 0, upY: .infinity))
+        for scale: Float in [1, 0.7, 0.005] {
+            for degrees: Float in [-90, -12, 0, 0.5, 36, 90, 179] {
+                let angle = degrees * .pi / 180
+                let measured = LevelCameraFrame.rollDegrees(rightY: sin(angle) * scale, upY: cos(angle) * scale)
+                XCTAssertEqual(try XCTUnwrap(measured), degrees, accuracy: 0.001)
+            }
+        }
+    }
+
+    func testNoRollAcrossYawAndNearVerticalWallAvoidance() {
+        func dot(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+            a.x * b.x + a.y * b.y + a.z * b.z
+        }
+        let arms = [desired, FollowCameraOffset(back: 10, up: 3.8),
+                    FollowCameraOffset(back: 0.01, up: 2.15), FollowCameraOffset(back: 0, up: 2.15),
+                    FollowCameraOffset(back: 12, up: 11.75), FollowCameraOffset(back: 24, up: 18),
+                    FollowCameraOffset(back: 1, up: 0)]
+        for arm in arms {
+            for degree in -360...360 {
+                let yaw = Float(degree) * .pi / 180
+                let frame = LevelCameraFrame(yaw: yaw, arm: arm)
+                let offset = SIMD3(arm.back * sin(yaw), arm.up, arm.back * cos(yaw))
+                XCTAssertEqual(frame.right.y, 0)
+                XCTAssertGreaterThanOrEqual(frame.up.y, 0)
+                XCTAssertEqual(dot(frame.right, frame.up), 0, accuracy: 0.00001)
+                XCTAssertEqual(dot(frame.right, frame.right), 1, accuracy: 0.00001)
+                XCTAssertEqual(dot(frame.up, frame.up), 1, accuracy: 0.00001)
+                XCTAssertEqual(dot(offset, frame.up), 0, accuracy: 0.00001)
+                XCTAssertEqual(dot(offset, frame.right), 0, accuracy: 0.00001)
+                XCTAssertEqual(dot(offset, frame.backward), arm.distance, accuracy: 0.00001)
+            }
+        }
+    }
 
     func testOpenSpaceAndDistantWallNeedOneRay() {
         var calls = 0

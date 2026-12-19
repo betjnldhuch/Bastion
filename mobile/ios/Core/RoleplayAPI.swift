@@ -38,18 +38,201 @@ struct RoleplayEndpoint: Hashable {
     }
 }
 
+struct RoleplayLogin {
+    private let storageKey: String
+    private let defaults: UserDefaults
+    private let published: RoleplayEndpoint?
+    let requiresPassword: Bool
+    let initialAddress: String
+    var password = ""
+    var address: String {
+        didSet {
+            if address != oldValue { password = "" }
+        }
+    }
+
+    init(server: GameServer, published: RoleplayEndpoint?, requiresPassword: Bool,
+         defaults: UserDefaults = .standard) {
+        // The caller supplies the effective game address, including local overrides.
+        let key = "roleplay.endpoint." + server.id
+        let saved = defaults.string(forKey: key).flatMap { RoleplayEndpoint($0) }
+        let initial = (published ?? saved)?.url.absoluteString ?? ""
+        self.storageKey = key
+        self.defaults = defaults
+        self.published = published
+        self.requiresPassword = requiresPassword
+        self.initialAddress = initial
+        self.address = initial
+    }
+
+    var automaticEndpoint: RoleplayEndpoint? {
+        guard !requiresPassword, password.isEmpty, address == initialAddress else { return nil }
+        return published
+    }
+
+    var manualEndpoint: RoleplayEndpoint? {
+        guard !requiresPassword || !password.isEmpty else { return nil }
+        return RoleplayEndpoint(address)
+    }
+
+    func rememberSuccessfulJoin(_ endpoint: RoleplayEndpoint) {
+        // A catalog address must not turn into a manual fallback if later withdrawn.
+        guard published == nil else { return }
+        defaults.set(endpoint.url.absoluteString, forKey: storageKey)
+    }
+}
+
+// accounts.inc sends these two window types via UI_Show. Keep both in
+// native secure fields, including when a server sends an invalid payload.
+struct AccountWindow {
+    private struct Payload: Decodable {
+        let name: String
+        let min, max: Int?
+        let error: String?
+    }
+
+    let registering: Bool
+    let name: String?
+    let error: String?
+    let limits: ClosedRange<Int>?
+    var heading: String { registering ? "Регистрация" : "Вход" }
+    var prompt: String {
+        if let limits { return "Придумай пароль от \(limits.lowerBound) до \(limits.upperBound) символов." }
+        return registering ? "Придумай пароль для персонажа." : "Введи пароль персонажа."
+    }
+
+    init?(_ dialog: GameDialog) {
+        guard dialog.style == 3, dialog.title == "[ui:login]" || dialog.title == "[ui:register]" else { return nil }
+        registering = dialog.title == "[ui:register]"
+        let payload = try? JSONDecoder().decode(Payload.self, from: Data(dialog.body.utf8))
+        name = payload?.name
+        error = payload?.error
+        if registering, let low = payload?.min, let high = payload?.max,
+           low > 0, high >= low, high <= 128 {
+            limits = low...high
+        } else {
+            limits = nil
+        }
+    }
+}
+
+// quest.inc uses list indices for actions, not for the displayed steps.
+struct QuestWindow: Decodable {
+    struct Step: Decodable {
+        let key, title, hint: String
+        let reward: Int
+
+        init(from decoder: Decoder) throws {
+            var fields = try decoder.unkeyedContainer()
+            key = try fields.decode(String.self)
+            title = try fields.decode(String.self)
+            hint = try fields.decode(String.self)
+            reward = try fields.decode(Int.self)
+        }
+    }
+
+    let intro, cur, cnt, need, sum: Int
+    let steps: [Step]
+}
+
 struct GameDialog: Decodable {
     let id, revision, style: Int
     let title, body, first, second: String
     var isList: Bool { [2, 4, 5].contains(style) }
+    var acceptsText: Bool { style == 1 || style == 3 }
+
+    // Match server/ios/network.cpp gameText(..., 128). Never echo a password
+    // or change whitespace/case to make an invalid credential fit.
+    func inputWarning(_ value: String) -> String? {
+        guard acceptsText else { return nil }
+        if let account = AccountWindow(self) {
+            if value.isEmpty { return "Введи пароль." }
+            if let limits = account.limits, !limits.contains(value.unicodeScalars.count) {
+                return account.prompt
+            }
+        }
+        if value.unicodeScalars.count > 128 { return "Можно ввести не больше 128 символов." }
+        if !value.unicodeScalars.allSatisfy(ChatRequest.supports) {
+            return "Есть символы, которые сервер не поддерживает."
+        }
+        return nil
+    }
+    var questWindow: QuestWindow? {
+        guard style == 2, title == "[ui:quest]", body.utf8.count <= 65536,
+              let data = try? JSONDecoder().decode(QuestWindow.self, from: Data(body.utf8)),
+              data.steps.indices.contains(data.cur), (0...1).contains(data.intro) else { return nil }
+        return data
+    }
+
+    var isQuestOptions: Bool {
+        style == 2 && title == "Первые шаги" &&
+            rows == ["Пропустить это задание (без награды)", "Отказаться от всех заданий"]
+    }
+
+    func questConfirmation(row: Int) -> String? {
+        let offset: Int
+        if isQuestOptions { offset = 0 }
+        else if questWindow?.intro == 0 { offset = 1 }
+        else { return nil }
+        if row == offset { return "Пропустить задание без награды?" }
+        if row == offset + 1 { return "Отказаться от всей цепочки заданий?" }
+        return nil
+    }
+
+    private struct Rules: Decodable { let rules: [[String]] }
+    private struct Referral: Decodable { let error: String }
+    private struct Gender: Decodable { let items: [String] }
+
+    // Decode only the specific UI_Show formats supported by the native form.
+    // Preserve id, revision and style so a stale answer is still rejected.
+    var nativePresentation: GameDialog {
+        func display(_ heading: String, _ text: String) -> GameDialog {
+            GameDialog(id: id, revision: revision, style: style, title: heading,
+                       body: text, first: first, second: second)
+        }
+        switch (style, title) {
+        case (0, "[ui:rules]"):
+            guard let data = try? JSONDecoder().decode(Rules.self, from: Data(body.utf8)),
+                  !data.rules.isEmpty, data.rules.allSatisfy({ $0.count == 2 }) else { return self }
+            let lines = data.rules.enumerated().map { index, pair in
+                "\(index + 1). \(pair[0])\n\(pair[1])"
+            }
+            return display("Правила сервера", lines.joined(separator: "\n\n"))
+        case (1, "[ui:referral]"):
+            guard let data = try? JSONDecoder().decode(Referral.self, from: Data(body.utf8)) else { return self }
+            let prompt = "Укажи ник друга в формате Имя_Фамилия или нажми «Пропустить»."
+            return display("Кто тебя пригласил?", data.error.isEmpty ? prompt : prompt + "\n\n" + data.error)
+        case (2, "[ui:gender]"):
+            return display("Выбери пол персонажа", rows.joined(separator: "\n"))
+        default: return self
+        }
+    }
+
     var rows: [String] {
-        var result = body.components(separatedBy: "\n")
+        if style == 2 && title == "[ui:quest]" {
+            guard let questWindow else { return [] }
+            return questWindow.intro == 1 ? [first] : [first, "Пропустить задание", "Отказаться от квеста"]
+        }
+        if style == 2 && title == "[ui:gender]" {
+            guard let data = try? JSONDecoder().decode(Gender.self, from: Data(body.utf8)),
+                  data.items.count == 2, data.items.allSatisfy({
+                      !$0.isEmpty && $0.rangeOfCharacter(from: .newlines) == nil
+                  }) else { return [] }
+            return data.items
+        }
+        var result = body.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n")
         if result.last == "" { result.removeLast() }
         if style == 5 && !result.isEmpty { result.removeFirst() }
         return result
     }
-    var listHeader: String? { style == 5 ? body.components(separatedBy: "\n").first : nil }
+    var listHeader: String? { style == 5 ? body.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n").first : nil }
     var isTable: Bool { style == 4 || style == 5 }
+    // A one-button information table can be dismissed like Escape on PC
+    // when filtering has removed every row. Never accept a hidden item.
+    var canDismissWithoutSelection: Bool {
+        isTable && !isInventory && first == "Закрыть" && second.isEmpty
+    }
+
     var isInventory: Bool {
         style == 5 && title.hasPrefix("Сумка") && columns.first == "Вещь"
     }
@@ -57,6 +240,33 @@ struct GameDialog: Decodable {
     func cells(at row: Int) -> [String] {
         guard rows.indices.contains(row) else { return [] }
         return rows[row].components(separatedBy: "\t")
+    }
+}
+
+// Keep the original server indices, including blank rows. Only the header
+// of a style-5 table is excluded from the numbering.
+struct DialogList {
+    let lines: [String]
+    let indices: [Int]
+    var searchable: Bool { lines.count > 12 }
+
+    init(_ dialog: GameDialog, query: String) {
+        let rows = dialog.isList ? dialog.rows : []
+        lines = rows
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if term.isEmpty || rows.count <= 12 {
+            indices = Array(rows.indices)
+        } else {
+            indices = rows.indices.filter { index in
+                let plain = rows[index].replacingOccurrences(of: #"\{[0-9a-fA-F]{6}\}"#, with: "", options: .regularExpression)
+                return plain.replacingOccurrences(of: #"\t+"#, with: " ", options: .regularExpression)
+                    .lowercased().contains(term)
+            }
+        }
+    }
+
+    func selected(_ previous: Int) -> Int {
+        indices.contains(previous) ? previous : (indices.first ?? -1)
     }
 }
 
@@ -80,7 +290,7 @@ struct SharedDialogPayload: Encodable {
     static func canPresent(_ dialog: GameDialog) -> Bool {
         // Keep account/password and custom JSON windows native until their
         // complete server capability negotiation has been tested.
-        [0, 2, 4, 5].contains(dialog.style) &&
+        !dialog.isQuestOptions && [0, 2, 4, 5].contains(dialog.style) &&
             !dialog.title.hasPrefix("[ui:") && !dialog.title.hasPrefix("[hud]") &&
             dialog.body.utf8.count <= 65536 && !dialog.isInventory
     }
@@ -216,6 +426,7 @@ struct VehiclePaint: Equatable {
 
 #if canImport(SceneKit)
 import SceneKit
+import simd
 #if canImport(UIKit)
 import UIKit
 typealias VehicleTint = UIColor
@@ -226,6 +437,18 @@ typealias VehicleTint = NSColor
 private typealias VehicleTexture = NSImage
 #endif
 
+extension WorldSnapshot {
+    // Render names after the environment. Old servers use regular depth testing.
+    // Never let the glyphs occlude subsequent scene geometry.
+    func configureNameplate(_ plate: SCNNode) {
+        let useDepth = nameTagLOS ?? true
+        if plate.renderingOrder != 100 { plate.renderingOrder = 100 }
+        guard let material = plate.geometry?.firstMaterial else { return }
+        if material.readsFromDepthBuffer != useDepth { material.readsFromDepthBuffer = useDepth }
+        if material.writesToDepthBuffer { material.writesToDepthBuffer = false }
+    }
+}
+
 extension VehiclePaint {
     static func paintColor(_ rgb: UInt32) -> VehicleTint {
         VehicleTint(red: CGFloat((rgb >> 16) & 255) / 255,
@@ -234,32 +457,83 @@ extension VehiclePaint {
     }
 
     func apply(to body: SCNNode) {
-        let paint = self
-        guard paint.primary != nil || paint.secondary != nil else { return }
-        // clone() shares the prototype's geometry and materials. Copy
-        // only the parts being recoloured, retaining UVs and alpha.
-        body.enumerateChildNodes { part, _ in
-            guard let source = part.geometry else { return }
-            var changed = false
-            let materials = source.materials.map { material -> SCNMaterial in
-                let rgb: UInt32?
-                switch material.name {
-                case "paint.primary": rgb = paint.primary
-                case "paint.secondary": rgb = paint.secondary
-                default: return material
-                }
-                guard let rgb, let local = material.copy() as? SCNMaterial else { return material }
-                let tint = Self.paintColor(rgb)
-                if material.diffuse.contents is VehicleTexture { local.multiply.contents = tint }
-                else { local.diffuse.contents = tint }
-                changed = true
-                return local
-            }
-            if changed, let geometry = source.copy() as? SCNGeometry {
-                geometry.materials = materials
-                part.geometry = geometry
+        VehicleFinish(body).update(self)
+    }
+}
+
+// Geometry is shared by SceneKit clones. Copy only paintable materials once
+// per vehicle and retain their original tint for snapshots without colours.
+private final class VehicleFinish {
+    private struct Slot {
+        let surface: SCNMaterialProperty
+        let original: Any?
+        let primary: Bool
+    }
+    private var slots: [Slot] = []
+
+    init(_ body: SCNNode) {
+        prepare(body)
+        body.enumerateChildNodes { part, _ in self.prepare(part) }
+    }
+
+    private func prepare(_ part: SCNNode) {
+        guard let source = part.geometry,
+              source.materials.contains(where: { $0.name == "paint.primary" || $0.name == "paint.secondary" }),
+              let geometry = source.copy() as? SCNGeometry else { return }
+        geometry.materials = source.materials.map { material in
+            guard material.name == "paint.primary" || material.name == "paint.secondary",
+                  let local = material.copy() as? SCNMaterial else { return material }
+            let surface = material.diffuse.contents is VehicleTexture ? local.multiply : local.diffuse
+            slots.append(Slot(surface: surface, original: surface.contents, primary: material.name == "paint.primary"))
+            return local
+        }
+        part.geometry = geometry
+    }
+
+    func update(_ paint: VehiclePaint) {
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        defer { SCNTransaction.commit() }
+        for slot in slots {
+            if let rgb = slot.primary ? paint.primary : paint.secondary {
+                slot.surface.contents = VehiclePaint.paintColor(rgb)
+            } else {
+                slot.surface.contents = slot.original
             }
         }
+    }
+}
+
+final class VehicleVisual {
+    let model: Int
+    let node = SCNNode()
+    private(set) var body: SCNNode?
+    private var source: SCNNode?
+    private var finish: VehicleFinish?
+    private var paint: VehiclePaint?
+
+    init(model: Int) {
+        self.model = model
+        node.name = String(model)
+    }
+
+    // Keep motion and the boarding label on the same parent while a model
+    // streams in. A paint change alone never replaces an imported mesh.
+    @discardableResult
+    func update(prototype: SCNNode?, paint next: VehiclePaint, fallback: () -> SCNNode) -> Bool {
+        guard body == nil || source !== prototype || paint != next else { return false }
+        let replace = body == nil || source !== prototype || (prototype == nil && paint?.primary != next.primary)
+        if replace {
+            let fresh = prototype?.clone() ?? fallback()
+            finish = prototype == nil ? nil : VehicleFinish(fresh)
+            body?.removeFromParentNode()
+            node.addChildNode(fresh)
+            body = fresh
+            source = prototype
+        }
+        finish?.update(next)
+        paint = next
+        return replace
     }
 }
 #endif
@@ -291,7 +565,12 @@ struct NearbyVehicle: Decodable {
 struct NearbyPlayer: Decodable {
     let id: Int?
     let name: String
+    let markerVisible: Bool?
+    let rgb: UInt32?
+    var showsMarker: Bool { markerVisible ?? true }
+    var sceneKey: String { id.map { "player:\($0)" } ?? "legacy:\(name)" }
     var displayName: String {
+        guard !name.isEmpty else { return "" }
         guard let id, (0..<1000).contains(id) else { return name }
         return "\(name) [\(id)]"
     }
@@ -332,7 +611,36 @@ struct LocalWorldPoint: Equatable {
     }
 }
 
-struct GPSWaypoint: Decodable {
+// World geometry and stationary objects must move together when the local
+// origin shifts. Only remote motion against a fixed origin uses the longer blend.
+struct SceneMotion {
+    let originMoved: Bool
+    let reset: Bool
+
+    var mapDuration: TimeInterval { reset ? 0 : 0.10 }
+
+    // Only the parent moves with the street. Its children keep absolute
+    // SceneKit coordinates, including when a new checkpoint replaces one.
+    static func position(x: Double, y: Double, z: Double) -> SIMD3<Float> {
+        SIMD3(Float(x), Float(z), Float(-y))
+    }
+
+    static func gridCenter(x: Double, y: Double) -> SIMD3<Float> {
+        position(x: (x / 5).rounded() * 5, y: (y / 5).rounded() * 5, z: 0)
+    }
+
+    func actorDuration(new: Bool, jump: Bool, boarding: Bool = false) -> TimeInterval {
+        if new || jump || boarding || reset { return 0 }
+        return originMoved ? mapDuration : 0.20
+    }
+
+    static func jumped(from old: SIMD3<Float>, to next: SIMD3<Float>) -> Bool {
+        let delta = next - old
+        return delta.x * delta.x + delta.y * delta.y + delta.z * delta.z > 100
+    }
+}
+
+struct GPSWaypoint: Decodable, Equatable {
     let x, y, z: Double
 
     // Bearing uses the same north-up convention as the existing radar.
@@ -360,6 +668,11 @@ struct GameCheckpoint: Decodable {
     let inside: Bool
 
     var waypoint: GPSWaypoint { GPSWaypoint(x: x, y: y, z: z) }
+
+    func ringRadius(pointsPerMetre: Double) -> Double {
+        // Keep the ring visible around the ten-point player arrow on arrival.
+        min(18, max(inside ? 13 : 4, radius * pointsPerMetre))
+    }
 
     func distance(from world: WorldSnapshot) -> Double? {
         guard radius.isFinite, radius > 0 else { return nil }
@@ -394,6 +707,15 @@ struct BastionMapProjection {
 }
 
 struct VehicleControlState: Decodable {
+    let driverTarget, passengerTarget: Int?
+
+    func target(for command: String) -> Int? {
+        switch command {
+        case "enter": return driverTarget
+        case "enter_passenger": return passengerTarget
+        default: return nil
+        }
+    }
     let canEnterPassenger: Bool?
     let seat: Int?
     let canEnter: Bool
@@ -437,9 +759,19 @@ struct WorldSnapshot: Decodable {
     let x, y, z: Double
     let dialog: GameDialog?
     let messages: [String]
+    let messageStyles: [ChatLine.Style?]?
+
+    var chatHistory: [ChatLine] {
+        let styles = messageStyles?.count == messages.count ? messageStyles : nil
+        return messages.enumerated().compactMap { index, text in
+            let line = ChatLine(text, style: styles?[index])
+            return line.runs.isEmpty ? nil : line
+        }
+    }
     let nearby: [NearbyPlayer]
     let sequence: Int
     let networkChanges: Int?
+    let nameTagLOS: Bool?
     let canKey: Bool?
     let canMove: Bool?
     let testWalking: Bool?
@@ -455,14 +787,59 @@ struct WorldSnapshot: Decodable {
     var vehicleControl: VehicleControlState? { drive ?? testDrive }
     var pollInterval: TimeInterval {
         guard spawned, dialog == nil else { return 1 }
-        return nearby.isEmpty && vehicleControl?.vehicleID == nil ? 1 : 0.25
+        if !nearby.isEmpty || vehicleControl?.vehicleID != nil { return 0.25 }
+        // A driver can be outside the player stream while the bus is visible.
+        if vehicles?.contains(where: { $0.occupied == true && $0.distance(from: self) != nil }) == true {
+            return 0.25
+        }
+        return 1
     }
     let heading: Double?
     let skin: Int?
 
+    // Slot 99 carries coordinates but no interior identifier. Never compute
+    // an outdoor bearing from a player position inside a building.
+    var visibleGPS: GPSWaypoint? {
+        guard spawned, usesOutdoorMap, let gps, gps.distance(from: self) != nil,
+              BastionMapProjection.normalized(x: gps.x, y: gps.y) != nil else { return nil }
+        return gps
+    }
+
+    // A car can travel more than ten metres between polls. Only use the
+    // renderer’s jump threshold for consecutive on-foot samples.
+    func startsNewView(after previous: WorldSnapshot) -> Bool {
+        guard spawned && previous.spawned else { return spawned != previous.spawned }
+        if virtualWorld != previous.virtualWorld || interior != previous.interior { return true }
+        guard vehicleControl?.vehicleID == nil, previous.vehicleControl?.vehicleID == nil else { return false }
+        return hypot(hypot(x - previous.x, y - previous.y), z - previous.z) > 10
+    }
+
     var usesOutdoorMap: Bool {
         // Outdoor copies use the same geography. Peer visibility comes from the server.
         (virtualWorld ?? -1) >= 0 && interior == 0 && BastionMapProjection.normalized(x: x, y: y) != nil
+    }
+
+    enum BoardingRole: String {
+        case driver = "За руль"
+        case passenger = "Пассажиром"
+        case both = "За руль или пассажиром"
+    }
+
+    func boardingRole(for id: Int) -> BoardingRole? {
+        guard spawned, dialog == nil, let control = vehicleControl, control.vehicleID == nil else { return nil }
+        let driver = control.canEnter && control.driverTarget == id
+        let passenger = control.canEnterPassenger == true && control.passengerTarget == id
+        if driver && passenger { return .both }
+        if driver { return .driver }
+        return passenger ? .passenger : nil
+    }
+
+    // Keep eligible cars in the menu and model budget even across a row of locked cars.
+    var boardingPriority: [NearbyVehicle] {
+        let cars = nearestVehicles
+        let targets = cars.filter { boardingRole(for: $0.id) != nil }
+        if targets.isEmpty { return cars }
+        return targets + cars.filter { boardingRole(for: $0.id) == nil }
     }
 
     var visibleModels: [StreamedModel] {
@@ -475,7 +852,7 @@ struct WorldSnapshot: Decodable {
                 players.insert(skin)
             }
         }
-        for car in nearestVehicles where vehicles.count < 8 {
+        for car in boardingPriority where vehicles.count < 8 {
             vehicles.insert(car.model)
         }
         // Keep task identity stable when the server changes the order of peers.
@@ -493,34 +870,227 @@ struct WorldSnapshot: Decodable {
     }
 }
 
+/// Inline SA-MP colors apply until the next marker, never across messages.
+struct ChatLine: Equatable {
+    struct Style: Decodable, Equatable {
+        let rgb: UInt32
+        let nickOnly: Bool
+    }
+
+    struct Run: Equatable {
+        let text: String
+        let rgb: UInt32?
+    }
+
+    let runs: [Run]
+    var plain: String { runs.map(\.text).joined() }
+
+    init(_ source: String, style: Style? = nil) {
+        var parts: [Run] = []
+        var color: UInt32?
+        var body = source[...]
+        if let style, style.rgb <= 0xffffff {
+            if !style.nickOnly {
+                color = style.rgb
+            } else if let delimiter = source.range(of: ": "), delimiter.lowerBound != source.startIndex {
+                parts.append(Run(text: String(source[..<delimiter.lowerBound]), rgb: style.rgb))
+                body = source[delimiter.lowerBound...]
+            }
+        }
+        let bytes = Array(body.utf8)
+        var start = 0
+        var index = 0
+        while index + 8 <= bytes.count {
+            defer { index += 1 }
+            guard bytes[index] == 123, bytes[index + 7] == 125 else { continue }
+            let digits = bytes[(index + 1)..<(index + 7)]
+            guard digits.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }),
+                  let value = UInt32(String(decoding: digits, as: UTF8.self), radix: 16) else { continue }
+            if start < index {
+                parts.append(Run(text: String(decoding: bytes[start..<index], as: UTF8.self), rgb: color))
+            }
+            color = value
+            start = index + 8
+            index += 7
+        }
+        if start < bytes.count {
+            parts.append(Run(text: String(decoding: bytes[start...], as: UTF8.self), rgb: color))
+        }
+        runs = parts
+    }
+}
+
+// The server sends a rolling window without message IDs. Pin the visible
+// rows when reading older messages so an eviction cannot shift the text.
+struct ChatWindow {
+    private var pinned: [ChatLine]?
+    var readingHistory: Bool { pinned != nil }
+
+    func rows(_ history: [ChatLine], limit: Int) -> [ChatLine] {
+        pinned ?? Array(history.suffix(min(20, max(1, limit))))
+    }
+
+    func hasUpdates(_ history: [ChatLine], limit: Int) -> Bool {
+        guard let pinned else { return false }
+        return !history.suffix(min(20, max(1, limit))).elementsEqual(pinned)
+    }
+
+    mutating func pin(_ visible: [ChatLine]) {
+        guard !visible.isEmpty, pinned == nil else { return }
+        pinned = visible
+    }
+
+    mutating func follow() { pinned = nil }
+}
+
 // A state poll can resynchronise the action counter but cannot prove delivery.
-// Keep only a draft identity, never a copy of the message or its arguments.
+// Confirmation belongs to one edit. Duplicate detection follows the actual
+// outgoing text, even after retyping. Keep no command arguments or persistent IDs.
+struct ChatAttempt {
+    let revision: UUID
+    let fingerprint: Int?
+
+    init(_ revision: UUID, _ input: String) {
+        self.revision = revision
+        fingerprint = ChatRequest.message(input)?.hashValue
+    }
+}
+
 struct ChatDelivery {
-    private var uncertain: UUID?
+    private var uncertain: [Int] = []
 
     static func ambiguous(_ error: Error) -> Bool {
         guard let failure = error as? GameFailure else { return true }
         return failure.code == 408 || failure.code >= 500
     }
 
-    mutating func lostReply(for revision: UUID) { uncertain = revision }
-
-    func needsConfirmation(for revision: UUID) -> Bool { uncertain == revision }
-
-    func permits(_ revision: UUID, confirmation: UUID?) -> Bool {
-        if let confirmation { return confirmation == revision && uncertain == revision }
-        return uncertain != revision
+    mutating func lostReply(for attempt: ChatAttempt) {
+        guard let key = attempt.fingerprint else { return }
+        uncertain.removeAll { $0 == key }
+        uncertain.append(key)
+        if uncertain.count > 16 { uncertain.removeFirst() }
     }
 
-    mutating func accepted(_ revision: UUID) {
-        if uncertain == revision { uncertain = nil }
+    func needsConfirmation(for attempt: ChatAttempt) -> Bool {
+        guard let key = attempt.fingerprint else { return false }
+        return uncertain.contains(key)
+    }
+
+    func permits(_ attempt: ChatAttempt, confirmation: UUID?) -> Bool {
+        guard attempt.fingerprint != nil else { return false }
+        if let confirmation { return confirmation == attempt.revision && needsConfirmation(for: attempt) }
+        return !needsConfirmation(for: attempt)
+    }
+
+    mutating func accepted(_ attempt: ChatAttempt) {
+        guard let key = attempt.fingerprint else { return }
+        uncertain.removeAll { $0 == key }
+    }
+}
+
+// Outgoing chat only, separate from the server transcript and password dialogs.
+struct SentChatHistory {
+    private(set) var messages: [String] = []
+
+    mutating func record(_ input: String) {
+        guard let message = ChatRequest.message(input), message != messages.first else { return }
+        // Unrecognised commands and command arguments can contain credentials.
+        if message.hasPrefix("/") && RoleplayShortcut(rawValue: message.lowercased()) == nil { return }
+        messages.insert(message, at: 0)
+        if messages.count > 10 { messages.removeLast() }
     }
 }
 
 struct ChatComposition {
+    private struct Recall {
+        let messages: [String]
+        let original: String
+        let selection: NSRange
+        var position = -1
+    }
+    private var recall: Recall?
+    var browsing: Bool { recall != nil }
+
+    func canRecallOlder(_ history: SentChatHistory) -> Bool {
+        guard let recall else { return !history.messages.isEmpty }
+        return recall.position + 1 < recall.messages.count
+    }
+
+    mutating func older(_ history: SentChatHistory) {
+        guard canRecallOlder(history) else { return }
+        var state = recall ?? Recall(messages: history.messages, original: text, selection: selection)
+        state.position += 1
+        text = state.messages[state.position]
+        revision = UUID()
+        recall = state
+    }
+
+    mutating func newer() {
+        guard var state = recall else { return }
+        state.position -= 1
+        if state.position < 0 {
+            text = state.original
+            select(state.selection)
+            recall = nil
+        } else {
+            text = state.messages[state.position]
+            recall = state
+        }
+        revision = UUID()
+    }
+
+    // A reply may clear its original text, but must never dismiss a chat
+    // opened later, even when the player did not touch the draft again.
+    private(set) var presentation = UUID()
+    mutating func opened() { presentation = UUID() }
+
+    var attempt: ChatAttempt { ChatAttempt(revision, text) }
+
     private(set) var revision = UUID()
+    var russian = true
+    var symbols = false
+    private(set) var selection = NSRange(location: 0, length: 0)
     var text = "" {
-        didSet { if text != oldValue { revision = UUID() } }
+        didSet {
+            if !text.utf16.elementsEqual(oldValue.utf16) {
+                revision = UUID()
+                recall = nil
+            }
+            selection = NSRange(location: text.utf16.count, length: 0)
+        }
+    }
+
+    // UIKit reports offsets in UTF-16. Only edit at whole character boundaries.
+    mutating func select(_ range: NSRange) {
+        guard let bounds = Range(range, in: text),
+              bounds.lowerBound == text.endIndex || text.indices.contains(bounds.lowerBound),
+              bounds.upperBound == text.endIndex || text.indices.contains(bounds.upperBound) else { return }
+        selection = range
+    }
+
+    mutating func moveCursor(left: Bool) {
+        guard let range = Range(selection, in: text) else { return }
+        var cursor = left ? range.lowerBound : range.upperBound
+        if range.isEmpty {
+            if left, cursor > text.startIndex { cursor = text.index(before: cursor) }
+            if !left, cursor < text.endIndex { cursor = text.index(after: cursor) }
+        }
+        selection = NSRange(cursor..<cursor, in: text)
+    }
+
+    mutating func replaceSelection(with insertion: String) {
+        guard let range = Range(selection, in: text) else { return }
+        let offset = selection.location + insertion.utf16.count
+        text.replaceSubrange(range, with: insertion)
+        select(NSRange(location: offset, length: 0))
+    }
+
+    mutating func eraseBackward() {
+        if selection.length == 0 {
+            guard let cursor = Range(selection, in: text)?.lowerBound, cursor > text.startIndex else { return }
+            selection = NSRange(text.index(before: cursor)..<cursor, in: text)
+        }
+        replaceSelection(with: "")
     }
 
     // Only the exact submitted revision belongs to an asynchronous acknowledgement.
@@ -546,6 +1116,10 @@ enum RoleplayShortcut: String, CaseIterable {
     case passport = "/passport"
     case licenses = "/licenses"
     case help = "/help"
+    case jobs = "/jobs"
+    case skills = "/skills"
+    case rules = "/rules"
+    case time = "/time"
 
     var title: String {
         switch self {
@@ -557,6 +1131,10 @@ enum RoleplayShortcut: String, CaseIterable {
         case .passport: return "Паспорт"
         case .licenses: return "Лицензии"
         case .help: return "Помощь"
+        case .jobs: return "Профессии"
+        case .skills: return "Навыки тира"
+        case .rules: return "Правила"
+        case .time: return "Время"
         }
     }
 
@@ -570,6 +1148,10 @@ enum RoleplayShortcut: String, CaseIterable {
         case .passport: return "person.text.rectangle"
         case .licenses: return "creditcard"
         case .help: return "questionmark.circle"
+        case .jobs: return "briefcase"
+        case .skills: return "target"
+        case .rules: return "book.closed"
+        case .time: return "clock"
         }
     }
 }
@@ -585,9 +1167,28 @@ struct DialogRequest: Encodable {
     let id, revision, sequence, row: Int
     let accepted: Bool
     let text: String
+
+    static func response(to shown: GameDialog, current: GameDialog?, sequence: Int,
+                         accepted: Bool, row: Int, text: String) -> Self? {
+        guard let current, shown.id == current.id, shown.revision == current.revision,
+              shown.style == current.style, (-1...32766).contains(row) else { return nil }
+        // Only list dialogs use the selected caption on a right-button action.
+        let value = current.questWindow != nil ? "" : ((accepted || current.isList) ? text : "")
+        guard !accepted || current.inputWarning(value) == nil,
+              SharedDialogPayload.validResponse(button: accepted ? 1 : 0, row: row, text: value, dialog: current)
+        else { return nil }
+        return Self(id: current.id, revision: current.revision, sequence: sequence,
+                    row: row, accepted: accepted, text: value)
+    }
 }
 enum InteractionKey: String, Encodable, CaseIterable {
     case alt = "Alt", horn = "H", secondary = "F", yes = "Y", no = "N"
+
+    static func shortcut(in world: WorldSnapshot) -> InteractionKey? {
+        if WorldAction.key(.alt).available(in: world) { return .alt }
+        if WorldAction.key(.horn).available(in: world) { return .horn }
+        return nil
+    }
 
     var title: String {
         switch self {
@@ -597,6 +1198,40 @@ enum InteractionKey: String, Encodable, CaseIterable {
         case .yes: return "Да · Y"
         case .no: return "Нет · N"
         }
+    }
+}
+
+struct QuickCommand: Identifiable {
+    let id = UUID()
+    enum Kind { case shortcut(RoleplayShortcut), engine }
+    let kind: Kind
+    let cycle: UUID
+    private let worldID, interior, car, seat: Int?
+
+    init(_ kind: Kind, world: WorldSnapshot, cycle: UUID) {
+        self.kind = kind
+        self.cycle = cycle
+        worldID = world.virtualWorld
+        interior = world.interior
+        car = world.vehicleControl?.vehicleID
+        seat = world.vehicleControl?.seat
+    }
+
+    var text: String {
+        switch kind {
+        case .shortcut(let item): return item.rawValue
+        case .engine: return "/engine"
+        }
+    }
+
+    var attempt: ChatAttempt { ChatAttempt(id, text) }
+
+    func valid(in world: WorldSnapshot) -> Bool {
+        guard world.spawned, world.dialog == nil, worldID == world.virtualWorld,
+              interior == world.interior, car == world.vehicleControl?.vehicleID,
+              seat == world.vehicleControl?.seat else { return false }
+        if case .engine = kind { return WorldAction.engine.available(in: world) }
+        return true
     }
 }
 
@@ -638,16 +1273,22 @@ enum WorldAction: Equatable {
 struct WorldActionQueue {
     private struct Tap {
         let action: WorldAction
+        let target: Int?
         let world, interior, vehicle, seat: Int?
         let expires: TimeInterval
     }
     private var tap: Tap?
     var pending: Bool { tap != nil }
 
+    func blocksMovement(sending: WorldAction?) -> Bool {
+        tap?.action.driveCommand != nil || sending?.driveCommand != nil
+    }
+
     mutating func enqueue(_ action: WorldAction, in world: WorldSnapshot,
                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard tap == nil, action.available(in: world) else { return }
-        tap = Tap(action: action, world: world.virtualWorld, interior: world.interior,
+        tap = Tap(action: action, target: world.vehicleControl?.target(for: action.driveCommand ?? ""),
+                  world: world.virtualWorld, interior: world.interior,
                   vehicle: world.vehicleControl?.vehicleID, seat: world.vehicleControl?.seat,
                   expires: now + 0.9)
     }
@@ -657,6 +1298,7 @@ struct WorldActionQueue {
         defer { cancel() }
         guard let tap, now < tap.expires, tap.world == world.virtualWorld, tap.interior == world.interior,
               tap.vehicle == world.vehicleControl?.vehicleID, tap.seat == world.vehicleControl?.seat,
+              tap.target == world.vehicleControl?.target(for: tap.action.driveCommand ?? ""),
               tap.action.available(in: world) else { return nil }
         return tap.action
     }
@@ -737,6 +1379,52 @@ struct MovementContext: Hashable {
     }
 }
 
+// A refresh can finish inside one await, before SwiftUI renders the disabled
+// controls. Keep the reset pending until the game loop clears its input queue.
+struct ControlCycle {
+    private(set) var id = UUID()
+    private(set) var pendingReset = false
+
+    mutating func invalidate() {
+        pendingReset = true
+    }
+
+    mutating func finishReset() {
+        guard pendingReset else { return }
+        id = UUID()
+        pendingReset = false
+    }
+
+    func accepts(_ source: UUID) -> Bool {
+        !pendingReset && source == id
+    }
+}
+
+// Keep only the need for a neutral packet. A lost reply must not preserve
+// steering, throttle or a walking direction across a state refresh.
+struct MovementRelease {
+    private var source: MovementContext?
+    var pending: Bool { source != nil }
+
+    mutating func schedule(_ context: MovementContext?) {
+        guard let context, context.mode != .none else { return }
+        source = context
+    }
+
+    mutating func cancel() { source = nil }
+
+    mutating func take(in world: WorldSnapshot?, busy: Bool, needsRefresh: Bool) -> SessionResume.Stop? {
+        guard let source, !busy, !needsRefresh else { return nil }
+        self.source = nil
+        guard let world, source == MovementContext(world) else { return nil }
+        switch source.mode {
+        case .walk: return .walk
+        case .buttons, .stick: return .drive
+        case .none: return nil
+        }
+    }
+}
+
 struct DriveInput {
     enum Button { case left, right, brake, gas }
     private var held: [Button] = []
@@ -751,8 +1439,7 @@ struct DriveInput {
         return last == negative ? -1 : 1
     }
 
-    func packet(playing: Bool, stopping: Bool) -> (steer: Double, pedal: Double)? {
-        if stopping { return (0, 0) }
+    func packet(playing: Bool) -> (steer: Double, pedal: Double)? {
         guard playing, !idle else { return nil }
         return (steering, throttle)
     }
@@ -880,6 +1567,28 @@ struct WalkIntent: Equatable {
     private static let clearance = 0.25
     var probeLength: Double { Self.clearance + Self.travel * hypot(dx, dy) }
 
+    struct Contact {
+        let distance: Double
+        let normal: SIMD3<Double>
+    }
+
+    func constrained(by probe: (Self) -> Contact?) -> Self? {
+        guard let hit = probe(self) else { return self }
+        if let step = approachingWall(at: hit.distance) { return step }
+        // Keep only the component parallel to a wall. The mesh can be
+        // double-sided, so this must work with either normal orientation.
+        let n = hit.normal
+        let width = hypot(n.x, n.y)
+        guard hit.distance.isFinite, hit.distance >= 0, width.isFinite,
+              width > 0.0001, abs(n.z) <= width else { return nil }
+        let tx = -n.y / width, ty = n.x / width
+        let along = dx * tx + dy * ty
+        guard let slide = Self(x: along * tx, down: -along * ty) else { return nil }
+        // Probe the new direction once. Never bounce around an inside corner.
+        guard let corner = probe(slide) else { return slide }
+        return slide.approachingWall(at: corner.distance)
+    }
+
     func approachingWall(at distance: Double) -> Self? {
         guard distance.isFinite, distance > Self.clearance else { return nil }
         let fraction = min(1, (distance - Self.clearance) / (probeLength - Self.clearance))
@@ -933,6 +1642,100 @@ struct FollowCameraOffset: Equatable {
     }
 }
 
+// SceneKit looks along local -Z. Derive the entire basis from yaw and the
+// resolved camera arm, independent of previous frames or avatar animation.
+struct LevelCameraFrame {
+    let right, up, backward: SIMD3<Float>
+
+    // Project world-up onto the camera plane. Dividing by pitch alone would
+    // misclassify an upside-down camera as level. At the pole roll is undefined.
+    static func rollDegrees(rightY: Float, upY: Float) -> Float? {
+        guard rightY.isFinite, upY.isFinite, hypot(rightY, upY) > 0.0001 else { return nil }
+        return atan2(rightY, upY) * 180 / .pi
+    }
+
+    init(yaw: Float, arm: FollowCameraOffset) {
+        let angle: Float = yaw.isFinite ? yaw : 0
+        let s = sin(angle), c = cos(angle)
+        let length = arm.distance
+        let usable = length.isFinite && length > 0 && arm.back >= 0
+        let horizontal: Float = usable ? arm.back / length : 1
+        let vertical: Float = usable ? arm.up / length : 0
+        right = SIMD3(c, 0, -s)
+        up = SIMD3(-s * vertical, horizontal, -c * vertical)
+        backward = SIMD3(s * horizontal, vertical, c * horizontal)
+    }
+}
+
+#if DEBUG
+struct CameraRollSamples {
+    private(set) var count = 0
+    private(set) var peak: Float = 0
+    private(set) var firstFailure: Int?
+    private(set) var undefinedCount = 0
+    private(set) var skinFrames = 0
+    private(set) var firstSkinFailure: Int?
+
+    // In the station fixture all three actors are standing. The model's
+    // original +Z axis must be world +Y even during a heading transition.
+    mutating func recordSkins(_ axes: [SIMD3<Float>]) {
+        guard axes.count == 3 else { return }
+        skinFrames += 1
+        for axis in axes {
+            let length = hypot(hypot(axis.x, axis.y), axis.z)
+            if !length.isFinite || length < 0.0001 || axis.y / length < 0.999 {
+                if firstSkinFailure == nil { firstSkinFailure = count }
+                return
+            }
+        }
+    }
+
+    mutating func record(rightY: Float, upY: Float) {
+        count += 1
+        guard let roll = LevelCameraFrame.rollDegrees(rightY: rightY, upY: upY) else {
+            undefinedCount += 1
+            if firstFailure == nil { firstFailure = count }
+            return
+        }
+        peak = max(peak, abs(roll))
+        if abs(roll) >= 0.5 && firstFailure == nil { firstFailure = count }
+    }
+}
+#endif
+
+#if canImport(SceneKit)
+extension LevelCameraFrame {
+    func place(_ camera: SCNNode, at position: SCNVector3) {
+        // Interpolating two yaw/pitch orientations can introduce transient roll.
+        // The caller has already resolved this frame's angle and wall clearance.
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        defer { SCNTransaction.commit() }
+        camera.simdTransform = simd_float4x4(columns: (
+            SIMD4(right, 0), SIMD4(up, 0), SIMD4(backward, 0),
+            SIMD4(Float(position.x), Float(position.y), Float(position.z), 1)
+        ))
+    }
+}
+#endif
+
+// Pinching changes only the desired arm. Obstructions can shorten the actual
+// view without overwriting the user's distance when the path clears again.
+struct FollowZoom: Equatable {
+    private(set) var factor: Double = 1
+
+    func pinched(_ scale: Double) -> Self {
+        guard scale.isFinite, scale > 0 else { return self }
+        var result = self
+        result.factor = min(1.75, max(0.6, factor * scale))
+        return result
+    }
+
+    func radius(driving: Bool) -> Float {
+        Float((driving ? 10.5 : 4.7) / factor)
+    }
+}
+
 struct CameraOrbit: Equatable {
     let heading: Double
     let elevation: Double
@@ -947,7 +1750,55 @@ struct CameraOrbit: Equatable {
     }
 }
 
+#if canImport(SceneKit)
+enum PlayerRig {
+    static func parts(in node: SCNNode) -> [SCNNode] {
+        node.childNodes(passingTest: { child, _ in
+            child.name == "stride" && child.morpher != nil
+        })
+    }
+
+    static func instance(of prototype: SCNNode) -> SCNNode {
+        let copy = prototype.clone()
+        for part in parts(in: copy) {
+            guard let targets = part.morpher?.targets else { continue }
+            let rig = SCNMorpher()
+            rig.targets = targets
+            rig.calculationMode = .normalized
+            part.morpher = rig
+        }
+        return copy
+    }
+
+    static func bend(_ body: SCNNode, weight: CGFloat) {
+        for part in parts(in: body) {
+            guard let rig = part.morpher, rig.targets.count > 16 else { continue }
+            rig.setWeight(weight, forTargetAt: 16)
+        }
+    }
+}
+#endif
+
 enum PlayerOrientation {
+    #if canImport(SceneKit)
+    // Only the parent rotates in world space. Keep the imported child rig intact.
+    static func yaw(of node: SCNNode) -> Float {
+        let back = node.simdOrientation.act(SIMD3<Float>(0, 0, 1))
+        return atan2(back.x, back.z)
+    }
+
+    static func turn(_ node: SCNNode, to yaw: Float) {
+        guard yaw.isFinite else { return }
+        let current = node.simdOrientation.vector
+        var next = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0)).vector
+        // q and -q represent the same pose. Use the closer endpoint at 359° → 0°.
+        if simd_dot(current, next) < 0 { next = -next }
+        if simd_length_squared(next - current) > 1e-12 {
+            node.simdOrientation = simd_quatf(vector: next)
+        }
+    }
+    #endif
+
     static func radians(_ heading: Double?) -> Float? {
         guard let heading, heading.isFinite else { return nil }
         return Float(heading.truncatingRemainder(dividingBy:360) * .pi / 180)
@@ -955,7 +1806,12 @@ enum PlayerOrientation {
 }
 
 struct MoveRequest: Encodable { let dx, dy: Double; let sequence: Int }
-struct DriveRequest: Encodable { let action: String; let dx, dy: Double; let sequence: Int }
+struct DriveRequest: Encodable {
+    let action: String
+    let dx, dy: Double
+    let sequence: Int
+    var expectedVehicleID: Int? = nil
+}
 
 // Keep no credentials or user commands here. Only a neutral input may be
 // sent during suspension, and only a fresh server snapshot unlocks play.
@@ -993,8 +1849,11 @@ enum SessionResume: Equatable {
         if case .paused = self { self = .checking }
     }
 
-    mutating func confirm(sequence: Int, previous: Int) {
-        if self == .checking && sequence >= previous { self = .playing }
+    @discardableResult
+    mutating func confirm(sequence: Int, previous: Int) -> Bool {
+        guard sequence >= previous, self == .playing || self == .checking else { return false }
+        if self == .checking { self = .playing }
+        return true
     }
 }
 
@@ -1009,6 +1868,12 @@ struct GameFailure: Error, LocalizedError {
     let text: String
     let reason: String?
     var addressChanged: Bool { code == 401 && reason == "address_changed" }
+
+    // A seat can disappear without a replacement (403), or the nearest
+    // vehicle can change (409). Both invalidate the displayed controls.
+    func invalidatesState(operation: String) -> Bool {
+        code == 409 || (operation == "drive" && code == 403)
+    }
     var errorDescription: String? { text }
 }
 
@@ -1107,6 +1972,13 @@ actor RoleplayAPI {
 
 // Position labels in screen points. A hidden label never hides the underlying dot.
 struct MapLabelLayout {
+    // The radar arrow covers the first ten points. Mark a nearby vehicle by
+    // direction only, without shifting its actual map coordinates.
+    static func boardingBearing(east: Double, north: Double) -> Double? {
+        guard east.isFinite, north.isFinite, hypot(east, north) > 0.05 else { return nil }
+        return atan2(-north, east)
+    }
+
     private let bounds: CGRect
     private var occupied: [CGRect] = []
 
@@ -1146,18 +2018,82 @@ struct MapLabelLayout {
 
 // The map and radar share a north-up projection. Span is the number of
 // world metres visible along the shorter edge of the drawing area.
+enum MapTarget: CaseIterable, Hashable {
+    case gps, checkpoint, race
+
+    func checkpointData(in world: WorldSnapshot) -> GameCheckpoint? {
+        switch self {
+        case .gps: return nil
+        case .checkpoint: return world.checkpoint
+        case .race: return world.raceCheckpoint
+        }
+    }
+
+    func waypoint(in world: WorldSnapshot) -> GPSWaypoint? {
+        if self == .gps { return world.visibleGPS }
+        guard world.spawned, world.usesOutdoorMap, let point = checkpointData(in: world),
+              point.distance(from: world) != nil else { return nil }
+        let goal = point.waypoint
+        guard BastionMapProjection.normalized(x: goal.x, y: goal.y) != nil else { return nil }
+        return goal
+    }
+}
+
+// The map camera can pan and zoom independently of the destination on the HUD.
+struct MapGuidance: Equatable {
+    // A passive GPS refresh must not override a checkpoint picked on the map.
+    static func selectsGPS(_ dialog: GameDialog, accepted: Bool, row: Int,
+                           before: WorldSnapshot, after: WorldSnapshot) -> Bool {
+        guard accepted, before.spawned, before.usesOutdoorMap,
+              before.virtualWorld == after.virtualWorld, after.dialog == nil,
+              let destination = after.visibleGPS else { return false }
+        if dialog.style == 0 { return dialog.first == "Метка GPS" }
+        guard dialog.style == 2, dialog.rows.indices.contains(row) else { return false }
+        if dialog.questWindow?.intro == 0 { return row == 0 }
+        if dialog.first == "Метка", dialog.second == "Назад" {
+            return dialog.rows[row].contains("—")
+        }
+        // Recent categories can shift the house, car and removal rows.
+        return (dialog.title == "GPS" || dialog.title.hasPrefix("GPS {")) &&
+            before.visibleGPS != destination
+    }
+
+    let target: MapTarget
+    private let dimension: Int?
+
+    init(_ target: MapTarget, in world: WorldSnapshot) {
+        self.target = target
+        dimension = world.virtualWorld
+    }
+
+    func active(in world: WorldSnapshot?) -> MapTarget? {
+        guard let world, world.spawned, world.virtualWorld == dimension,
+              target.waypoint(in: world) != nil else { return nil }
+        return target
+    }
+}
+
 enum MapFocus: Equatable {
     case player(span: Double? = nil)
-    case route
+    case route(MapTarget)
     case manual(MapViewport)
+
+    var target: MapTarget? {
+        if case .route(let target) = self { return target }
+        return nil
+    }
+
+    mutating func removeMissingTarget(in world: WorldSnapshot) {
+        if let target, target.waypoint(in: world) == nil { self = .player() }
+    }
 
     func viewport(for world: WorldSnapshot, in size: CGSize) -> MapViewport {
         let start = MapViewport.initial(for: world)
         switch self {
         case .player(let span):
             return MapViewport(center: start.center, span: span ?? start.span).bounded(in: size)
-        case .route:
-            return MapViewport.route(for: world, in: size) ?? start.bounded(in: size)
+        case .route(let target):
+            return MapViewport.route(for: world, in: size, target: target) ?? start.bounded(in: size)
         case .manual(let map):
             return map.bounded(in: size)
         }
@@ -1168,6 +2104,37 @@ enum MapFocus: Equatable {
         let next = MapViewport(center: map.center, span: map.span / factor)
         if case .player = self { return .player(span: next.span) }
         return .manual(next.bounded(in: size))
+    }
+}
+
+// Keep the most recent map even when SwiftUI has not yet rendered the
+// preceding touch event. Changes in finger count only establish a new anchor.
+struct MapTouchTrack {
+    private var latest: MapViewport?
+    private var anchor: (point: CGPoint, distance: CGFloat, count: Int, size: CGSize)?
+
+    mutating func update(_ points: [CGPoint], size: CGSize, displayed: MapViewport) -> MapViewport? {
+        guard !points.isEmpty else { self = Self(); return nil }
+        guard points.count <= 2, size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0,
+              points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else {
+            anchor = nil
+            return nil
+        }
+        let a = points[0], b = points[points.count - 1]
+        let center = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        let distance: CGFloat = points.count == 1 ? 1 : hypot(a.x - b.x, a.y - b.y)
+        guard distance >= 1, distance.isFinite else { anchor = nil; return nil }
+        let previous = anchor
+        if let previous, previous.size != size { latest = nil }
+        anchor = (center, distance, points.count, size)
+        guard let previous, previous.count == points.count, previous.size == size else { return nil }
+        let current = latest ?? displayed
+        let result = current.moved(in: size, from: previous.point, to: center,
+                                   zoom: distance / previous.distance)
+        guard result != current else { return nil }
+        latest = result
+        return result
     }
 }
 
@@ -1203,10 +2170,9 @@ struct MapViewport: Equatable {
         return Self(center: CGPoint(x: world.x, y: world.y), span: 400)
     }
 
-    static func route(for world: WorldSnapshot, in size: CGSize) -> Self? {
-        guard world.usesOutdoorMap, let goal = world.gps,
-              BastionMapProjection.normalized(x: goal.x, y: goal.y) != nil,
-              let delta = goal.offset(from: world), size.width > 0, size.height > 0 else { return nil }
+    static func route(for world: WorldSnapshot, in size: CGSize, target: MapTarget = .gps) -> Self? {
+        guard let goal = target.waypoint(in: world), let delta = goal.offset(from: world),
+              size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
         let edge = min(size.width, size.height)
         let inset = min(24, edge / 8)
         let scale = max(abs(delta.east) / Double(size.width - 2 * inset),

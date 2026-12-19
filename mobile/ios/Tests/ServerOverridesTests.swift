@@ -8,6 +8,121 @@ final class ServerOverridesTests: XCTestCase {
         """)
     private let local = ServerEndpoint(host: "GAME.local", port: "7777")!
 
+    func testAddressIssuesPreserveOtherServerDuringSingleReset() throws {
+        let one = servers[0], two = servers[1]
+        var draft = [one.id: local, two.id: try XCTUnwrap(ServerEndpoint(input: "game.LOCAL:7777", separatePort: "7778"))]
+        let duplicate = ServerOverrides.addressIssues(draft, servers: servers)
+        XCTAssertTrue(try XCTUnwrap(duplicate[one.id]).contains(two.name))
+        XCTAssertTrue(try XCTUnwrap(duplicate[two.id]).contains(one.name))
+        draft[one.id] = one.endpoint
+        XCTAssertTrue(ServerOverrides.addressIssues(draft, servers: servers).isEmpty)
+        var saved = ServerOverrides()
+        XCTAssertTrue(saved.apply(draft, servers: servers))
+        XCTAssertEqual(saved.saved, [two.id: local.address])
+        XCTAssertTrue(saved.allowsPublishedEndpoint(for: one, servers: servers))
+        XCTAssertFalse(saved.allowsPublishedEndpoint(for: two, servers: servers))
+    }
+
+    func testAddressIssuesIdentifyReservedInvalidAndDistinctPorts() throws {
+        let one = servers[0], two = servers[1]
+        var draft = [one.id: two.endpoint, two.id: local]
+        let reserved = ServerOverrides.addressIssues(draft, servers: servers)
+        XCTAssertTrue(try XCTUnwrap(reserved[one.id]).contains(two.name))
+        XCTAssertNil(reserved[two.id])
+        draft[one.id] = ServerEndpoint(input: "game.local:", separatePort: "7778")
+        XCTAssertEqual(Set(ServerOverrides.addressIssues(draft, servers: servers).keys), [one.id])
+        draft[one.id] = ServerEndpoint(input: "game.local:7778", separatePort: "7777")
+        XCTAssertTrue(ServerOverrides.addressIssues(draft, servers: servers).isEmpty)
+        var saved = ServerOverrides()
+        XCTAssertTrue(saved.apply(draft, servers: servers))
+        XCTAssertTrue(saved.apply([one.id: local, two.id: draft[one.id]!], servers: servers))
+    }
+
+    func testCatalogCandidateDoesNotChangeActiveLoginOrCacheUntilAccepted() throws {
+        let row = "server = One | one.example | 7777 | First"
+        let digest = String(repeating: "a", count: 64)
+        let active = try XCTUnwrap(ServerCatalog("""
+            \(row)
+            ios = one.example:7777 | https://first.example
+            ios_cache = one.example:7777 | https://cache.example.org/files/test.zip | 300 | 600 | \(digest)
+            ios = missing.example:7778 | https://other.example
+            ios_cache = missing.example:7778 | https://cache.example.org/files/test.zip | 300 | 600 | \(digest)
+            """))
+        let id = try XCTUnwrap(active.servers.first?.id)
+        XCTAssertEqual(Array(active.endpoints.keys), [id])
+        XCTAssertEqual(Array(active.packages.keys), [id])
+        XCTAssertNil(ServerCatalog("ios = one.example:7777 | https://other.example"))
+        let pending = try XCTUnwrap(ServerCatalog(row + "\nios = one.example:7777 | https://second.example"))
+        XCTAssertEqual(pending.endpoints[id]?.url.host, "second.example")
+        XCTAssertTrue(pending.packages.isEmpty)
+        XCTAssertEqual(active.endpoints[id]?.url.host, "first.example")
+        XCTAssertEqual(active.packages[id]?.sha256, digest)
+        let withdrawn = try XCTUnwrap(ServerCatalog(row))
+        XCTAssertTrue(withdrawn.endpoints.isEmpty)
+        XCTAssertTrue(withdrawn.packages.isEmpty)
+    }
+
+    func testManualLoginRemembersOnlyConfirmedAddressForEffectiveServer() throws {
+        let suite = "RoleplayLoginTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var overrides = ServerOverrides()
+        let original = servers[0]
+        XCTAssertTrue(overrides.apply([original.id: local], servers: servers))
+        let home = overrides.connectionServer(for: original)
+        func form(_ server: GameServer) -> RoleplayLogin {
+            RoleplayLogin(server: server, published: nil, requiresPassword: false, defaults: defaults)
+        }
+
+        var login = form(home)
+        XCTAssertTrue(login.address.isEmpty)
+        login.address = "https://game.local:8443/"
+        login.password = "sample"
+        let endpoint = try XCTUnwrap(login.manualEndpoint)
+        XCTAssertTrue(form(home).address.isEmpty)
+        login.rememberSuccessfulJoin(endpoint)
+        XCTAssertEqual(form(home).address, "https://game.local:8443")
+        XCTAssertTrue(form(home).password.isEmpty)
+        XCTAssertNil(form(home).automaticEndpoint)
+        XCTAssertTrue(form(original).address.isEmpty)
+        XCTAssertTrue(form(servers[1]).address.isEmpty)
+
+        login.address = "https://other.local"
+        XCTAssertTrue(login.password.isEmpty)
+        XCTAssertEqual(form(home).manualEndpoint, endpoint)
+        let published = try XCTUnwrap(RoleplayEndpoint("https://rp.example"))
+        let publicForm = RoleplayLogin(server: original, published: published, requiresPassword: false, defaults: defaults)
+        XCTAssertEqual(publicForm.automaticEndpoint, published)
+        publicForm.rememberSuccessfulJoin(published)
+        XCTAssertTrue(form(original).address.isEmpty)
+    }
+
+    func testChangingModuleClearsPasswordAndPreventsAutomaticLogin() throws {
+        let published = try XCTUnwrap(RoleplayEndpoint("https://rp.example"))
+        var login = RoleplayLogin(server: servers[0], published: published, requiresPassword: true)
+        XCTAssertNil(login.automaticEndpoint)
+        XCTAssertNil(login.manualEndpoint)
+        login.password = "sample"
+        XCTAssertEqual(login.manualEndpoint, published)
+        login.address = "https://other.example"
+        XCTAssertTrue(login.password.isEmpty)
+        XCTAssertNil(login.manualEndpoint)
+        login.password = "new"
+        login.address = login.initialAddress
+        XCTAssertTrue(login.password.isEmpty)
+        XCTAssertNil(login.manualEndpoint)
+
+        var open = RoleplayLogin(server: servers[0], published: published, requiresPassword: false)
+        open.password = "sample"
+        XCTAssertNil(open.automaticEndpoint)
+        open.address = "https://rp.example/path"
+        XCTAssertNil(open.automaticEndpoint)
+        XCTAssertNil(open.manualEndpoint)
+        open.address = "https://other.example"
+        XCTAssertNil(open.automaticEndpoint)
+        XCTAssertNotNil(open.manualEndpoint)
+    }
+
     func testOverrideKeepsCatalogIdentityAndRequiresManualAPI() {
         let server = servers[1]
         var overrides = ServerOverrides()

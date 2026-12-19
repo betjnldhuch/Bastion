@@ -8,10 +8,15 @@ final class LauncherUITests: XCTestCase {
         add(image)
     }
 
-    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false) -> XCUIApplication {
+    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
+        app.launchEnvironment["BASTION_UI_CATALOG"] = "bundled"
         if let world { app.launchEnvironment["BASTION_UI_WORLD"] = world }
+        let run = UUID().uuidString
+        app.launchEnvironment["BASTION_UI_RUN"] = run
+        if checkSkins { app.launchEnvironment["BASTION_SKIN_CHECK"] = run }
+        if recall { app.launchEnvironment["BASTION_UI_RECALL"] = "1" }
         app.launch()
         let nickname = app.textFields["nickname"]
         XCTAssertTrue(nickname.waitForExistence(timeout: 12))
@@ -23,11 +28,81 @@ final class LauncherUITests: XCTestCase {
                 capture("nickname-focus")
                 nickname.tap()
             }
-            nickname.typeText("Ivan_Petrov\n")
+            nickname.typeText("ivan petrov")
+            XCTAssertEqual(nickname.value as? String, "ivan petrov")
+            let correction = app.buttons["nickname.correct"]
+            XCTAssertTrue(correction.waitForExistence(timeout: 6))
+            XCTAssertTrue(correction.isHittable)
+            correction.tap()
         }
         XCTAssertEqual(nickname.value as? String, "Ivan_Petrov")
         return app
     }
+
+    #if BASTION_FULL_CACHE
+    func testStationWithDownloadedSkins() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let snapshot = #"""
+        {"nick":"Ivan_Petrov","skin":99,"heading":0,"x":1743,"y":-1862,"z":13.58,
+         "spawned":true,"virtualWorld":0,"interior":0,"sequence":1,"canMove":true,"messages":[],
+         "nearby":[{"id":1,"name":"Left_Player","skin":146,"heading":90,"x":1741,"y":-1859,"z":13.58},
+                   {"id":2,"name":"Right_Player","skin":228,"heading":180,"x":1745,"y":-1859,"z":13.58}]}
+        """#
+        let app = openLauncherWithNickname(world: snapshot, checkSkins: true)
+        let install = app.buttons["launcher.downloadGameCache"]
+        guard install.waitForExistence(timeout: 12) else { return XCTFail("Нет загрузки Peace") }
+        install.tap()
+        let play = app.alerts.firstMatch.buttons["Установить и играть"]
+        guard play.waitForExistence(timeout: 6) else { return XCTFail("Нет установки с входом") }
+        play.tap()
+        let scene = app.descendants(matching: .any)["onlineWorld3D"]
+        guard scene.waitForExistence(timeout: 600) else {
+            capture("cache-install-failure")
+            return XCTFail("После загрузки не открылась сцена вокзала")
+        }
+        func check(_ name: String) {
+            // Require a fresh render after each gesture, not a cached accessibility value.
+            let prior = scene.value as? String ?? ""
+            let predicate = NSPredicate(format: "(value BEGINSWITH %@ AND value != %@) OR value BEGINSWITH %@ OR value BEGINSWITH %@",
+                                        "station: 3 upright, level camera frames=", prior, "camera failure", "skin failure")
+            let ready = XCTNSPredicateExpectation(predicate: predicate, object: scene)
+            let result = XCTWaiter.wait(for: [ready], timeout: 60)
+            capture(name)
+            let report = scene.value as? String ?? "scene unavailable"
+            print("Bastion \(name) \(report)")
+            let log = XCTAttachment(string: report)
+            log.name = name + "-camera"
+            log.lifetime = .keepAlways
+            add(log)
+            XCTAssertEqual(result, .completed, report)
+            XCTAssertTrue(report.hasPrefix("station: 3 upright, level camera frames="), report)
+        }
+        check("station-skins")
+        let start = scene.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.40))
+        let end = scene.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.55))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        let reset = app.buttons["resetFollowCamera"]
+        guard reset.waitForExistence(timeout: 5) else { return XCTFail("Камера не повернулась") }
+        check("station-turned")
+        app.buttons["onlineMenu"].tap()
+        let back = app.buttons["resumeOnline"]
+        guard back.waitForExistence(timeout: 5) else { return XCTFail("Не открылось меню") }
+        back.tap()
+        XCTAssertTrue(reset.waitForExistence(timeout: 6))
+        check("station-after-menu")
+        app.buttons["openWorldMap"].tap()
+        let resume = app.buttons["resumeOnline"]
+        XCTAssertTrue(app.buttons["Весь мир"].waitForExistence(timeout: 6))
+        XCTAssertTrue(resume.waitForExistence(timeout: 6))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        resume.tap()
+        XCTAssertTrue(reset.waitForExistence(timeout: 6))
+        check("station-skins-after-map")
+        reset.tap()
+        XCTAssertFalse(reset.exists)
+        check("station-reset")
+    }
+    #endif
 
     func testOpensBuiltInPortAndReturnsToLauncher() {
         let app = openLauncherWithNickname()
@@ -52,6 +127,102 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(app.buttons["enterOnline"].waitForExistence(timeout: 6))
     }
 
+    func testCustomServerRejectsMissingPortAndSplitsAddress() {
+        let app = openLauncherWithNickname()
+        app.buttons["openSettings"].tap()
+        let custom = app.buttons["chooseServer"]
+        for _ in 0..<5 where !custom.exists || !custom.isHittable { app.swipeUp() }
+        XCTAssertTrue(custom.isHittable)
+        custom.tap()
+        let host = app.textFields["custom.host"]
+        let port = app.textFields["custom.port"]
+        let check = app.buttons["custom.check"]
+        XCTAssertTrue(host.waitForExistence(timeout: 8))
+        XCTAssertTrue(port.exists)
+        host.tap()
+        host.typeText("192.168.1.10:")
+        XCTAssertTrue(app.staticTexts["custom.invalid"].waitForExistence(timeout: 5))
+        XCTAssertFalse(port.exists)
+        XCTAssertFalse(check.isEnabled)
+        host.typeText("25015\n")
+        XCTAssertTrue(port.waitForExistence(timeout: 5))
+        XCTAssertEqual(host.value as? String, "192.168.1.10")
+        XCTAssertEqual(port.value as? String, "25015")
+        XCTAssertFalse(app.staticTexts["custom.invalid"].exists)
+        XCTAssertTrue(check.isEnabled)
+        // Leave without contacting the example address or saving it as a server.
+        app.buttons["Закрыть"].tap()
+        XCTAssertTrue(app.buttons["closeSettings"].waitForExistence(timeout: 5))
+    }
+
+    func testCustomServerSurvivesRelaunchWithoutBorrowingPeaceLoginOrCache() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = openLauncherWithNickname()
+        app.buttons["openSettings"].tap()
+        let custom = app.buttons["chooseServer"]
+        for _ in 0..<5 where !custom.isHittable { app.swipeUp() }
+        XCTAssertTrue(custom.isHittable)
+        custom.tap()
+        let host = app.textFields["custom.host"]
+        XCTAssertTrue(host.waitForExistence(timeout: 6))
+        host.tap()
+        let address = "local-test.invalid:25015"
+        host.typeText(address + "\n")
+        let check = app.buttons["custom.check"]
+        XCTAssertTrue(check.isEnabled)
+        check.tap()
+        let done = app.buttons["closeSettings"]
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        done.tap()
+        let card = app.buttons["server." + address]
+        XCTAssertTrue(card.waitForExistence(timeout: 6))
+        XCTAssertTrue(card.isSelected)
+        XCTAssertTrue(card.label.contains(address))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let peace = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@",
+                                                     "server.", "server." + address)).firstMatch
+        XCTAssertTrue(peace.waitForExistence(timeout: 6))
+        XCTAssertTrue(peace.isHittable)
+        XCTAssertTrue(card.isHittable)
+        XCTAssertGreaterThanOrEqual(card.frame.height, 44)
+        XCTAssertLessThanOrEqual(peace.frame.maxY, card.frame.minY)
+        XCTAssertLessThanOrEqual(card.frame.maxY, app.buttons["enterOnline"].frame.minY)
+        capture("landscape-two-servers")
+        peace.tap()
+        XCTAssertTrue(app.buttons["launcher.downloadGameCache"].waitForExistence(timeout: 6))
+        XCTAssertTrue(peace.isSelected)
+        card.tap()
+        XCTAssertTrue(app.buttons["enterOnline"].waitForExistence(timeout: 6))
+        XCTAssertTrue(card.isSelected)
+        XCUIDevice.shared.orientation = .portrait
+        // Keep the run UUID for this restart. UDP probes and catalog refresh
+        // are disabled for the bundled fixture, including the custom address.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(card.waitForExistence(timeout: 12))
+        XCTAssertTrue(card.isSelected)
+        XCTAssertEqual(app.textFields["nickname"].value as? String, "Ivan_Petrov")
+        let enter = app.buttons["enterOnline"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 6))
+        XCTAssertEqual(enter.label, "ВОЙТИ")
+        XCTAssertFalse(app.buttons["launcher.downloadGameCache"].exists)
+        enter.tap()
+        let api = app.textFields["onlineAddress"]
+        XCTAssertTrue(api.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["onlineGameAddress"].label.contains(address))
+        XCTAssertFalse(app.buttons["connectOnline"].isEnabled)
+        XCTAssertFalse(app.buttons["downloadGameCache"].exists)
+        api.tap()
+        api.typeText("https://local-test.invalid:25016\n")
+        XCTAssertTrue(app.buttons["connectOnline"].isEnabled)
+        capture("custom-relaunch")
+        app.buttons["Выйти"].tap()
+        XCTAssertTrue(enter.waitForExistence(timeout: 6))
+        enter.tap()
+        XCTAssertTrue(api.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["connectOnline"].isEnabled)
+    }
+
     func testOpensFirstPartyGameConnection() {
         let app = openLauncherWithNickname()
         let download = app.buttons["launcher.downloadGameCache"]
@@ -65,6 +236,11 @@ final class LauncherUITests: XCTestCase {
         let confirmation = app.alerts["Установить кэш игры?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
         XCTAssertTrue(confirmation.buttons["Скачать и установить"].isEnabled)
+        XCTAssertTrue(confirmation.buttons["Установить и играть"].isEnabled)
+        let details = confirmation.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ AND label CONTAINS %@",
+                                                                    "Peace", "Ivan_Petrov"))
+        XCTAssertTrue(details.firstMatch.exists)
+        capture("cache-confirmation")
         confirmation.buttons["Отменить"].tap()
         XCTAssertTrue(download.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["launcher.cancelGameInstall"].exists)
@@ -72,14 +248,269 @@ final class LauncherUITests: XCTestCase {
         XCTAssertEqual(online.label, "Ручной вход")
         if !online.isHittable { app.swipeUp() }
         online.tap()
-        XCTAssertTrue(app.textFields["onlineAddress"].waitForExistence(timeout: 6))
+        let address = app.textFields["onlineAddress"]
+        XCTAssertTrue(address.waitForExistence(timeout: 6))
+        let original = address.value as? String
+        XCTAssertTrue(app.staticTexts["onlineGameAddress"].exists)
+        XCTAssertTrue(app.buttons["connectOnline"].isEnabled)
+        address.tap()
+        address.typeText("/invalid\n")
+        XCTAssertTrue(app.staticTexts["onlineAddressError"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["connectOnline"].isEnabled)
+        app.buttons["restoreOnlineAddress"].tap()
+        XCTAssertEqual(address.value as? String, original)
+        XCTAssertFalse(app.staticTexts["onlineAddressError"].exists)
         XCTAssertTrue(app.buttons["connectOnline"].isEnabled)
         XCTAssertTrue(app.buttons["downloadGameCache"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["downloadGameCache"].isEnabled)
         XCTAssertTrue(app.buttons["selectGameMap"].exists)
         XCTAssertTrue(app.buttons["installGameZip"].exists)
+        capture("connection")
         app.buttons["Выйти"].tap()
         XCTAssertTrue(online.waitForExistence(timeout: 6))
+    }
+
+    func testNativeRegistrationUsesServerLimitsAndClearsOnCancel() {
+        let snapshot = #"""
+        {"nick":"Ivan_Petrov","x":0,"y":0,"z":0,"spawned":false,"sequence":5,"messages":[],"nearby":[],
+         "dialog":{"id":8,"revision":4,"style":3,"title":"[ui:register]",
+         "body":"{\"name\":\"Ivan_Petrov\",\"min\":6,\"max\":16,\"error\":\"Попробуй ещё раз\"}",
+         "first":"Далее","second":"Назад"}}
+        """#
+        let app = openLauncherWithNickname(world: snapshot)
+        let enter = app.buttons["enterOnline"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 8))
+        enter.tap()
+        let field = app.secureTextFields["dialogPassword"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts["accountName"].label, "Ivan_Petrov")
+        XCTAssertTrue(app.staticTexts["accountPrompt"].label.contains("6 до 16"))
+        XCTAssertEqual(app.staticTexts["accountError"].label, "Попробуй ещё раз")
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        let accept = app.buttons["dialogAccept"]
+        XCTAssertFalse(accept.isEnabled)
+        let empty = field.value as? String
+        capture("registration")
+        field.tap()
+        field.typeText("abc")
+        XCTAssertFalse(accept.isEnabled)
+        field.typeText("123")
+        XCTAssertTrue(accept.isEnabled)
+        app.buttons["Назад"].tap()
+        XCTAssertEqual(field.value as? String, empty)
+        XCTAssertFalse(accept.isEnabled)
+    }
+
+    func testLongInventoryKeepsActionsVisibleAndUsesServerRow() throws {
+        let rows = (0..<40).map { "Item\($0)\t1\tОписание" }
+        let body = (["Вещь\tКол-во\tОписание"] + rows).joined(separator: "\n")
+        let encoded = String(decoding: try JSONEncoder().encode(body), as: UTF8.self)
+        let snapshot = #"""
+        {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,"sequence":5,
+         "virtualWorld":0,"interior":0,"messages":[],"nearby":[],
+         "dialog":{"id":17,"revision":7,"style":5,"title":"Сумка",
+         "body":\#(encoded),"first":"Выбрать","second":"Закрыть"}}
+        """#
+        let app = openLauncherWithNickname(world: snapshot)
+        let enter = app.buttons["enterOnline"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 8))
+        enter.tap()
+        let search = app.textFields["dialogSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        let accept = app.buttons["dialogAccept"]
+        XCTAssertTrue(accept.isHittable)
+        XCTAssertTrue(app.buttons["Закрыть"].isHittable)
+        XCTAssertEqual(app.staticTexts["dialogResultCount"].label, "40 из 40")
+        search.tap()
+        search.typeText("Item39")
+        let last = app.buttons["inventoryRow_39"]
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        XCTAssertTrue(last.isSelected)
+        XCTAssertTrue(accept.isEnabled && accept.isHittable)
+        XCTAssertEqual(app.staticTexts["dialogResultCount"].label, "1 из 40")
+        capture("inventory-filter")
+        search.typeText("x")
+        XCTAssertTrue(app.staticTexts["dialogNoResults"].waitForExistence(timeout: 5))
+        XCTAssertFalse(accept.isEnabled)
+        XCTAssertTrue(app.buttons["Закрыть"].isHittable)
+        app.buttons["dialogClearSearch"].tap()
+        XCTAssertTrue(accept.isEnabled)
+        XCTAssertEqual(app.staticTexts["dialogResultCount"].label, "40 из 40")
+        XCTAssertTrue(app.buttons["inventoryRow_0"].isSelected)
+    }
+
+    func testQuestSkipAndQuitCanBothBeCancelled() {
+        let snapshot = #"""
+        {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,"sequence":5,
+         "virtualWorld":0,"interior":0,"messages":[],"nearby":[],
+         "dialog":{"id":13,"revision":5,"style":2,"title":"Первые шаги",
+         "body":"Пропустить это задание (без награды)\nОтказаться от всех заданий","first":"Выбрать","second":"Назад"}}
+        """#
+        let app = openLauncherWithNickname(world: snapshot)
+        let enter = app.buttons["enterOnline"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 8))
+        enter.tap()
+        let accept = app.buttons["dialogAccept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 8))
+        for (index, prompt) in ["Пропустить задание без награды?", "Отказаться от всей цепочки заданий?"].enumerated() {
+            let option = app.buttons["dialogRow_\(index)"]
+            option.tap()
+            accept.tap()
+            let alert = app.alerts["Подтверди выбор"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 4))
+            XCTAssertTrue(alert.staticTexts[prompt].exists)
+            capture("quest-confirm-\(index)")
+            alert.buttons["Отмена"].tap()
+            XCTAssertTrue(option.isSelected)
+            XCTAssertTrue(accept.isHittable)
+        }
+    }
+
+    func testServerPasswordRemainsNativeAndCanBeCancelled() {
+        let snapshot = #"""
+        {"nick":"Ivan_Petrov","x":0,"y":0,"z":0,"spawned":false,"sequence":5,"messages":[],"nearby":[],
+         "dialog":{"id":7,"revision":3,"style":3,"title":"Вход","body":"Введи пароль","first":"Войти","second":"Назад"}}
+        """#
+        let app = openLauncherWithNickname(world: snapshot)
+        app.buttons["enterOnline"].tap()
+        let password = app.secureTextFields["dialogPassword"]
+        XCTAssertTrue(password.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        let emptyValue = password.value as? String
+        password.tap()
+        password.typeText("sample")
+        XCTAssertNotEqual(password.value as? String, emptyValue)
+        XCTAssertTrue(app.buttons["dialogAccept"].isEnabled)
+        app.buttons["Назад"].tap()
+        // The simulator fixture has no session token and keeps the same dialog.
+        XCTAssertEqual(password.value as? String, emptyValue)
+    }
+
+    func testChatCanScrollBackAndReturnToNewestLine() throws {
+        let lines = (1...23).map { index in
+            "Строка \(index) " + String(repeating: "Сообщение игрока ", count: 6)
+        } + ["Последняя строка"]
+        let data = try JSONSerialization.data(withJSONObject: lines)
+        let snapshot = """
+        {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,
+         "virtualWorld":0,"interior":0,"sequence":5,"canMove":true,
+         "messages":\(String(decoding: data, as: UTF8.self)),"nearby":[]}
+        """
+        let app = openLauncherWithNickname(world: snapshot, recall: true)
+        let online = app.buttons["enterOnline"]
+        if !online.isHittable { app.swipeUp() }
+        online.tap()
+        let chat = app.buttons["onlineChat"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 10))
+        chat.tap()
+        let history = app.scrollViews["chatTranscript"]
+        XCTAssertTrue(history.waitForExistence(timeout: 6))
+        let newest = history.staticTexts["Последняя строка"]
+        XCTAssertTrue(newest.isHittable)
+        history.swipeDown()
+        let jump = app.buttons["chatJumpToLatest"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 4))
+        XCTAssertEqual(jump.label, "Вниз")
+        capture("chat-history")
+        jump.tap()
+        XCTAssertTrue(newest.isHittable)
+        XCTAssertFalse(jump.exists)
+        let input = app.textFields["chatInput"]
+        app.buttons["chatKey_я"].tap()
+        let older = app.buttons["chatOlder"]
+        let newer = app.buttons["chatNewer"]
+        XCTAssertFalse(newer.isEnabled)
+        older.tap()
+        XCTAssertEqual(input.value as? String, "/gps")
+        older.tap()
+        XCTAssertEqual(input.value as? String, "На вокзале")
+        XCTAssertFalse(older.isEnabled)
+        newer.tap()
+        app.buttons["switchChatKeyboard"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        newer.tap()
+        XCTAssertEqual(input.value as? String, "я")
+        XCTAssertFalse(newer.isEnabled)
+    }
+
+    func testGraphicsChoicesFitAfterRotation() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = openLauncherWithNickname()
+        app.buttons["openSettings"].tap()
+        XCTAssertTrue(app.buttons["closeSettings"].waitForExistence(timeout: 8))
+        let choices = ["Низкое", "Среднее", "Высокое"].map {
+            app.buttons["Качество графики, " + $0]
+        }
+        XCTAssertTrue(choices[0].waitForExistence(timeout: 5))
+        let original = choices.first { $0.isSelected }
+        XCTAssertNotNil(original)
+        let target = choices[0].isSelected ? choices[1] : choices[0]
+        XCTAssertTrue(target.isHittable)
+        target.tap()
+        XCTAssertTrue(target.isSelected)
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            let screen = app.frame
+            var previous = screen.minX
+            for choice in choices {
+                let frame = choice.frame
+                XCTAssertGreaterThanOrEqual(frame.minX, previous - 1)
+                XCTAssertLessThanOrEqual(frame.maxX, screen.maxX + 1)
+                XCTAssertGreaterThanOrEqual(frame.width, 43)
+                XCTAssertGreaterThanOrEqual(frame.height, 43)
+                previous = frame.maxX
+            }
+            XCTAssertTrue(target.isSelected)
+            capture(orientation == .portrait ? "graphics-portrait" : "graphics-landscape")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        original?.tap()
+        XCTAssertTrue(original?.isSelected == true)
+    }
+
+    func testDriverControlsResizeWithoutLeavingVehicle() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let snapshot = #"""
+        {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,
+         "virtualWorld":0,"interior":0,"sequence":5,"canKey":true,
+         "drive":{"canEnter":false,"canControl":true,"vehicleID":12,"seat":0},
+         "vehicles":[{"id":12,"model":420,"x":1743,"y":-1862,"z":13.58,"angle":0,"occupied":true}],
+         "messages":[],"nearby":[]}
+        """#
+        let app = openLauncherWithNickname(world: snapshot)
+        let online = app.buttons["enterOnline"]
+        if !online.isHittable { app.swipeUp() }
+        online.tap()
+        let menu = app.buttons["onlineMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        for (size, side) in [("S", 44), ("L", 56), ("M", 48)] {
+            menu.tap()
+            let settings = app.buttons["onlineSettings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            settings.tap()
+            let choice = app.buttons["Размер кнопок, \(size)"]
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            if !choice.isHittable { app.swipeUp() }
+            choice.tap()
+            XCTAssertTrue(choice.isSelected)
+            app.buttons["resumeOnline"].tap()
+            XCTAssertTrue(menu.waitForExistence(timeout: 6))
+            for name in ["left", "right", "brake", "gas"] {
+                let key = app.descendants(matching: .any)["drive." + name]
+                XCTAssertTrue(key.waitForExistence(timeout: 3))
+                XCTAssertTrue(key.isHittable)
+                XCTAssertEqual(key.frame.height, CGFloat(side), accuracy: 1)
+            }
+            if size == "L" {
+                XCUIDevice.shared.orientation = .landscapeLeft
+                let keys = app.descendants(matching: .any)
+                XCTAssertTrue(keys["drive.left"].isHittable)
+                XCTAssertTrue(keys["drive.gas"].isHittable)
+                XCTAssertFalse(keys["drive.right"].frame.intersects(keys["drive.brake"].frame))
+                capture("driver-large")
+                XCUIDevice.shared.orientation = .portrait
+            }
+        }
     }
 
     func testSpawnedWorldKeepsControlsAfterOpeningMenu() {
@@ -87,8 +518,12 @@ final class LauncherUITests: XCTestCase {
         {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,
          "virtualWorld":0,"interior":0,"sequence":5,"health":92,"armour":50,"money":150,
          "gps":{"x":2000,"y":-1680,"z":15},
-         "drive":{"canEnter":true,"canControl":false,"canEnterPassenger":true},
-         "messages":["Привет"],"canMove":true,"canKey":true,"nearby":[
+         "checkpoint":{"x":743,"y":-1862,"z":13.58,"radius":4,"inside":false},
+         "raceCheckpoint":{"x":1743,"y":-1862,"z":13.58,"radius":6,"inside":true},
+         "drive":{"canEnter":true,"canControl":false,"canEnterPassenger":true,"driverTarget":12,"passengerTarget":14},
+         "vehicles":[{"id":12,"model":420,"x":1741,"y":-1860,"z":13.58,"angle":0,"occupied":false},
+                     {"id":14,"model":411,"x":1745,"y":-1860,"z":13.58,"angle":0,"occupied":true}],
+         "messages":["{ff8000}При{FFFFFF}вет","{00FF00}"],"canMove":true,"canKey":true,"nearby":[
            {"id":5,"name":"Mobile_Player","x":1745,"y":-1859,"z":13.58,"skin":11}]}
         """#
         let app = openLauncherWithNickname(world: snapshot)
@@ -99,13 +534,26 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         let stick = app.descendants(matching: .any)["onlineStick"]
         XCTAssertTrue(stick.isHittable)
-        XCTAssertTrue(app.buttons["За руль"].exists)
-        XCTAssertTrue(app.buttons["Пассажиром · G"].exists)
+        XCTAssertTrue(app.buttons["За руль · №12"].exists)
+        XCTAssertTrue(app.buttons["Пассажиром · G · №14"].exists)
+        let interaction = app.buttons["quickKey.Alt"]
+        XCTAssertTrue(interaction.isHittable)
+        XCTAssertFalse(app.buttons["quickKey.H"].exists)
         let line = app.staticTexts["lastMessage"]
         guard line.waitForExistence(timeout: 10) else {
             return XCTFail("Сообщение из тестового мира не появилось на экране")
         }
         XCTAssertEqual(line.label, "Привет")
+        capture("world-controls")
+        let resetCamera = app.buttons["resetFollowCamera"]
+        XCTAssertFalse(resetCamera.exists)
+        app.pinch(withScale: 1.5, velocity: 1)
+        XCTAssertTrue(resetCamera.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(resetCamera.value as? String, "100%")
+        capture("world-zoom")
+        resetCamera.tap()
+        XCTAssertFalse(resetCamera.exists)
+        XCTAssertTrue(stick.isHittable)
         line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(menu.isHittable)
         app.buttons["onlineChat"].tap()
@@ -149,6 +597,13 @@ final class LauncherUITests: XCTestCase {
         app.buttons["onlineChat"].tap()
         XCTAssertTrue(input.waitForExistence(timeout: 6))
         XCTAssertEqual(input.value as? String, "/gps")
+        XCTAssertTrue(last.waitForExistence(timeout: 6))
+        app.buttons["chatKey_←"].tap()
+        erase.tap()
+        XCTAssertEqual(input.value as? String, "/gs")
+        app.buttons["chatKey_p"].tap()
+        XCTAssertEqual(input.value as? String, "/gps")
+        app.buttons["chatKey_→"].tap()
         XCTAssertFalse(app.staticTexts["chatWarning"].exists)
         app.buttons["resumeOnline"].tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
@@ -161,15 +616,53 @@ final class LauncherUITests: XCTestCase {
         XCTAssertEqual(span.label, "200 м")
         app.buttons["Отдалить"].tap()
         XCTAssertEqual(span.label, "400 м")
+        let canvas = app.descendants(matching: .any)["mapCanvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        canvas.pinch(withScale: 1.6, velocity: 1)
+        XCTAssertNotEqual(span.label, "400 м")
+        let pinchedSpan = span.label
+        let middle = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.6)))
+        XCTAssertEqual(span.label, pinchedSpan)
+        capture("map-pinch-drag")
+        app.buttons["К персонажу"].tap()
+        XCTAssertEqual(span.label, "400 м")
         overview.tap()
         XCTAssertEqual(span.label, "6 км")
         app.buttons["Показать цель GPS"].tap()
         XCTAssertNotEqual(span.label, "6 км")
         capture("gps")
+        let info = app.descendants(matching: .any)["mapTargetInfo"]
+        app.buttons["Показать контрольную точку"].tap()
+        XCTAssertTrue(info.waitForExistence(timeout: 6))
+        XCTAssertTrue(info.label.contains("1000 м"))
+        app.buttons["Показать гоночную точку"].tap()
+        XCTAssertTrue(info.label.contains("В зоне"))
+        XCTAssertEqual(span.label, "80 м")
+        app.buttons["Отдалить"].tap()
+        XCTAssertEqual(span.label, "160 м")
+        XCTAssertTrue(app.buttons["Показать гоночную точку"].isSelected)
+        app.buttons["resumeOnline"].tap()
+        let destination = app.descendants(matching: .any)["radarDestination"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 6))
+        XCTAssertEqual(destination.label, "Гоночная точка · В зоне")
+        app.buttons["openWorldMap"].tap()
+        XCTAssertTrue(info.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Показать гоночную точку"].isSelected)
         app.buttons["К персонажу"].tap()
         XCTAssertEqual(span.label, "400 м")
         app.buttons["resumeOnline"].tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
+        XCTAssertTrue(destination.waitForExistence(timeout: 6))
+        XCTAssertTrue(destination.label.contains("Цель GPS"))
+        let route = app.buttons["radarDestination"]
+        XCTAssertTrue(route.isHittable)
+        route.tap()
+        XCTAssertTrue(info.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Показать цель GPS"].isSelected)
+        XCTAssertTrue(info.label.contains("Цель GPS"))
+        app.buttons["resumeOnline"].tap()
+        XCTAssertTrue(stick.waitForExistence(timeout: 6))
         XCTAssertTrue(stick.isHittable)
         XCTAssertTrue(menu.isHittable)
         menu.tap()
@@ -178,16 +671,65 @@ final class LauncherUITests: XCTestCase {
             return XCTFail("Меню после возврата с карты не открылось")
         }
         XCTAssertTrue(app.buttons["rpShortcut_gps"].exists)
+        capture("world-menu")
+        let settings = app.buttons["onlineSettings"]
+        guard settings.waitForExistence(timeout: 5), settings.isHittable else {
+            return XCTFail("Настройки недоступны в меню игры")
+        }
+        settings.tap()
+        let small = app.buttons["Размер кнопок, S"]
+        guard small.waitForExistence(timeout: 5) else { return XCTFail("Нет выбора размера кнопок") }
+        if !small.isHittable { app.swipeUp() }
+        small.tap()
+        XCTAssertTrue(small.isSelected)
+        capture("online-settings")
+        app.buttons["settingsToMenu"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(small.waitForExistence(timeout: 5))
+        XCTAssertTrue(small.isSelected)
         app.buttons["resumeOnline"].tap()
+        XCTAssertTrue(stick.waitForExistence(timeout: 6))
+        XCTAssertEqual(stick.frame.width, 96, accuracy: 1)
+        menu.tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let medium = app.buttons["Размер кнопок, M"]
+        XCTAssertTrue(medium.waitForExistence(timeout: 5))
+        if !medium.isHittable { app.swipeUp() }
+        medium.tap()
+        app.buttons["resumeOnline"].tap()
+        XCTAssertTrue(stick.waitForExistence(timeout: 6))
+        XCTAssertEqual(stick.frame.width, 112, accuracy: 1)
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
         XCTAssertTrue(stick.isHittable)
+        XCTAssertTrue(interaction.isHittable)
+        for (rowID, title) in [("onlineCheckpoint", "Контрольная точка"),
+                               ("onlineRaceCheckpoint", "Гоночная точка"),
+                               ("onlineGPS", "Цель GPS")] {
+            menu.tap()
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            let row = app.buttons[rowID]
+            for _ in 0..<4 {
+                if row.exists && row.isHittable { break }
+                app.swipeUp()
+            }
+            guard row.isHittable else { return XCTFail("Не удалось выбрать " + title) }
+            row.tap()
+            XCTAssertTrue(info.waitForExistence(timeout: 6))
+            XCTAssertTrue(info.label.contains(title))
+            app.buttons["resumeOnline"].tap()
+            XCTAssertTrue(menu.waitForExistence(timeout: 6))
+            XCTAssertTrue(destination.label.contains(title))
+        }
     }
 
     func testLandscapeLauncherAndInteriorOverview() {
         defer { XCUIDevice.shared.orientation = .portrait }
         let snapshot = #"""
         {"nick":"Ivan_Petrov","x":2549,"y":-1287,"z":1060,"spawned":true,
-         "virtualWorld":51,"interior":2,"sequence":5,"messages":[],"nearby":[]}
+         "virtualWorld":51,"interior":2,"sequence":5,"messages":[],"nearby":[],
+         "gps":{"x":2549,"y":-1284,"z":1060}}
         """#
         let app = openLauncherWithNickname(world: snapshot, landscape: true)
         let online = app.buttons["enterOnline"]
@@ -219,11 +761,16 @@ final class LauncherUITests: XCTestCase {
         online.tap()
         let map = app.buttons["openWorldMap"]
         XCTAssertTrue(map.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.descendants(matching: .any)["radarDestination"].exists)
+        capture("interior-no-gps")
         map.tap()
         XCTAssertTrue(app.buttons["Весь мир"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["К персонажу"].exists)
         XCTAssertFalse(app.buttons["Показать цель GPS"].exists)
+        XCTAssertFalse(app.buttons["Показать контрольную точку"].exists)
+        XCTAssertFalse(app.buttons["Показать гоночную точку"].exists)
         XCTAssertEqual(app.staticTexts["mapSpan"].label, "6 км")
+        capture("interior-overview")
         app.buttons["resumeOnline"].tap()
         XCTAssertTrue(map.waitForExistence(timeout: 6))
     }
