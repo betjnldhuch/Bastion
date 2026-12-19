@@ -10,6 +10,7 @@ struct ServerInfo: Equatable {
     let capacity: Int
     let name: String
     let latencyMS: Int
+    let hasPassword: Bool
 }
 
 enum QueryError: Error { case address, timeout, connection, response }
@@ -39,7 +40,8 @@ enum ServerQuery {
         let name = try string()
         _ = try string() // Game mode
         _ = try string() // Language
-        return ServerInfo(players: players, capacity: capacity, name: name, latencyMS: latencyMS)
+        return ServerInfo(players: players, capacity: capacity, name: name, latencyMS: latencyMS,
+                          hasPassword: bytes[11] == 1)
     }
 
     /// Blocking and bounded after DNS resolution. Call from a background task.

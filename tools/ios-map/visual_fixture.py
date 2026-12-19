@@ -51,6 +51,7 @@ def make_fixture(root):
     (root/"site.ipl").write_text("inst\n101, sign, 0, 4, 5, 6, 0, 0, 0, 1, -1\n"
                                  "101, sign, 0, 900, 5, 6, 0, 0, 0, 1, -1\n"
                                  "101, sign, 1, 4, 5, 6, 0, 0, 0, 1, -1\n"
+                                 "101, sign, 269, 4, 7, 6, 0, 0, 0, 1, -1\n"
                                  "103, shortsize, 0, 5, 5, 6, 0, 0, 0, 1, -1\n"
                                  "104, truncated, 0, 6, 5, 6, 0, 0, 0, 1, -1\nend\n")
     (root/"sign.dff").write_bytes(sample_model())
@@ -67,7 +68,8 @@ def make_fixture(root):
         png_chunk(b"IHDR",struct.pack(">2I5B",2,2,8,6,0,0,0)) +
         png_chunk(b"IDAT",zlib.compress(pixels))+png_chunk(b"IEND",b""))
     q=math.sqrt(.5)
-    ipl=b"bnry" + struct.pack("<I20xI",1,32) + struct.pack("<7f3i",4,6,6,0,0,q,q,102,0,-1)
+    ipl=b"bnry" + struct.pack("<I20xI",3,32) + b"".join(
+        struct.pack("<7f3i",4,6,6,0,0,q,q,102,area,-1) for area in (0, 13, 258))
     models=[("STEPS.IPL",ipl),("step.dff",sample_model(True)),("shortsize.dff",shortsize)]
     table=b"".join(struct.pack("<IHH24s",i+1,1,1,name.encode()) for i,(name,_) in enumerate(models))
     (root/"visual.img").write_bytes((b"VER2"+struct.pack("<I",len(models))+table).ljust(2048,b"\0") +
@@ -75,12 +77,34 @@ def make_fixture(root):
 
 
 if __name__ == "__main__":
+    subprocess.run([sys.argv[1], "--check-models"], check=True)
     with tempfile.TemporaryDirectory() as stage:
         root=Path(stage)
         make_fixture(root)
         result=subprocess.run([sys.argv[1],str(root),"4","5","6",str(root/"station")],
                               check=True,stdout=subprocess.PIPE,text=True)
-        if ("area_placements=4 decoded_placements=3 triangles_in_models=3 textured_materials=1 resolved_materials=1"
+        if ("area_placements=6 decoded_placements=5 triangles_in_models=3 textured_materials=1 resolved_materials=1"
                 not in result.stdout or "rejected_unique_models=1" not in result.stdout):
             raise SystemExit(result.stdout)
         print(result.stdout.strip())
+        for interior, count in [(1, 3), (2, 3), (3, 2), (13, 2)]:
+            output = subprocess.check_output([sys.argv[1],str(root),"4","5","6",str(root/"station"),
+                                              str(interior)], text=True)
+            if f"area_placements={count} decoded_placements={count} " not in output:
+                raise SystemExit(output)
+
+        # A missing base dictionary or damaged optional one must not shadow
+        # a valid texture from another group. Use a single 4x4 BC1 block.
+        (root/"station"/"brick.png").unlink()
+        data = struct.pack("<4HII8x", 0, 0x83f0, 4, 4, 12, 0)
+        for group in ("gta3", "gta_int", "txd", "samp"):
+            directory = root/"texdb"/group
+            directory.mkdir(parents=True)
+            (directory/(group+".txt")).write_text('"brick" width=4 height=4\n')
+            (directory/(group+".dxt.dat")).write_bytes(data)
+            table = directory/(group+".dxt.toc")
+            table.write_bytes(struct.pack("<II", len(data), 0))
+            output = subprocess.check_output([sys.argv[1],str(root),"4","5","6",str(root/"station")], text=True)
+            if "resolved_materials=1" not in output:
+                raise SystemExit(group + " failed")
+            table.write_bytes(struct.pack("<II", len(data) + 1, 0))

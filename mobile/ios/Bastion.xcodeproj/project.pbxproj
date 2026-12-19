@@ -7,6 +7,11 @@
 	objects = {
 		0A1DE1556E5795309741050B = { isa = PBXFileReference; lastKnownFileType = "sourcecode.swift"; path = "Core/PeaceChannel.swift"; sourceTree = "<group>"; };
 		62042A0350DAF40551619B68 = { isa = PBXBuildFile; fileRef = 0A1DE1556E5795309741050B; };
+		E428D70993460F3396ED2501 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.swift"; path = "Core/GameCacheStorage.swift"; sourceTree = "<group>"; };
+		E428D70993460F3396ED2502 = { isa = PBXBuildFile; fileRef = E428D70993460F3396ED2501; };
+		E428D70993460F3396ED2504 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.swift"; path = "Core/GameCacheDownload.swift"; sourceTree = "<group>"; };
+		E428D70993460F3396ED2505 = { isa = PBXBuildFile; fileRef = E428D70993460F3396ED2504; };
+		E428D70993460F3396ED2503 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.h"; path = "WorldAssets/CacheArchive.hpp"; sourceTree = "<group>"; };
 		C02160F94DEB8F61B52B10E1 = { isa = PBXFileReference; lastKnownFileType = "sourcecode.cpp.h"; path = "WorldAssets/DatabaseImage.hpp"; sourceTree = "<group>"; };
 		9EEEDA590D113C2C1B891FC6 = { isa = PBXFileReference; lastKnownFileType = "folder"; path = "../../client-mods/streets/src"; sourceTree = "<group>"; };
 		20BEFAA89ADCD93A963631BD = { isa = PBXBuildFile; fileRef = 9EEEDA590D113C2C1B891FC6; };
@@ -131,6 +136,8 @@
 			isa = "PBXBuildFile";
 			fileRef = E8EEA44EAAD02F1656EB9E5F;
 		};
+		74389C869BC54B2A88D56D21 = { isa = PBXFileReference; lastKnownFileType = "image.png"; path = "../launcher/app/src/main/res/drawable-nodpi/logo_banner.png"; sourceTree = "<group>"; };
+		EAE87B09023D44A6857F86BE = { isa = PBXBuildFile; fileRef = 74389C869BC54B2A88D56D21; };
 		FEE66608AF8955ECC9ED10CC = {
 			isa = "PBXFileReference";
 			lastKnownFileType = "image.png";
@@ -262,6 +269,9 @@
 				70A07413BD64FD7A8C2D85F1,
 				2581C6EEBC26263ADF05FA09,
 				0A1DE1556E5795309741050B,
+				E428D70993460F3396ED2501,
+				E428D70993460F3396ED2504,
+				E428D70993460F3396ED2503,
 				26A3FA222183F990CA1BDCB3,
 				9EEEDA590D113C2C1B891FC6,
 				CFEB64E378B2F081B7C4B10F,
@@ -278,6 +288,7 @@
 				F3FB35E2968B792142A5A05F,
 				E8EEA44EAAD02F1656EB9E5F,
 				FEE66608AF8955ECC9ED10CC,
+				74389C869BC54B2A88D56D21,
 				B6211F1E1E6ED3DBDACC83DA,
 				73F8C8E83418FECA47A6D17A,
 				974EE9AE6E71AD40832C4A0D,
@@ -301,6 +312,8 @@
 				AE4B5D8FE3B0E94027682BBE,
 				60E1052D376659E3FCD286A5,
 				62042A0350DAF40551619B68,
+				E428D70993460F3396ED2502,
+				E428D70993460F3396ED2505,
 				332EB0C25901AF82E7B87C26,
 				62B7A53E4D7013B19A1062A7,
 				98886F07D3192051B4C00F58,
@@ -325,6 +338,7 @@
 			files = (
 				17A73E323C7F49C23F10C854,
 				B1BA695EB33DA25D3EC74A10,
+				EAE87B09023D44A6857F86BE,
 				A18FE4F9D73D0C118D1FEF42,
 				46CCA3DD4E269161DF925FB7,
 				B4DB7E79F651227DDBA5CFE3,
@@ -409,11 +423,12 @@
 				GENERATE_INFOPLIST_FILE = "YES";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				INFOPLIST_KEY_CFBundleDisplayName = "Bastion RP";
+				INFOPLIST_FILE = "Bastion/Rendering.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Bastion проверяет статус выбранного игрового сервера в локальной сети.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Bastion проверяет доступность игровых серверов в локальной сети.";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				SUPPORTS_MACCATALYST = "NO";
 			};
@@ -434,11 +449,12 @@
 				GENERATE_INFOPLIST_FILE = "YES";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				INFOPLIST_KEY_CFBundleDisplayName = "Bastion RP";
+				INFOPLIST_FILE = "Bastion/Rendering.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Bastion проверяет статус выбранного игрового сервера в локальной сети.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Bastion проверяет доступность игровых серверов в локальной сети.";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				SUPPORTS_MACCATALYST = "NO";
 			};

@@ -1,18 +1,8 @@
 import Foundation
+import CryptoKit
 import SwiftUI
 import SceneKit
-
-struct MapRegionKey: Hashable {
-    let x, y, z: Int
-
-    init?(_ world: WorldSnapshot?) {
-        guard let world, world.spawned, world.usesOutdoorMap,
-              [world.x, world.y, world.z].allSatisfy({ $0.isFinite && abs($0) <= 100_000 }) else { return nil }
-        x = Int(floor(world.x / 64))
-        y = Int(floor(world.y / 64))
-        z = Int(floor(world.z / 32))
-    }
-}
+import UIKit
 
 // File reads and mesh construction run serially off the UI thread.
 private actor LocalMapReader {
@@ -20,7 +10,11 @@ private actor LocalMapReader {
 
     init(_ url: URL) throws { files = try BastionMapFiles(directory: url) }
 
-    var count: Int { Int(files.placementCount) }
+    var assets: GameAssets {
+        GameAssets(placements: Int(files.placementCount), skins: Int(files.pedestrianCount),
+                   vehicles: Int(files.vehicleCount), textureDatabase: files.hasTextureDatabase,
+                   interiorTextures: files.hasInteriorTextures, vehicleTextures: files.hasVehicleTextures)
+    }
 
     func load(_ model: StreamedModel) -> SCNNode? {
         switch model {
@@ -35,64 +29,328 @@ private actor LocalMapReader {
 
     func region(_ key: MapRegionKey) throws -> BastionMapRegion {
         try Task.checkCancellation()
-        return files.region(x: Float(key.x * 64 + 32), y: Float(key.y * 64 + 32), z: Float(key.z * 32 + 16))
+        return files.region(x: Float(key.x * 64 + 32), y: Float(key.y * 64 + 32),
+                            z: Float(key.z * 32 + 16), interior: key.interior)
+    }
+}
+
+@MainActor
+final class CacheInstallations: ObservableObject {
+    static let shared = CacheInstallations()
+    @Published private(set) var running: [LocalMapSession] = []
+    private var previousIdleSetting = false
+    var selectedServerID = ""
+    @Published private(set) var notices = CacheNotices()
+
+    func dismiss(_ server: String) {
+        guard notices.items.contains(where: { $0.id == server }) else { return }
+        notices.clear(server)
+    }
+
+    func start(_ map: LocalMapSession) {
+        dismiss(map.serverID)
+        if running.isEmpty {
+            previousIdleSetting = UIApplication.shared.isIdleTimerDisabled
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        running.append(map)
+    }
+
+    func finish(_ map: LocalMapSession, outcome: CacheNotices.Outcome?) {
+        if let outcome {
+            notices.record(outcome, server: map.serverID, selected: selectedServerID)
+        }
+        running.removeAll { $0 === map }
+        if running.isEmpty { UIApplication.shared.isIdleTimerDisabled = previousIdleSetting }
     }
 }
 
 @MainActor
 final class LocalMapSession: ObservableObject {
+    let serverID: String
+    private(set) var installedDigest: String?
     @Published private(set) var version = 0
+    @Published private(set) var assets: GameAssets?
     @Published private(set) var region: BastionMapRegion?
     @Published private(set) var regionKey: MapRegionKey?
     @Published private(set) var message = ""
     @Published private(set) var opening = false
+    @Published private(set) var hasError = false
     @Published private(set) var models: [StreamedModel: SCNNode] = [:]
     private var reader: LocalMapReader?
     private var selection = UUID()
     private var restored = false
     private let bookmarkKey: String
 
-    init(server: String) { bookmarkKey = "bastion.map.folder." + server }
+    private let storage: GameCacheStorage
+    private(set) var installControl = CacheInstallControl()
+    @Published private(set) var installation: Progress?
 
-    func restore() async {
-        guard !restored else { return }
-        restored = true
-        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
-        var stale = false
-        do {
-            let url = try URL(resolvingBookmarkData: data, options: [],
-                              relativeTo: nil, bookmarkDataIsStale: &stale)
-            await open(url, save: stale)
-        } catch { message = "Выбери папку карты повторно." }
+    func stopInstallation(_ id: UUID, pause: Bool = false) {
+        installControl.stop(id, current: installation, pause: pause && installation?.isPausable == true)
     }
 
-    func open(_ url: URL, save: Bool = true) async {
-        restored = true
-        let request = UUID()
-        selection = request
-        opening = true
-        message = "Читаю каталог карты…"
-        do {
-            let candidate = try await Task.detached(priority: .userInitiated) { try LocalMapReader(url) }.value
-            let count = await candidate.count
-            guard request == selection else { return }
-            guard count > 0 else { throw CocoaError(.fileReadCorruptFile) }
-            if save {
-                let bookmark = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil,
-                                                    relativeTo: nil)
-                UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
-            }
-            models.removeAll()
-            reader = candidate
-            region = nil
-            regionKey = nil
-            version += 1
-            message = "Карта подключена. Размещено объектов: \(count)."
-        } catch {
-            guard request == selection else { return }
-            message = error.localizedDescription
+    @Published var package: GameCachePackage?
+    @Published private(set) var downloading = false
+
+    init(server: String) {
+        serverID = server
+        let key = SHA256.hash(data: Data(server.utf8)).map { String(format: "%02x", $0) }.joined()
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("GameCaches", isDirectory: true)
+            .appendingPathComponent(key, isDirectory: true)
+        #if DEBUG && targetEnvironment(simulator)
+        if let run = LauncherProfile.run {
+            bookmarkKey = "bastion.test.folder." + run.uuidString + "." + server
+            storage = GameCacheStorage(root: FileManager.default.temporaryDirectory
+                .appendingPathComponent(run.uuidString).appendingPathComponent(key))
+            return
         }
-        opening = false
+        #endif
+        bookmarkKey = "bastion.map.folder." + server
+        storage = GameCacheStorage(root: root)
+    }
+
+    func restore(recheck: Bool = false) async {
+        guard !opening, !restored || recheck else { return }
+        await load(.saved(LauncherProfile.defaults.data(forKey: bookmarkKey)))
+        if reader == nil, let folder = Bundle.main.url(forResource: "BastionGameCache", withExtension: nil) {
+            await load(.bundled(folder))
+        }
+    }
+
+    func open(_ url: URL, archive: Bool) async {
+        guard !opening else { return }
+        await load(archive ? .zip(url) : .folder(url))
+    }
+
+    var offeredDownload: GameCachePackage? {
+        guard let package, package.shouldOffer(assets: assets, installedDigest: installedDigest) else { return nil }
+        return package
+    }
+
+    func downloadedBytes(_ package: GameCachePackage) -> Int64 {
+        let part = storage.partial(package.sha256)
+        guard let size = try? part.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, Int64(size) <= package.bytes else { return 0 }
+        return Int64(size)
+    }
+
+    func discardDownload(_ package: GameCachePackage) {
+        guard !opening, self.package == package, downloadedBytes(package) > 0 else { return }
+        do {
+            try storage.discardDownload(package.sha256)
+            CacheInstallations.shared.dismiss(serverID)
+            hasError = false
+            message = "Загрузка удалена. Установленная игра не изменена."
+        } catch {
+            hasError = true
+            message = "Не удалось удалить загруженный архив."
+        }
+    }
+
+    func downloadAndInstall(_ package: GameCachePackage, reinstall: Bool = false) async {
+        guard !opening, self.package == package, reinstall || offeredDownload == package else { return }
+        await load(.remote(package))
+    }
+
+    private enum Input: Sendable {
+        case saved(Data?), bundled(URL), folder(URL), zip(URL), remote(GameCachePackage)
+    }
+
+    private struct Opened {
+        let reader: LocalMapReader
+        let assets: GameAssets
+        let label: String
+        let record: GameCacheStorage.Source?
+        let digest: String?
+    }
+
+    private func load(_ input: Input) async {
+        restored = true
+        installControl = CacheInstallControl()
+        opening = true
+        hasError = false
+        message = ""
+        let installing: Bool
+        switch input {
+        case .remote, .zip: installing = true
+        default: installing = false
+        }
+        var outcome: CacheNotices.Outcome?
+        if installing { CacheInstallations.shared.start(self) }
+        if case .folder = input { CacheInstallations.shared.dismiss(serverID) }
+        defer {
+            if installing { CacheInstallations.shared.finish(self, outcome: outcome) }
+            installation = nil
+            downloading = false
+            opening = false
+        }
+        let progress = Progress(totalUnitCount: -1)
+        // Only a catalog archive has a persistent, resumable source.
+        progress.isPausable = false
+        if case .zip = input { installation = progress }
+        let storage = self.storage
+        let request = selection
+        let preserveCompleteMap = assets?.ready == true
+        let preserveTextures = assets?.readyWithTextures == true
+        do {
+            let opened: Opened?
+            if case .remote(let package) = input {
+                downloading = true
+                let transfer = Progress(totalUnitCount: package.bytes)
+                transfer.isPausable = true
+                installation = transfer
+                let file = try await package.download(in: storage, progress: transfer)
+                if transfer.isPaused || transfer.isCancelled { throw CancellationError() }
+                downloading = false
+                progress.isPausable = true
+                installation = progress
+                opened = try await Task.detached(priority: .userInitiated) {
+                    do {
+                        if transfer.isCancelled { throw CancellationError() }
+                        return try await Self.index(.zip(file), storage: storage, progress: progress,
+                                                    preserveCompleteMap: preserveCompleteMap,
+                                                    requireTextures: preserveTextures || package.sha256 == GameCachePackage.peace.sha256,
+                                                    verifiedDigest: package.sha256)
+                    } catch {
+                        storage.failedInstall(package.sha256, error: error, paused: progress.isPaused)
+                        throw error
+                    }
+                }.value
+            } else {
+                opened = try await Task.detached(priority: .userInitiated) {
+                    try await Self.index(input, storage: storage, progress: progress,
+                                         preserveCompleteMap: preserveCompleteMap)
+                }.value
+            }
+            guard let opened, selection == request else { return }
+            if let record = opened.record {
+                installation = nil
+                try await Task.detached(priority: .userInitiated) {
+                    do {
+                        if progress.isCancelled { throw CancellationError() }
+                        try storage.commit(record)
+                    } catch {
+                        if case .archive(let id, let digest) = record {
+                            storage.discard(id)
+                            if let digest { storage.failedInstall(digest, error: error, paused: progress.isPaused) }
+                        }
+                        throw error
+                    }
+                }.value
+                LauncherProfile.defaults.removeObject(forKey: bookmarkKey)
+            }
+            selection = UUID()
+            releaseScene()
+            reader = opened.reader
+            outcome = .installed
+            installedDigest = opened.digest
+            assets = opened.assets
+            version += 1
+            let index = opened.assets
+            message = "\(opened.label) · объектов \(index.placements), скинов \(index.skins), машин \(index.vehicles)"
+        } catch {
+            guard selection == request else { return }
+            // The native unzipper can report cancellation as NSError. During
+            // the handoff to commit, installation is nil but progress survives.
+            if case .remote(let package) = input,
+               installation?.isPaused == true || progress.isPaused,
+               !(error is CacheTransferError) {
+                outcome = .paused
+                message = downloadedBytes(package) == package.bytes
+                    ? "Установка на паузе. ZIP сохранён. При продолжении проверка и распаковка начнутся заново."
+                    : "Загрузка приостановлена. Можно продолжить позже."
+                return
+            }
+            hasError = true
+            message = installControl.stopped || progress.isCancelled || error is CancellationError ? "Установка отменена." : error.localizedDescription
+            if case .remote(let package) = input, downloadedBytes(package) == package.bytes {
+                message += " ZIP сохранён. Повтори установку без скачивания."
+            }
+            if reader != nil { message += " Осталась прежняя карта." }
+            outcome = installControl.stopped || progress.isCancelled || error is CancellationError ? .cancelled : .failed(message)
+        }
+    }
+
+    private nonisolated static func index(_ input: Input, storage: GameCacheStorage, progress: Progress,
+                                          preserveCompleteMap: Bool, requireTextures: Bool = false,
+                                          verifiedDigest: String? = nil) async throws -> Opened? {
+        var digest = verifiedDigest
+        var record: GameCacheStorage.Source?
+        var staged: UUID?
+        var saveBookmark = false
+        let url: URL
+        let label: String
+        defer {
+            if let staged { storage.discard(staged) }
+        }
+        switch input {
+        case .remote:
+            throw CacheTransferError.response
+        case .saved(let legacy):
+            guard let source = try storage.restore() ?? legacy.map(GameCacheStorage.Source.folder) else { return nil }
+            switch source {
+            case .archive(let id, let savedDigest):
+                digest = savedDigest
+                url = storage.directory(id)
+                label = "Установленная карта"
+            case .folder(let bookmark):
+                var stale = false
+                url = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil,
+                              bookmarkDataIsStale: &stale)
+                saveBookmark = stale || legacy != nil
+                label = "Карта из папки"
+            }
+        case .bundled(let folder):
+            url = folder
+            label = "Встроенная карта"
+        case .folder(let folder):
+            url = folder
+            saveBookmark = true
+            label = "Карта из папки"
+        case .zip(let file):
+            let id = UUID()
+            try storage.prepare()
+            url = storage.directory(id)
+            staged = id
+            try unpack(file, to: url, progress: progress)
+            record = .archive(id, digest: digest)
+            label = "Установленная карта"
+        }
+        if progress.isCancelled { throw CancellationError() }
+        let candidate = try LocalMapReader(url)
+        let index = await candidate.assets
+        if progress.isCancelled { throw CancellationError() }
+        if !index.ready && (index.placements == 0 || staged != nil || preserveCompleteMap) {
+            throw NSError(domain: "Bastion.Cache", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "В кэше не найдены \(index.missing.joined(separator: ", "))."
+            ])
+        }
+        if requireTextures && !index.readyWithTextures {
+            throw NSError(domain: "Bastion.Cache", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "Не удалось подключить текстуры интерьеров и транспорта."
+            ])
+        }
+        if saveBookmark {
+            record = .folder(try url.bookmarkData(options: [.minimalBookmark],
+                                                  includingResourceValuesForKeys: nil, relativeTo: nil))
+        }
+        staged = nil
+        return Opened(reader: candidate, assets: index, label: label, record: record, digest: digest)
+    }
+
+    private nonisolated static func unpack(_ file: URL, to folder: URL, progress: Progress) throws {
+        let access = file.startAccessingSecurityScopedResource()
+        defer { if access { file.stopAccessingSecurityScopedResource() } }
+        var coordinationError: NSError?
+        var result: Result<Void, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &coordinationError) { url in
+            result = Result { try BastionMapFiles.unpack(url, to: folder, progress: progress) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        try result.get()
     }
 
     func showModels(_ ids: [StreamedModel]) async {
@@ -105,6 +363,13 @@ final class LocalMapSession: ObservableObject {
         }
         guard !Task.isCancelled, current == selection else { return }
         models = visible
+    }
+
+    // The launcher retains the index between sessions, but not the last scene.
+    func releaseScene() {
+        models.removeAll()
+        region = nil
+        regionKey = nil
     }
 
     func show(_ key: MapRegionKey?) async {
@@ -121,9 +386,7 @@ final class LocalMapSession: ObservableObject {
     }
 
     func visibleRegion(for world: WorldSnapshot) -> BastionMapRegion? {
-        guard let key = MapRegionKey(world), let loaded = regionKey,
-              abs(key.x - loaded.x) <= 1, abs(key.y - loaded.y) <= 1,
-              abs(key.z - loaded.z) <= 1 else { return nil }
+        guard let key = MapRegionKey(world), let loaded = regionKey, key.overlaps(loaded) else { return nil }
         // Adjacent cells share the installed region's 240 m search radius.
         return region
     }

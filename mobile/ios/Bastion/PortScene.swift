@@ -42,11 +42,16 @@ final class PortScene: NSObject, ObservableObject {
         refreshWorld()
     }
 
-    func start() {
-        guard displayLink == nil else { return }
+    func start(fps: Int) {
+        let rate = Float(fps)
+        let range = CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
+        if let displayLink {
+            displayLink.preferredFrameRateRange = range
+            return
+        }
         previous = 0
         let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
-        link.preferredFramesPerSecond = 30
+        link.preferredFrameRateRange = range
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -118,9 +123,10 @@ final class PortScene: NSObject, ObservableObject {
     private func refreshCamera() {
         let p = world.position
         let focus = SCNVector3(p.x * 0.74, 0.25 + world.elevation, p.z * 0.74 - 1)
-        camera.position = SCNVector3(focus.x + sin(cameraYaw) * 12, 12 + world.elevation,
-                                     focus.z + cos(cameraYaw) * 12)
-        camera.look(at: focus)
+        let position = SCNVector3(focus.x + sin(cameraYaw) * 12, 12 + world.elevation,
+                                  focus.z + cos(cameraYaw) * 12)
+        LevelCameraFrame(yaw: cameraYaw, arm: FollowCameraOffset(back: 12, up: 11.75))
+            .place(camera, at: position)
         camera.camera?.orthographicScale = cameraZoom
     }
 

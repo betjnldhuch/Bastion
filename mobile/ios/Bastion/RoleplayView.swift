@@ -4,38 +4,99 @@ import simd
 import UIKit
 import WebKit
 import ImageIO
-import UniformTypeIdentifiers
 
 @MainActor
 final class RoleplaySession: ObservableObject {
-    @Published var state: WorldSnapshot?
+    @Published var state: WorldSnapshot? {
+        didSet {
+            if let state, let oldValue, state.startsNewView(after: oldValue) {
+                controls.invalidate()
+                viewID = UUID()
+            }
+            if state?.messages != oldValue?.messages || state?.messageStyles != oldValue?.messageStyles {
+                updateChat()
+            }
+        }
+    }
+    private(set) var chatHistory: [ChatLine] = []
+
+    private func updateChat() {
+        chatHistory = state?.chatHistory ?? []
+    }
+
     @Published var message = ""
     @Published private(set) var busy = false
+    @Published private(set) var recovery = SessionResume.playing
+    private(set) var active = false
     private var api: RoleplayAPI?
     private var token: String?
     private var generation = UUID()
-    private var needsRefresh = false
+    @Published private(set) var controls = ControlCycle()
+    @Published private(set) var viewID = UUID()
+    @Published private(set) var needsRefresh = false {
+        didSet {
+            if needsRefresh && !oldValue { controls.invalidate() }
+        }
+    }
+
+    func finishControlReset() { controls.finishReset() }
+    @Published private(set) var chatDelivery = ChatDelivery()
+    @Published private(set) var sentChat = SentChatHistory()
 
     #if DEBUG && targetEnvironment(simulator)
+    // Only the offline station scenario has scripted action replies. Use the
+    // normal generation, delivery, draft and state handling after the request.
+    private func stationReply<Body>(_ name: String, _ body: Body) -> WorldSnapshot? {
+        let env = ProcessInfo.processInfo.environment
+        guard api == nil, token == nil, let state, let run = env["BASTION_SKIN_CHECK"],
+              run == env["BASTION_UI_RUN"], let snapshot = env["BASTION_UI_WORLD"],
+              var json = (try? JSONSerialization.jsonObject(with: Data(snapshot.utf8))) as? [String: Any]
+        else { return nil }
+        let next = state.sequence + 1
+        json["sequence"] = next
+        json["messages"] = state.messages
+        if name == "chat", let chat = body as? ChatRequest, chat.sequence == next {
+            if chat.text == "/rules" {
+                json["dialog"] = ["id": 42, "revision": next, "style": 0, "title": "Правила",
+                                  "body": "Правила сервера", "first": "Закрыть", "second": ""] as [String: Any]
+            } else {
+                json["messages"] = state.messages + ["Ivan_Petrov говорит: " + chat.text]
+            }
+        } else if name == "dialog", let answer = body as? DialogRequest, answer.sequence == next,
+                  answer.id == state.dialog?.id, answer.revision == state.dialog?.revision {
+            json.removeValue(forKey: "dialog")
+        } else { return nil }
+        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
+    }
+
     init() {
         if let snapshot = ProcessInfo.processInfo.environment["BASTION_UI_WORLD"] {
             state = try? JSONDecoder().decode(WorldSnapshot.self, from: Data(snapshot.utf8))
+            updateChat()
+            if ProcessInfo.processInfo.environment["BASTION_UI_RECALL"] == "1" {
+                sentChat.record("На вокзале")
+                sentChat.record("/gps")
+            }
         }
     }
     #endif
 
-    func join(_ endpoint: RoleplayEndpoint, nick: String, password: String) async {
-        guard !busy, token == nil else { return }
+    func join(_ endpoint: RoleplayEndpoint, nick: String, password: String,
+              onJoined: () -> Void = {}) async {
+        guard active, !busy, token == nil, !Task.isCancelled else { return }
         let id = UUID()
         generation = id
         needsRefresh = false
+        chatDelivery = ChatDelivery()
+        sentChat = SentChatHistory()
         busy = true
         message = ""
         let api = RoleplayAPI(endpoint)
         self.api = api
         let installKey = "roleplay.installation." + endpoint.url.absoluteString
-        let device = UserDefaults.standard.string(forKey: installKey) ?? UUID().uuidString
-        UserDefaults.standard.set(device, forKey: installKey)
+        let device = LauncherProfile.defaults.string(forKey: installKey) ?? UUID().uuidString
+        LauncherProfile.defaults.set(device, forKey: installKey)
         do {
             let reply = try await api.join(JoinRequest(nick: nick, serverPassword: password, installation: device))
             guard id == generation else {
@@ -43,44 +104,100 @@ final class RoleplaySession: ObservableObject {
                 return
             }
             token = reply.token
+            onJoined()
+            recovery = .playing
             state = reply.state
         } catch { if id == generation { show(error) } }
         if id == generation { busy = false }
     }
 
+    func pause(moving: Bool, background: Bool) {
+        controls.invalidate()
+        active = false
+        guard let state, state.spawned, token != nil else {
+            if background && (busy || token != nil) {
+                leave()
+                message = "Вход прерван. Подключись ещё раз."
+            }
+            return
+        }
+        // A pre-pause poll must never unlock the controls after activation.
+        // Let an in-flight mutation finish before assigning the next sequence.
+        if !busy { generation = UUID() }
+        recovery.pause(world: state, moving: moving)
+    }
+
+    func stopWhilePaused() async {
+        guard !active, !busy, !needsRefresh, let state, state.spawned, state.dialog == nil,
+              let stop = recovery.takeStop() else { return }
+        switch stop {
+        case .walk where state.walkingAvailable:
+            await act("move", MoveRequest(dx: 0, dy: 0, sequence: state.sequence + 1), neutral: true)
+        case .drive where state.vehicleControl?.canControl == true:
+            await act("drive", DriveRequest(action: "step", dx: 0, dy: 0, sequence: state.sequence + 1), neutral: true)
+        default: break
+        }
+    }
+
+    func activate() {
+        active = true
+        recovery.activate()
+        if recovery == .checking { message = "" }
+    }
+
+    @discardableResult
+    private func acceptRefresh(_ result: WorldSnapshot) -> Bool {
+        let restoring = recovery == .checking || needsRefresh
+        guard recovery.confirm(sequence: result.sequence, previous: state?.sequence ?? 0) else {
+            if restoring { message = "Ждём актуальное состояние сервера…" }
+            return false
+        }
+        state = result
+        if restoring {
+            needsRefresh = false
+            message = ""
+        }
+        return true
+    }
+
     func poll() async {
-        guard !busy, let api, let token else { return }
+        guard active, !busy, let api, let token else { return }
+        if case .paused = recovery { return }
         let id = generation
         do {
             let result = try await api.post("state", token: token, body: EmptyRequest(), as: WorldSnapshot.self)
-            if id == generation && !busy && result.sequence >= (state?.sequence ?? 0) {
-                state = result
-                if needsRefresh {
-                    needsRefresh = false
-                    message = ""
-                }
-            }
+            guard id == generation, !busy, active, !Task.isCancelled else { return }
+            acceptRefresh(result)
         } catch {
             guard id == generation, !Task.isCancelled else { return }
             await handleFailure(error, operation: "state", id: id)
         }
     }
 
-    func answer(_ dialog: GameDialog, accepted: Bool, row: Int, text: String) async {
-        guard let state else { return }
-        await act("dialog", DialogRequest(id: dialog.id, revision: dialog.revision, sequence: state.sequence + 1,
-                                          row: row, accepted: accepted, text: text))
+    func answer(_ dialog: GameDialog, accepted: Bool, row: Int, text: String) async -> Bool {
+        guard let state, let request = DialogRequest.response(to: dialog, current: state.dialog,
+            sequence: state.sequence + 1, accepted: accepted, row: row, text: text) else { return false }
+        return await act("dialog", request)
     }
-    func chat(_ text: String) async {
-        guard let state else { return }
-        await act("chat", ChatRequest(text: text, sequence: state.sequence + 1))
+    @discardableResult
+    func chat(_ input: String, revision: UUID, confirmation: UUID? = nil) async -> Bool {
+        guard let state, state.spawned, state.dialog == nil,
+              let text = ChatRequest.message(input) else { return false }
+        let attempt = ChatAttempt(revision, text)
+        guard chatDelivery.permits(attempt, confirmation: confirmation) else { return false }
+        let accepted = await act("chat", ChatRequest(text: text, sequence: state.sequence + 1), chatAttempt: attempt)
+        if accepted { sentChat.record(text) }
+        return accepted
     }
-    private var lastKey = ContinuousClock.now
-    func press(_ key: InteractionKey) async {
-        guard !busy, let state, state.canKey == true,
-              lastKey.duration(to: .now) >= .milliseconds(150) else { return }
-        lastKey = .now
-        await act("key", KeyRequest(key: key, sequence: state.sequence + 1))
+    private var nextAction: ContinuousClock.Instant?
+    var readyForAction: Bool { !busy && (nextAction.map { $0 <= .now } ?? true) }
+
+    func perform(_ action: WorldAction) async -> Bool {
+        guard let state, action.available(in: state) else { return false }
+        if let command = action.driveCommand { return await drive(command) }
+        // Engine commands go through chat in sendPendingAction.
+        guard case .key(let key) = action else { return false }
+        return await act("key", KeyRequest(key: key, sequence: state.sequence + 1))
     }
 
     @discardableResult
@@ -92,7 +209,8 @@ final class RoleplaySession: ObservableObject {
         case "exit": guard drive.vehicleID != nil else { return false }
         default: guard drive.canControl else { return false }
         }
-        return await act("drive", DriveRequest(action: action, dx: dx, dy: dy, sequence: state.sequence + 1))
+        return await act("drive", DriveRequest(action: action, dx: dx, dy: dy, sequence: state.sequence + 1,
+                                               expectedVehicleID: drive.target(for: action)))
     }
 
     @discardableResult
@@ -102,26 +220,45 @@ final class RoleplaySession: ObservableObject {
     }
 
     @discardableResult
-    private func act<Body: Encodable>(_ name: String, _ body: Body) async -> Bool {
-        guard !busy, let api, let token else { return false }
+    private func act<Body: Encodable>(_ name: String, _ body: Body, neutral: Bool = false, chatAttempt: ChatAttempt? = nil) async -> Bool {
+        guard !busy, (active && recovery == .playing) || neutral else { return false }
+        let request: () async throws -> WorldSnapshot
+        if let api, let token {
+            request = { try await api.post(name, token: token, body: body, as: WorldSnapshot.self) }
+        } else {
+            #if DEBUG && targetEnvironment(simulator)
+            guard let reply = stationReply(name, body) else { return false }
+            request = {
+                try await Task.sleep(nanoseconds: 150_000_000)
+                return reply
+            }
+            #else
+            return false
+            #endif
+        }
         // A lost response can leave the server one sequence ahead. A different
         // action must never reuse that sequence and appear to have succeeded.
-        if needsRefresh {
-            await poll()
-            return false
-        }
+        // Only the session loop refreshes state. UI callbacks must not race it.
+        guard !needsRefresh else { return false }
         let id = UUID()
         generation = id // Invalidate an older poll that might still be in flight.
         busy = true
         message = ""
+        if name != "move" && (body as? DriveRequest)?.action != "step" {
+            nextAction = ContinuousClock.now.advanced(by: .milliseconds(150))
+        }
         do {
-            let result = try await api.post(name, token: token, body: body, as: WorldSnapshot.self)
+            let result = try await request()
             guard generation == id else { return false }
             state = result
+            if let chatAttempt { chatDelivery.accepted(chatAttempt) }
             busy = false
             return true
         } catch {
             guard generation == id else { return false }
+            if let chatAttempt, ChatDelivery.ambiguous(error) {
+                chatDelivery.lostReply(for: chatAttempt)
+            }
             await handleFailure(error, operation: name, id: id)
             return false
         }
@@ -129,7 +266,7 @@ final class RoleplaySession: ObservableObject {
 
     private func handleFailure(_ error: Error, operation: String, id: UUID) async {
         defer { if generation == id { busy = false } }
-        if !(error is GameFailure) || (error as? GameFailure)?.code == 409 {
+        if ChatDelivery.ambiguous(error) || (error as? GameFailure)?.invalidatesState(operation: operation) == true {
             needsRefresh = true
         }
         guard let failure = error as? GameFailure, let api, let token,
@@ -140,6 +277,7 @@ final class RoleplaySession: ObservableObject {
 
         // A state refresh may restore the session, but cannot confirm the rejected action.
         busy = true
+        needsRefresh = true
         var delay = failure.addressChanged ? 1 : 0
         while true {
             do {
@@ -147,10 +285,10 @@ final class RoleplaySession: ObservableObject {
                     message = "Изменилась сеть. Проверяем подключение…"
                     try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
                 }
-                guard generation == id, !Task.isCancelled else { return }
+                guard active, generation == id, !Task.isCancelled else { return }
                 let fresh = try await api.post("state", token: token, body: EmptyRequest(), as: WorldSnapshot.self)
-                guard generation == id, !Task.isCancelled else { return }
-                if fresh.sequence >= (state?.sequence ?? 0) { state = fresh }
+                guard active, generation == id, !Task.isCancelled else { return }
+                guard acceptRefresh(fresh) else { return }
                 message = operation == "state" || operation == "move" ? "" : "Действие отклонено. Повтори его при необходимости."
                 return
             } catch {
@@ -167,7 +305,11 @@ final class RoleplaySession: ObservableObject {
     private func show(_ error: Error) {
         if let failure = error as? GameFailure {
             message = failure.text
-            if failure.code == 401 { api = nil; token = nil; state = nil }
+            if failure.code == 401 {
+                api = nil; token = nil; state = nil
+                needsRefresh = false
+                recovery = .disconnected
+            }
         } else if let failure = error as? URLError {
             switch failure.code {
             case .cancelled: return
@@ -191,6 +333,9 @@ final class RoleplaySession: ObservableObject {
     func leave() {
         let previous = api, secret = token
         generation = UUID()
+        active = false
+        recovery = .disconnected
+        sentChat = SentChatHistory()
         api = nil; token = nil; state = nil; busy = false
         if let previous, let secret {
             Task { _ = try? await previous.post("leave", token: secret, body: EmptyRequest(), as: EmptyResponse.self) }
@@ -202,159 +347,538 @@ private func visibleText(_ text: String) -> String {
     text.replacingOccurrences(of: #"\{[0-9a-fA-F]{6}\}"#, with: "", options: .regularExpression)
 }
 
+private extension NearbyPlayer {
+    var readableNameColor: UIColor {
+        guard let tint else { return .white }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard tint.getRed(&r, green: &g, blue: &b, alpha: &a) else { return .white }
+        let lift = max(0, 0.52 - (0.299 * r + 0.587 * g + 0.114 * b))
+        return UIColor(red: min(1, r + lift), green: min(1, g + lift), blue: min(1, b + lift), alpha: 1)
+    }
+
+    var tint: UIColor? {
+        guard let rgb, rgb <= 0xffffff else { return nil }
+        return UIColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                       blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+}
+
+private struct ChatMessageText: View, Equatable {
+    let line: ChatLine
+
+    var body: some View {
+        var rendered = AttributedString()
+        for run in line.runs {
+            var part = AttributedString(run.text)
+            if let rgb = run.rgb {
+                let red = Double((rgb >> 16) & 255) / 255
+                let green = Double((rgb >> 8) & 255) / 255
+                let blue = Double(rgb & 255) / 255
+                // Lift dark colors against the dark game surface.
+                let lift = max(0, 0.52 - (0.299 * red + 0.587 * green + 0.114 * blue))
+                part.foregroundColor = Color(red: min(1, red + lift), green: min(1, green + lift),
+                                             blue: min(1, blue + lift))
+            }
+            rendered.append(part)
+        }
+        return Text(rendered).accessibilityLabel(Text(verbatim: line.plain))
+    }
+}
+
 struct RoleplayView: View {
     let server: GameServer
     let nick: String
-    @State private var address: String
-    @State private var serverPassword = ""
-    @State private var chat = ""
-    @State private var viewMode = 0
-    @State private var followCamera = true
-    @StateObject private var localMap: LocalMapSession
-    @State private var selectingMap = false
-    @State private var mapPickerError = ""
-    @State private var mapZoom = 1.0
-    @State private var steering = 0.0
-    @State private var throttle = 0.0
-    @State private var driveStop = false
-    @State private var stopPending = false
-    @State private var showingMenu = false
+    @State private var login: RoleplayLogin
+    private enum Panel { case world, menu, map, chat, settings }
+    @State private var panel = Panel.world
+    @State private var guidance: MapGuidance?
+    @State private var chat = ChatComposition()
+    @State private var retryCommand: QuickCommand?
+    @State private var queuedEngine: QuickCommand?
+    @State private var engineConfirmation: UUID?
+    @State private var latestLine: ChatLine?
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var orbit: CameraOrbit?
+    @State private var freeCamera = FreeCameraView()
+    @State private var dragStart: CameraOrbit?
+    @GestureState private var cameraGestureActive = false
+    @State private var pinchTookOver = false
+    @GestureState private var pinchScale: CGFloat = 1
+    @State private var zoom = FollowZoom()
+    @AppStorage("ios.followCamera") private var followCamera = true
+    @AppStorage("ios.controls") private var controlSize = 1
+    private var buttonSide: CGFloat { controlSize == 0 ? 44 : controlSize == 2 ? 56 : 48 }
+    @ObservedObject private var localMap: LocalMapSession
+
+    @State private var triedAutomaticJoin = false
+    @State private var driveInput = DriveInput()
+    @State private var heldContext: MovementContext?
+    @State private var release = MovementRelease()
     @State private var gestureHeading: Double?
     @State private var walkingIntent: WalkIntent?
+    @State private var actions = WorldActionQueue()
+    @State private var sendingAction: WorldAction?
+    private var actionInFlight: Bool { sendingAction != nil }
+    private var changingSeat: Bool { actions.blocksMovement(sending: sendingAction) }
+    @State private var feedback: String?
     @AppStorage("ios.sharedDialogs") private var sharedDialogs = true
+    @State private var nativeFallback: Int?
     @StateObject private var session = RoleplaySession()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
-    private let key: String
 
-    init(server: GameServer, nick: String, published: RoleplayEndpoint?) {
+    init(server: GameServer, nick: String, published: RoleplayEndpoint?, requiresPassword: Bool, map: LocalMapSession) {
         self.server = server; self.nick = nick
-        _localMap = StateObject(wrappedValue: LocalMapSession(server: server.id))
-        let key = "roleplay.endpoint." + server.id
-        self.key = key
-        _address = State(initialValue: published?.url.absoluteString ?? UserDefaults.standard.string(forKey: key) ?? "")
+        self.localMap = map
+        _login = State(initialValue: RoleplayLogin(server: server, published: published,
+                                                   requiresPassword: requiresPassword,
+                                                   defaults: LauncherProfile.defaults))
     }
 
     private var inGame: Bool {
-        session.state?.spawned == true && session.state?.dialog == nil && !showingMenu
+        session.recovery == .playing && session.state?.spawned == true &&
+            session.state?.dialog == nil && panel == .world
     }
 
     private var modelRequest: ModelRequest {
         ModelRequest(version: localMap.version, models: session.state?.visibleModels ?? [])
     }
 
-    private func resetControls() {
-        if walkingIntent != nil && session.state?.canMove == true { stopPending = true }
-        if steering != 0 || throttle != 0 { driveStop = true }
-        gestureHeading = nil
-        walkingIntent = nil
-        steering = 0
-        throttle = 0
+    private func setDriveButton(_ button: DriveInput.Button, _ pressed: Bool, _ source: MovementContext, _ cycle: UUID) {
+        guard session.controls.accepts(cycle), !changingSeat, !session.needsRefresh, source.mode == .buttons, source.accepts(session.state, playing: phase == .active && inGame) else { return }
+        heldContext = source
+        let wasIdle = driveInput.idle
+        driveInput.set(button, pressed: pressed)
+        if !wasIdle && driveInput.idle { release.schedule(source) }
+        if !driveInput.idle { release.cancel() }
     }
 
-    private func updateStick(x: Double, down: Double) {
-        // Keep the basis fixed during one drag, even as the player turns.
-        let heading = gestureHeading ?? (followCamera ? session.state?.heading ?? 0 : 0)
-        let intent = WalkIntent(x: x, down: down, cameraHeading: heading)
-        if intent == nil && walkingIntent != nil && session.state?.canMove == true {
-            stopPending = true
+    private func resetControls(keepFeedback: Bool = false) {
+        actions.cancel()
+        queuedEngine = nil
+        engineConfirmation = nil
+        if !keepFeedback { feedback = nil }
+        if walkingIntent != nil || !driveInput.idle { release.schedule(heldContext) }
+        gestureHeading = nil
+        walkingIntent = nil
+        driveInput = DriveInput()
+    }
+
+    private func runQuick(_ command: QuickCommand, confirmed: Bool = false) {
+        guard phase == .active, session.recovery == .playing, !session.needsRefresh,
+              session.controls.accepts(command.cycle), let world = session.state,
+              command.valid(in: world) else { return }
+        switch command.kind {
+        case .engine: guard inGame, !actions.pending, !actionInFlight else { return }
+        case .shortcut: guard panel == .menu else { return }
         }
-        gestureHeading = intent == nil ? nil : heading
+        let confirmation = confirmed ? command.id : nil
+        if !confirmed && session.chatDelivery.needsConfirmation(for: command.attempt) {
+            // The alert can interrupt a held throttle or steering gesture.
+            if case .engine = command.kind { resetControls() }
+            retryCommand = command
+            return
+        }
+        guard session.chatDelivery.permits(command.attempt, confirmation: confirmation) else { return }
+        switch command.kind {
+        case .engine:
+            queuedEngine = command
+            engineConfirmation = confirmation
+            request(.engine, cycle: command.cycle)
+        case .shortcut:
+            Task { @MainActor in
+                guard panel == .menu, phase == .active, session.controls.accepts(command.cycle),
+                      let current = session.state, command.valid(in: current) else { return }
+                if await session.chat(command.text, revision: command.id, confirmation: confirmation),
+                   panel == .menu { panel = .world }
+            }
+        }
+    }
+
+    private func request(_ action: WorldAction, cycle: UUID, target: Int? = nil) {
+        guard session.controls.accepts(cycle), phase == .active, inGame, !session.needsRefresh, !actionInFlight, !actions.pending,
+              let world = session.state else { return }
+        if let command = action.driveCommand {
+            guard target == world.vehicleControl?.target(for: command) else {
+                feedback = "Машина изменилась. Выбери ещё раз."
+                return
+            }
+            resetControls()
+        }
+        feedback = nil
+        actions.enqueue(action, in: world)
+    }
+
+    @MainActor private func sendPendingAction() async {
+        guard phase == .active, inGame, let world = session.state else {
+            actions.cancel()
+            return
+        }
+        guard let action = actions.take(in: world) else {
+            feedback = "Действие устарело"
+            return
+        }
+        sendingAction = action
+        defer { sendingAction = nil }
+        let accepted: Bool
+        if action == .engine {
+            guard let command = queuedEngine, session.controls.accepts(command.cycle),
+                  command.valid(in: world) else { return }
+            let confirmation = engineConfirmation
+            queuedEngine = nil
+            engineConfirmation = nil
+            accepted = await session.chat(command.text, revision: command.id, confirmation: confirmation)
+        } else {
+            accepted = await session.perform(action)
+        }
+        guard phase == .active, inGame else { return }
+        if !accepted {
+            feedback = session.message.isEmpty ? "Действие не подтверждено" : session.message
+        } else if case .key(let key) = action {
+            feedback = "Клавиша \(key.rawValue) отправлена"
+        }
+    }
+
+    private func updateStick(x: Double, down: Double, source: MovementContext, cycle: UUID) {
+        guard session.controls.accepts(cycle), !changingSeat, !session.needsRefresh, source.accepts(session.state, playing: phase == .active && inGame) else { return }
+        heldContext = source
+        // Follow mode keeps a fixed basis as the character turns. Free mode
+        // retains the screen input until the next movement packet.
+        let heading = source.mode == .stick ? 0 : (gestureHeading ?? (followCamera ? orbit?.heading ?? session.state?.heading ?? 0 : 0))
+        let intent = WalkIntent(x: x, down: down, cameraHeading: heading)
+        if intent == nil && walkingIntent != nil { release.schedule(source) }
+        gestureHeading = intent == nil || source.mode == .stick ? nil : heading
         walkingIntent = intent
     }
 
-    private func checkpointIndicator(_ title: String, _ checkpoint: GameCheckpoint, world: WorldSnapshot) -> some View {
-        HStack {
-            Image(systemName: checkpoint.inside ? "checkmark.circle.fill" : "flag.checkered")
-                .foregroundStyle(.orange)
-            Text(title).font(.subheadline)
+    private func showRoute(_ target: MapTarget) {
+        guard let current = session.state, target.waypoint(in: current) != nil else { return }
+        guidance = MapGuidance(target, in: current)
+        panel = .map
+    }
+
+    @ViewBuilder private func routeRow<Content: View>(_ target: MapTarget, world: WorldSnapshot,
+                                                     @ViewBuilder content: () -> Content) -> some View {
+        if target.waypoint(in: world) != nil {
+            Button { showRoute(target) } label: {
+                HStack {
+                    content()
+                    Image(systemName: "map.fill").foregroundStyle(target.color)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Показать маршрут на карте")
+        } else {
+            // Local checkpoint distances are still useful inside a building.
+            HStack { content() }
+        }
+    }
+
+    private func checkpointIndicator(_ target: MapTarget, _ checkpoint: GameCheckpoint, world: WorldSnapshot) -> some View {
+        routeRow(target, world: world) {
+            Image(systemName: checkpoint.inside ? "checkmark.circle.fill" : target.icon)
+                .foregroundStyle(target.color)
+            Text(target.title).font(.subheadline)
             Spacer()
             if let distance = checkpoint.distance(from: world) {
                 Text(checkpoint.inside ? "В зоне" : String(format: "%.0f м", distance))
                     .font(.caption.monospacedDigit())
             }
-        }.accessibilityIdentifier(title == "Контрольная точка" ? "onlineCheckpoint" : "onlineRaceCheckpoint")
+        }.accessibilityIdentifier(target == .checkpoint ? "onlineCheckpoint" : "onlineRaceCheckpoint")
     }
 
     var body: some View {
         NavigationStack {
             ZStack {
-                if inGame, let world = session.state {
-                    playfield(world)
+                // Keep the viewport mounted for server dialogs as well as local
+                // panels. Login, recovery and leaving the world release it.
+                if let world = session.state, world.spawned, !session.recovery.pending {
+                    viewport(world)
+                    if !inGame { Color(uiColor: .systemBackground).ignoresSafeArea() }
+                }
+                if session.recovery.pending {
+                    VStack(spacing: 12) {
+                        ProgressView("Проверяем соединение с сервером…")
+                        if !session.message.isEmpty {
+                            Text(session.message).font(.footnote).foregroundStyle(.orange)
+                        }
+                    }.padding().accessibilityIdentifier("resumingOnline")
+                } else if let dialog = session.state?.dialog {
+                    serverDialog(dialog).id(dialog.revision)
+                } else if let world = session.state, world.spawned {
+                    switch panel {
+                    case .world: playfield(world)
+                    case .menu: menu
+                    case .settings:
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                GamePreferences()
+                                Toggle("Камера за персонажем", isOn: $followCamera)
+                                Toggle("Окна Android / ПК", isOn: $sharedDialogs)
+                            }.font(.subheadline).padding().frame(maxWidth: 600)
+                                .frame(maxWidth: .infinity)
+                        }
+                    case .map: WorldMapView(world: world, guidance: $guidance)
+                    case .chat:
+                        GameChat(session: session, composition: $chat) {
+                            if panel == .chat { panel = .world }
+                        }
+                    }
                 } else {
                     menu
                 }
             }
-            .navigationTitle("Bastion RP").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(panel == .map ? "Карта" : panel == .chat ? "Чат" : panel == .settings ? "Настройки" : "Bastion RP")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar(inGame ? .hidden : .visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Выйти") { dismiss() } }
-                if session.state?.spawned == true && session.state?.dialog == nil && showingMenu {
+                ToolbarItem(placement: .cancellationAction) {
+                    if panel == .settings {
+                        Button("Меню") { panel = .menu }.accessibilityIdentifier("settingsToMenu")
+                    } else {
+                        Button("Выйти") { dismiss() }
+                    }
+                }
+                if session.recovery == .playing, let dialog = session.state?.dialog, SharedDialogPayload.canPresent(dialog) {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("К игре") { showingMenu = false }.accessibilityIdentifier("resumeOnline")
+                        Button(sharedDialogs && nativeFallback != dialog.revision ? "Вид iOS" : "Вид ПК") {
+                            if nativeFallback == dialog.revision { nativeFallback = nil }
+                            else { sharedDialogs.toggle() }
+                        }
+                    }
+                } else if session.recovery == .playing && session.state?.spawned == true && session.state?.dialog == nil && panel != .world {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("К игре") { panel = .world }.accessibilityIdentifier("resumeOnline")
                     }
                 }
             }
+            .alert(item: $retryCommand) { command in
+                Alert(title: Text("Повторить \(command.text)?"),
+                      message: Text("Сервер мог уже выполнить команду. Проверь результат перед повтором."),
+                      primaryButton: .default(Text("Повторить")) { runQuick(command, confirmed: true) },
+                      secondaryButton: .cancel(Text("Отмена")))
+            }
             .onChange(of: inGame) { playing in
-                if !playing { resetControls() }
+                if !playing { resetControls(); dragStart = nil; pinchTookOver = false }
             }
             .onChange(of: session.state?.spawned) { spawned in
-                if spawned != true { showingMenu = false }
+                if spawned != true { panel = .world; orbit = nil; zoom = FollowZoom(); chat = ChatComposition() }
             }
-            .task { await runSession() }
-            .fileImporter(isPresented: $selectingMap, allowedContentTypes: [.folder]) { result in
-                switch result {
-                case .success(let url): Task { await localMap.open(url) }
-                case .failure(let error):
-                    if (error as NSError).code != NSUserCancelledError { mapPickerError = error.localizedDescription }
+            .onChange(of: session.state?.dialog?.revision) { revision in
+                nativeFallback = nil
+                if revision != nil { panel = .world }
+            }
+            .onChange(of: followCamera) { _ in orbit = nil; zoom = FollowZoom() }
+            .onChange(of: cameraGestureActive) { active in
+                // SwiftUI omits onEnded if another gesture or iOS interrupts the drag.
+                if !active { dragStart = nil; pinchTookOver = false }
+            }
+            .onChange(of: orbit) { value in
+                guard let intent = walkingIntent, let previous = gestureHeading, followCamera else { return }
+                let next = value?.heading ?? session.state?.heading ?? 0
+                // Rotate only by the user's camera change, never by the returning server heading.
+                walkingIntent = WalkIntent(x: intent.dx, down: -intent.dy, cameraHeading: next - previous)
+                gestureHeading = next
+            }
+            .task(id: feedback) {
+                guard feedback != nil else { return }
+                do { try await Task.sleep(nanoseconds: 1_800_000_000) } catch { return }
+                feedback = nil
+            }
+            .task(id: session.chatHistory) {
+                latestLine = session.chatHistory.last
+                #if DEBUG && targetEnvironment(simulator)
+                // A fixed UI snapshot has no incoming messages. Hold its line for the tap test.
+                if ProcessInfo.processInfo.environment["BASTION_UI_WORLD"] != nil { return }
+                #endif
+                do { try await Task.sleep(nanoseconds: 7_000_000_000) } catch { return }
+                latestLine = nil
+            }
+            .task {
+                // The cover can appear before the app becomes active. Do not
+                // consume the single automatic join while iOS is interrupted.
+                while !session.active {
+                    do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
                 }
+                if !triedAutomaticJoin, session.state == nil, !localMap.opening,
+                   localMap.assets?.ready == true, let endpoint = login.automaticEndpoint {
+                    triedAutomaticJoin = true
+                    await session.join(endpoint, nick: nick, password: "")
+                }
+                await runSession()
             }
-            .task { await localMap.restore() }
             .task(id: modelRequest) { [modelRequest] in await localMap.showModels(modelRequest.models) }
             .task(id: MapRequest(version: localMap.version, region: MapRegionKey(session.state))) {
                 await localMap.show(MapRegionKey(session.state))
             }
-            .onChange(of: session.state?.vehicleControl?.vehicleID) { _ in
+            .onChange(of: guidance?.active(in: session.state)) { target in
+                if target == nil { guidance = nil }
+            }
+            .onChange(of: session.viewID) { _ in
+                orbit = nil
+                zoom = FollowZoom()
+                dragStart = nil
+                pinchTookOver = false
+                retryCommand = nil
+                // Preserve a neutral packet after a same-world position jump.
+                // MovementRelease rejects it if the movement context changed.
                 resetControls()
-                stopPending = false
-                driveStop = false
+                heldContext = nil
+            }
+            .onChange(of: session.state.map(MovementContext.init)) { _ in
+                resetControls()
+                dragStart = nil
+                heldContext = nil
+                release.cancel()
+            }
+            .onAppear {
+                if phase == .active { session.activate() }
+                else { session.pause(moving: false, background: phase == .background) }
             }
             .onChange(of: phase) { phase in
-                if phase != .active { resetControls() }
-                if phase == .background { session.leave() }
+                if phase == .active {
+                    session.activate()
+                } else {
+                    let moving = walkingIntent != nil || !driveInput.idle || release.pending
+                    resetControls()
+                    dragStart = nil
+                    release.cancel()
+                    if phase == .background { login.password = "" }
+                    session.pause(moving: moving, background: phase == .background)
+                    if moving { Task { await session.stopWhilePaused() } }
+                }
             }
             .onDisappear {
                 resetControls()
                 session.leave()
+                localMap.releaseScene()
             }
         }
     }
 
-    private func runSession() async {
+    // SceneKit segment endpoints are local to the region (original Z-up coordinates).
+    // Don't walk through the first wall while the installed region is loading.
+    private func walkStep(_ intent: WalkIntent, in world: WorldSnapshot) -> WalkIntent? {
+        guard localMap.assets != nil, MapRegionKey(world) != nil else { return intent }
+        guard let region = localMap.visibleRegion(for: world) else { return nil }
+        guard region.drawn > 0 else { return intent }
+        return intent.constrained { step in
+            wallContact(step, in: world, region: region)
+        }
+    }
+
+    private func wallContact(_ intent: WalkIntent, in world: WorldSnapshot,
+                             region: BastionMapRegion) -> WalkIntent.Contact? {
+        let length = hypot(intent.dx, intent.dy)
+        guard length > 0 else { return nil }
+        let dx = Float(intent.dx / length), dy = Float(intent.dy / length)
+        let reach = Float(intent.probeLength)
+        var nearest = reach
+        var contact: WalkIntent.Contact?
+        let options: [String: Any] = [
+            SCNHitTestOption.backFaceCulling.rawValue: false,
+            SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
+        ]
+        for side: Float in [0, -0.18, 0.18] {
+            let start = SCNVector3(Float(world.x) - dy * side, Float(world.y) + dx * side, Float(world.z))
+            let end = SCNVector3(start.x + dx * reach, start.y + dy * reach, start.z)
+            if let hit = region.node.hitTestWithSegment(from: start, to: end, options: options).first {
+                let point = region.node.convertPosition(hit.worldCoordinates, from: nil)
+                let distance = hypot(point.x - start.x, point.y - start.y)
+                guard distance < nearest else { continue }
+                nearest = distance
+                let normal = region.node.convertVector(hit.worldNormal, from: nil)
+                contact = WalkIntent.Contact(distance: Double(distance),
+                    normal: SIMD3(Double(normal.x), Double(normal.y), Double(normal.z)))
+            }
+        }
+        return contact
+    }
+
+    @MainActor private func runSession() async {
         var lastPoll = Date.distantPast
+        var stoppedForObstacle = false
         while !Task.isCancelled {
-            if phase == .active, session.state?.drive?.canControl == true, session.state?.dialog == nil,
-               steering != 0 || throttle != 0 || driveStop {
+            if session.controls.pendingReset {
+                // Keep the rejection visible for the feedback timer even if
+                // the refresh clears the session message within one frame.
+                resetControls(keepFeedback: true)
+                heldContext = nil
+                stoppedForObstacle = false
+                session.finishControlReset()
+            }
+            // A network response can arrive before SwiftUI delivers onChange.
+            if let held = heldContext, session.state.map(MovementContext.init) != held {
+                resetControls()
+                heldContext = nil
+                release.cancel()
+                stoppedForObstacle = false
+            }
+            if !session.active || session.recovery.pending {
+                stoppedForObstacle = false
+                if case .paused(.some) = session.recovery {
+                    await session.stopWhilePaused()
+                } else if session.active, session.recovery == .checking, !session.busy {
+                    // This is the only request allowed on wake. Never resend a
+                    // chat message, dialog response or a held control.
+                    await session.poll()
+                    lastPoll = Date()
+                }
+                let retry = session.recovery == .checking && !session.busy
+                do { try await Task.sleep(nanoseconds: retry ? 1_000_000_000 : 80_000_000) } catch { return }
+            } else if session.needsRefresh, session.state != nil {
+                if walkingIntent != nil || !driveInput.idle || actions.pending { resetControls() }
+                stoppedForObstacle = false
                 if !session.busy {
-                    driveStop = false
-                    if !(await session.drive("step", dx: steering, dy: throttle)) {
-                        steering = 0
-                        throttle = 0
+                    await session.poll()
+                    lastPoll = Date()
+                }
+                if session.needsRefresh {
+                    let delay: UInt64 = session.busy ? 80_000_000 : 1_000_000_000
+                    do { try await Task.sleep(nanoseconds: delay) } catch { return }
+                }
+            } else if let stop = release.take(in: session.state, busy: session.busy, needsRefresh: session.needsRefresh) {
+                stoppedForObstacle = false
+                switch stop {
+                case .drive: _ = await session.drive("step", dx: 0, dy: 0)
+                case .walk: _ = await session.move(dx: 0, dy: 0)
+                }
+            } else if actions.pending && session.readyForAction {
+                await sendPendingAction()
+            } else if let world = session.state, MovementContext(world).mode == .buttons,
+                      let packet = driveInput.packet(playing: inGame) {
+                if !session.busy {
+                    if !(await session.drive("step", dx: packet.steer, dy: packet.pedal)) {
+                        if !driveInput.idle { release.schedule(heldContext) }
+                        driveInput = DriveInput()
                     }
                 }
                 do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
-            } else if stopPending && !session.busy {
-                stopPending = false
-                _ = await session.move(dx: 0, dy: 0)
-            } else if phase == .active, inGame, let intent = walkingIntent,
-               (session.state?.walkingAvailable == true || session.state?.vehicleControl?.canControl == true),
-               session.state?.dialog == nil {
+            } else if inGame, let intent = walkingIntent, let snapshot = session.state,
+                      [MovementContext.Mode.walk, .stick].contains(MovementContext(snapshot).mode) {
                 if !session.busy {
                     let ok: Bool
                     if session.state?.vehicleControl?.canControl == true {
                         ok = await session.drive("step", dx: intent.dx, dy: intent.dy)
                     } else {
-                        ok = await session.move(dx: intent.dx, dy: intent.dy)
+                        let movement = followCamera ? intent : freeCamera.movement(intent)
+                        guard let movement, let step = walkStep(movement, in: snapshot) else {
+                            // Stop once while blocked or streaming. Keep the touch
+                            // so steering away or rotating the camera can resume.
+                            if !stoppedForObstacle {
+                                stoppedForObstacle = true
+                                if !(await session.move(dx: 0, dy: 0)) { resetControls() }
+                            } else if Date().timeIntervalSince(lastPoll) >= snapshot.pollInterval {
+                                await session.poll()
+                                lastPoll = Date()
+                            }
+                            do { try await Task.sleep(nanoseconds: 90_000_000) } catch { return }
+                            continue
+                        }
+                        stoppedForObstacle = false
+                        ok = await session.move(dx: step.dx, dy: step.dy)
                     }
                     if !ok { resetControls() }
                 }
@@ -363,7 +887,7 @@ struct RoleplayView: View {
             } else {
                 if walkingIntent != nil { resetControls() }
                 let interval = session.state?.pollInterval ?? 1
-                if phase == .active && Date().timeIntervalSince(lastPoll) >= interval {
+                if Date().timeIntervalSince(lastPoll) >= interval {
                     await session.poll()
                     lastPoll = Date()
                 }
@@ -372,37 +896,59 @@ struct RoleplayView: View {
         }
     }
 
+    private func answerDialog(_ dialog: GameDialog, accepted: Bool, row: Int, text: String) async {
+        guard let before = session.state,
+              await session.answer(dialog, accepted: accepted, row: row, text: text),
+              let after = session.state,
+              MapGuidance.selectsGPS(dialog, accepted: accepted, row: row, before: before, after: after)
+        else { return }
+        guidance = MapGuidance(.gps, in: after)
+    }
+
+    private func serverDialog(_ dialog: GameDialog) -> some View {
+        VStack(spacing: 0) {
+            if sharedDialogs && nativeFallback != dialog.revision && SharedDialogPayload.canPresent(dialog) {
+                SharedDialogWebView(dialog: dialog, busy: session.busy || session.needsRefresh, fallback: {
+                    guard session.state?.dialog?.revision == dialog.revision else { return }
+                    nativeFallback = dialog.revision
+                }) { accepted, row, text in
+                    await answerDialog(dialog, accepted: accepted, row: row, text: text)
+                    return session.state?.dialog?.id == dialog.id && session.state?.dialog?.revision == dialog.revision
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ServerDialogForm(dialog: dialog.nativePresentation, busy: session.busy || session.needsRefresh) { accepted, row, text in
+                    Task { await answerDialog(dialog, accepted: accepted, row: row, text: text) }
+                }.frame(maxWidth: 720).padding(.horizontal)
+            }
+            if !session.message.isEmpty {
+                Text(session.message).font(.footnote).foregroundStyle(.orange).padding(6)
+            }
+        }
+    }
+
     private var menu: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 if let world = session.state {
-                    Text("\(world.nick) · \(server.name)").font(.headline)
-                    if let dialog = world.dialog {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if SharedDialogPayload.canPresent(dialog) {
-                                Toggle("Интерфейс Android / ПК", isOn: $sharedDialogs)
-                                    .font(.caption)
-                            }
-                            if sharedDialogs && SharedDialogPayload.canPresent(dialog) {
-                                SharedDialogWebView(dialog: dialog, busy: session.busy) { accepted, row, text in
-                                    Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
-                                }.frame(height: 440)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                            } else {
-                                ServerDialogForm(dialog: dialog, busy: session.busy) { accepted, row, text in
-                                    Task { await session.answer(dialog, accepted: accepted, row: row, text: text) }
-                                }
-                            }
-                        }.id(dialog.revision)
-                    } else if !world.spawned {
+                    HStack {
+                        Text("\(world.nick) · \(server.name)").font(.headline)
+                        Spacer()
+                        if world.spawned {
+                            Button { panel = .settings } label: {
+                                Image(systemName: "gearshape.fill").frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }.accessibilityLabel("Настройки").accessibilityIdentifier("onlineSettings")
+                        }
+                    }
+                    if !world.spawned {
                         HStack { ProgressView(); Text("Сервер готовит персонажа…") }
                     }
-                    if world.spawned && world.dialog == nil {
+                    if world.spawned {
                         RoleplayHUD(world: world)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
                             ForEach(RoleplayShortcut.allCases, id: \.rawValue) { shortcut in
                                 Button {
-                                    Task { await session.chat(shortcut.rawValue) }
+                                    runQuick(QuickCommand(.shortcut(shortcut), world: world, cycle: session.controls.id))
                                 } label: {
                                     VStack(spacing: 5) {
                                         Image(systemName: shortcut.icon).font(.title3)
@@ -412,42 +958,34 @@ struct RoleplayView: View {
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("rpShortcut_" + String(shortcut.rawValue.dropFirst()))
                             }
-                        }.disabled(session.busy)
+                        }.disabled(session.busy || session.needsRefresh)
                         Toggle("Камера за персонажем", isOn: $followCamera)
-                        Picker("Вид", selection: $viewMode) {
-                            Text("Радар").tag(0)
-                            Text("Карта").tag(1)
-                        }.pickerStyle(.segmented)
-                        if viewMode == 0 {
-                            Radar(world: world, span: 400).frame(height: 230)
-                            Text("Север сверху · 400 м по короткой стороне")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        } else {
-                            Radar(world: world, span: BastionMapProjection.extent / mapZoom,
-                                  overview: true).aspectRatio(1, contentMode: .fit)
-                            HStack {
-                                Text("Масштаб").font(.caption)
-                                Slider(value: $mapZoom, in: 1...8, step: 0.5)
-                                Text("\(mapZoom, specifier: "%.1f")×").font(.caption.monospacedDigit())
+                        HStack {
+                            Button { panel = .map } label: {
+                                Label("Карта", systemImage: "map.fill").frame(maxWidth: .infinity, minHeight: 36)
                             }
-                        }
-                        if let region = localMap.visibleRegion(for: world) {
-                            Text("Объекты рядом: \(region.drawn) из \(region.nearby). Без текстуры: \(region.missingTextures) материалов.")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
-                        if !world.usesOutdoorMap {
-                            Text("Внутренний или отдельный мир · используется координатная сетка")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
+                            Button { chat.opened(); panel = .chat } label: {
+                                Label("Чат", systemImage: "bubble.left.fill").frame(maxWidth: .infinity, minHeight: 36)
+                            }
+                        }.buttonStyle(.bordered)
+                        DisclosureGroup("Сведения о карте") {
+                            if let region = localMap.visibleRegion(for: world) {
+                                Text("Объекты рядом: \(region.drawn) из \(region.nearby). Без текстуры: \(region.missingTextures) материалов.")
+                            }
+                            Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
+                        }.font(.caption).foregroundStyle(.secondary)
                         if !world.nearestVehicles.isEmpty {
                             DisclosureGroup("Транспорт рядом") {
-                                ForEach(Array(world.nearestVehicles.prefix(5)), id: \.id) { car in
+                                ForEach(Array(world.boardingPriority.prefix(5)), id: \.id) { car in
                                     HStack {
                                         Image(systemName: "car.fill").foregroundStyle(.orange)
                                         VStack(alignment: .leading) {
                                             Text("ID \(car.id) · модель \(car.model)").font(.caption.bold())
                                             if let occupied = car.occupied {
-                                                Text(occupied ? "Занят" : "Свободен").font(.caption2)
+                                                Text(occupied ? "В салоне есть игроки" : "Салон пуст").font(.caption2)
+                                            }
+                                            if let role = world.boardingRole(for: car.id) {
+                                                Text(role.rawValue).font(.caption2).foregroundStyle(.green)
                                             }
                                         }
                                         Spacer()
@@ -458,9 +996,10 @@ struct RoleplayView: View {
                                 }
                             }.font(.subheadline)
                         }
-                        if let gps = world.gps, let distance = gps.distance(from: world) {
-                            HStack {
-                                Image(systemName: "location.fill").foregroundStyle(.green)
+                        if let gps = world.visibleGPS, let distance = gps.distance(from: world) {
+                            routeRow(.gps, world: world) {
+                                Image(systemName: gps.bearing(from: world) == nil ? "circle.fill" : "arrow.up")
+                                    .foregroundStyle(.green)
                                     .rotationEffect(.degrees(gps.bearing(from: world) ?? 0))
                                 Text("GPS · \(distance, specifier: "%.0f") м")
                                     .font(.subheadline.monospacedDigit())
@@ -469,121 +1008,213 @@ struct RoleplayView: View {
                                     Text("\(bearing, specifier: "%.0f")°").font(.caption.monospacedDigit())
                                 }
                             }.accessibilityIdentifier("onlineGPS")
+                        } else if world.gps != nil, let interior = world.interior, interior != 0 {
+                            Label("GPS в помещении недоступен", systemImage: "location.slash")
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("indoorGPS")
                         }
                         if let checkpoint = world.checkpoint {
-                            checkpointIndicator("Контрольная точка", checkpoint, world: world)
+                            checkpointIndicator(.checkpoint, checkpoint, world: world)
                         }
                         if let checkpoint = world.raceCheckpoint {
-                            checkpointIndicator("Гоночная точка", checkpoint, world: world)
+                            checkpointIndicator(.race, checkpoint, world: world)
                         }
-                        Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
-                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         #if DEBUG && targetEnvironment(simulator)
                         if let changes = world.networkChanges {
                             Text("Смен IP за сеанс — \(changes) · Действий — \(world.sequence)")
                                 .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                         }
                         #endif
-                        Text("Игровой чат").font(.headline)
-                        ForEach(Array(world.messages.suffix(12).enumerated()), id: \.offset) { _, line in
-                            Text(visibleText(line)).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        HStack {
-                            TextField("Сообщение или /команда", text: $chat).textFieldStyle(.roundedBorder)
-                            Button("Отправить") {
-                                let text = chat
-                                chat = ""
-                                Task { await session.chat(text) }
-                            }.disabled(session.busy || chat.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
                     }
                 } else {
-                    Text("Вход в \(server.name)").font(.title2.bold())
-                    Text(nick).font(.headline)
-                    TextField("HTTPS-адрес игрового модуля", text: $address)
-                        .accessibilityIdentifier("onlineAddress")
-                        .textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .keyboardType(.URL).textFieldStyle(.roundedBorder)
-                    if address.isEmpty {
-                        Text("Адрес задаёт владелец сервера. Он появится здесь, когда будет опубликован в списке Bastion.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    SecureField("Пароль закрытого сервера (если задан)", text: $serverPassword)
-                        .textFieldStyle(.roundedBorder)
-                    Button {
-                        guard let endpoint = RoleplayEndpoint(address) else { return }
-                        UserDefaults.standard.set(endpoint.url.absoluteString, forKey: key)
-                        let pwd = serverPassword
-                        serverPassword = ""
-                        Task { await session.join(endpoint, nick: nick, password: pwd) }
-                    } label: {
-                        Label(session.busy ? "Подключение…" : "Подключиться", systemImage: "network")
-                    }.buttonStyle(.borderedProminent).disabled(session.busy || RoleplayEndpoint(address) == nil)
-                        .accessibilityIdentifier("connectOnline")
+                    connection
                 }
-                if session.state?.dialog == nil {
-                    Button {
-                        mapPickerError = ""
-                        selectingMap = true
-                    } label: { Label("Подключить папку карты", systemImage: "folder") }
-                    .disabled(localMap.opening)
-                    .accessibilityIdentifier("selectGameMap")
-                    Text(mapPickerError.isEmpty ? (localMap.message.isEmpty
-                         ? "В «Файлах» распакуй архив игры и выбери его папку." : localMap.message) : mapPickerError)
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if !session.message.isEmpty { Text(session.message).font(.callout).foregroundStyle(.orange) }
+                MapFilesButton(map: localMap, location: .game)
+                    .disabled(session.state == nil && session.busy)
+                if session.state != nil && !session.message.isEmpty { Text(session.message).font(.callout).foregroundStyle(.orange) }
             }.frame(maxWidth: 640, alignment: .leading).padding().frame(maxWidth: .infinity)
         }.scrollDismissesKeyboard(.interactively)
     }
 
-    private func playfield(_ world: WorldSnapshot) -> some View {
-        ZStack {
-            OnlineWorldViewport(world: world, followCamera: followCamera, gestureHeading: gestureHeading,
+    private var connection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(server.name, systemImage: "server.rack").font(.title2.bold())
+            Text(nick).font(.headline).foregroundStyle(.secondary)
+            if !session.busy && !session.message.isEmpty {
+                Text(session.message).font(.callout).foregroundStyle(.orange)
+                    .accessibilityIdentifier("onlineConnectionError")
+            }
+            Text("Игровой сервер · \(server.endpoint.address)")
+                .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                .accessibilityIdentifier("onlineGameAddress")
+            if session.busy {
+                HStack { ProgressView(); Text("Подключаемся к серверу…") }
+            } else {
+                if localMap.assets?.ready != true {
+                    Label("Без полного кэша игры часть объектов может отображаться схематично.",
+                          systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+                }
+                TextField("HTTPS-адрес игрового модуля", text: $login.address)
+                    .accessibilityIdentifier("onlineAddress")
+                    .textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .keyboardType(.URL).textFieldStyle(.roundedBorder)
+                if login.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("Укажи HTTPS-адрес модуля iOS, который выдал владелец сервера.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if RoleplayEndpoint(login.address) == nil {
+                    Text("Нужен HTTPS-адрес без пути, например https://game.example:8443")
+                        .font(.footnote).foregroundStyle(.orange)
+                        .accessibilityIdentifier("onlineAddressError")
+                }
+                if !login.initialAddress.isEmpty && login.address != login.initialAddress {
+                    Button("Вернуть исходный адрес") { login.address = login.initialAddress }
+                        .accessibilityIdentifier("restoreOnlineAddress")
+                }
+                if login.requiresPassword {
+                    Label("Для входа нужен пароль сервера.", systemImage: "lock.fill")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
+                SecureField(login.requiresPassword ? "Пароль сервера" : "Пароль закрытого сервера (если задан)", text: $login.password)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("serverPassword")
+                Button {
+                    guard let endpoint = login.manualEndpoint else { return }
+                    let pwd = login.password
+                    login.password = ""
+                    Task {
+                        await session.join(endpoint, nick: nick, password: pwd) {
+                            login.rememberSuccessfulJoin(endpoint)
+                        }
+                    }
+                } label: {
+                    Label(session.message.isEmpty ? "Подключиться" : "Повторить подключение", systemImage: "network").frame(maxWidth: .infinity, minHeight: 32)
+                }.buttonStyle(.borderedProminent)
+                    .disabled(localMap.opening || login.manualEndpoint == nil)
+                    .accessibilityIdentifier("connectOnline")
+            }
+        }
+    }
+
+    private func cameraPan(_ viewID: UUID) -> some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                guard session.viewID == viewID, followCamera, !pinchTookOver, pinchScale == 1, inGame else { return }
+                let initial = dragStart ?? orbit ?? CameraOrbit(heading: gestureHeading ?? session.state?.heading ?? 0)
+                dragStart = initial
+                orbit = initial.dragged(right: Double(value.translation.width), down: Double(value.translation.height))
+            }
+            .onEnded { _ in if session.viewID == viewID { dragStart = nil } }
+    }
+
+    private func cameraPinch(_ viewID: UUID) -> some Gesture {
+        MagnificationGesture()
+            .updating($pinchScale) { scale, current, _ in
+                if session.viewID == viewID { current = scale }
+            }
+            .onChanged { _ in if session.viewID == viewID { pinchTookOver = true } }
+            .onEnded { scale in
+                guard session.viewID == viewID, followCamera, inGame, phase == .active else { return }
+                zoom = zoom.pinched(Double(scale))
+            }
+    }
+
+    // Keep SceneKit's layer and loaded region alive across local panels.
+    // The control overlay still unmounts immediately, cancelling held touches.
+    private func viewport(_ world: WorldSnapshot) -> some View {
+        GeometryReader { frame in
+            OnlineWorldViewport(world: world, visible: inGame, aspect: Float(frame.size.width / max(1, frame.size.height)),
+                                freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
+                                orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
                                 region: localMap.visibleRegion(for: world), models: localMap.models)
-                .ignoresSafeArea()
+                .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
+                    .updating($cameraGestureActive) { _, active, _ in active = true },
+                    including: followCamera ? .all : .subviews)
+                .id(session.viewID)
+                .id(followCamera)
+        }.ignoresSafeArea()
+        .allowsHitTesting(inGame)
+        .accessibilityHidden(!inGame)
+    }
+
+    private func playfield(_ world: WorldSnapshot) -> some View {
+        let source = MovementContext(world)
+        let cycle = session.controls.id
+        let destination = guidance?.active(in: world) ?? .gps
+        let waypoint = destination.waypoint(in: world)
+        return ZStack {
             VStack(spacing: 6) {
                 HStack(alignment: .top) {
-                    Button {
-                        showingMenu = true
-                    } label: {
-                        Radar(world: world, span: 160)
-                            .frame(width: 92, height: 92)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35)))
-                    }.buttonStyle(.plain).accessibilityLabel("Открыть карту и меню")
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 6) {
-                        RoleplayHUD(world: world).frame(width: 155)
-                        Button { showingMenu = true } label: {
-                            Label("Меню", systemImage: "line.3.horizontal")
-                        }.buttonStyle(.borderedProminent).accessibilityIdentifier("onlineMenu")
+                    VStack(alignment: .leading, spacing: 5) {
+                        Button { panel = .map } label: {
+                            Radar(world: world, span: 160, selected: destination)
+                                .frame(width: 88, height: 88)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35)))
+                        }.buttonStyle(.plain).accessibilityLabel("Открыть карту").accessibilityIdentifier("openWorldMap")
+                        if let point = waypoint, let distance = point.distance(from: world) {
+                            let status = destination.checkpointData(in: world)?.inside == true
+                                ? "В зоне" : String(format: "%.0f м", distance)
+                            Button { showRoute(destination) } label: {
+                                HStack(spacing: 3) {
+                                    if destination == .gps { Text("GPS") }
+                                    else { Image(systemName: destination.icon) }
+                                    Text(status)
+                                }
+                                .font(.caption.bold().monospacedDigit()).foregroundStyle(destination.color)
+                                .padding(4).background(.black.opacity(0.68), in: Capsule())
+                                .frame(minWidth: 88, minHeight: 36)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Показать маршрут на карте")
+                            .accessibilityLabel("\(destination.title) · \(status)")
+                            .accessibilityIdentifier("radarDestination")
+                        }
+                    }
+                    if verticalSizeClass == .compact {
+                        feed(world).frame(maxWidth: .infinity)
+                    } else { Spacer(minLength: 0) }
+                    VStack(alignment: .trailing, spacing: 5) {
+                        RoleplayHUD(world: world).frame(width: 148)
+                        HStack(spacing: 5) {
+                            if followCamera && (orbit != nil || zoom != FollowZoom()) {
+                                Button { orbit = nil; zoom = FollowZoom() } label: { Image(systemName: "viewfinder") }
+                                    .accessibilityLabel("Камера за персонажем")
+                                    .accessibilityValue(Text("\(Int((zoom.factor * 100).rounded()))%"))
+                                    .accessibilityIdentifier("resetFollowCamera")
+                            }
+                            Button { chat.opened(); panel = .chat } label: {
+                                Image(systemName: "bubble.left.fill").frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                                .accessibilityLabel("Чат").accessibilityIdentifier("onlineChat")
+                            Button { panel = .menu } label: {
+                                Label("Меню", systemImage: "line.3.horizontal")
+                                    .frame(minWidth: 90, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }.accessibilityIdentifier("onlineMenu")
+                        }.buttonStyle(WorldButtonStyle())
                     }
                 }
+                if verticalSizeClass != .compact { feed(world) }
                 Spacer(minLength: 0)
-                if !session.message.isEmpty {
-                    Text(session.message).foregroundStyle(.orange).lineLimit(2)
-                        .padding(6).background(.black.opacity(0.8), in: Capsule())
-                }
-                if let line = world.messages.last {
-                    Button { showingMenu = true } label: {
-                        Label(visibleText(line), systemImage: "bubble.left.fill")
-                            .lineLimit(1).padding(7).background(.black.opacity(0.6), in: Capsule())
-                    }.buttonStyle(.plain)
-                }
                 HStack(alignment: .bottom, spacing: 8) {
-                    if world.walkingAvailable || (world.drive == nil && world.vehicleControl?.canControl == true) {
-                        WalkStick(changed: updateStick)
-                    } else if world.drive?.canControl == true {
+                    if source.mode == .walk || source.mode == .stick {
+                        WalkStick(size: controlSize == 0 ? 96 : controlSize == 2 ? 128 : 112) { x, down in
+                            updateStick(x: x, down: down, source: source, cycle: cycle)
+                        }
+                    } else if source.mode == .buttons {
                         HStack(spacing: 4) {
-                            DriveButton("◀", label: "Руль влево") { steering = $0 ? -1 : 0 }
-                            DriveButton("▶", label: "Руль вправо") { steering = $0 ? 1 : 0 }
+                            DriveButton("◀", label: "Руль влево", side: buttonSide, identifier: "drive.left") { setDriveButton(.left, $0, source, cycle) }
+                            DriveButton("▶", label: "Руль вправо", side: buttonSide, identifier: "drive.right") { setDriveButton(.right, $0, source, cycle) }
                         }
                     }
                     Spacer(minLength: 0)
-                    interactions(world)
-                }
-                .onChange(of: steering) { _ in driveStop = steering == 0 && throttle == 0 }
-                .onChange(of: throttle) { _ in driveStop = steering == 0 && throttle == 0 }
+                    interactions(world, source: source, cycle: cycle)
+                        .controlSize(controlSize == 0 ? .small : controlSize == 2 ? .large : .regular)
+                }.id(source).id(cycle)
+                    // End the old touch even if the server refuses the seat change.
+                    .id(session.needsRefresh || changingSeat)
+                    .disabled(session.controls.pendingReset || session.needsRefresh || changingSeat)
             }
             .padding(12)
             .foregroundStyle(.white)
@@ -591,46 +1222,95 @@ struct RoleplayView: View {
         }
     }
 
-    private func interactions(_ world: WorldSnapshot) -> some View {
+    @ViewBuilder private func feed(_ world: WorldSnapshot) -> some View {
+        VStack(spacing: 2) {
+            if !session.message.isEmpty {
+                Text(session.message).foregroundStyle(.orange).lineLimit(2)
+            } else if changingSeat {
+                Text("Ожидание ответа сервера…").accessibilityIdentifier("seatChangePending")
+            } else if let feedback {
+                Text(feedback).lineLimit(2).accessibilityIdentifier("actionFeedback")
+            } else if localMap.assets == nil {
+                Text("Режим схемы · подключи карту в меню").foregroundStyle(.orange)
+            } else if localMap.visibleRegion(for: world)?.drawn == 0 {
+                Text("В папке нет объектов для этой области").foregroundStyle(.orange)
+            } else if localMap.visibleRegion(for: world) == nil {
+                Text("Загрузка окружения…")
+            }
+            if let line = latestLine {
+                ChatMessageText(line: line).equatable().lineLimit(1).accessibilityIdentifier("lastMessage")
+            }
+        }
+        .font(.caption.weight(.medium)).padding(.horizontal, 9).padding(.vertical, 4)
+        .background(.black.opacity(!changingSeat && latestLine == nil && feedback == nil && session.message.isEmpty &&
+                                    (localMap.visibleRegion(for: world)?.drawn ?? 0) > 0 ? 0 : 0.64),
+                    in: RoundedRectangle(cornerRadius: 8))
+        .allowsHitTesting(false)
+    }
+
+    private func interactions(_ world: WorldSnapshot, source: MovementContext, cycle: UUID) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
             if let drive = world.vehicleControl {
                 if drive.vehicleID != nil {
                     HStack {
                         if let seat = drive.seat, seat > 0 { Text("Место \(seat)") }
-                        Button("Выйти из машины") {
-                            resetControls()
-                            Task { await session.drive("exit") }
-                        }.disabled(session.busy)
+                        Button("Выйти из машины") { request(.exit, cycle: cycle) }
+                            .disabled(actions.pending || actionInFlight)
                     }
-                    if world.drive?.canControl == true {
+                    if source.mode == .buttons {
                         HStack(spacing: 4) {
-                            DriveButton("Тормоз", label: "Тормоз и задний ход") { throttle = $0 ? -1 : 0 }
-                            DriveButton("Газ", label: "Газ") { throttle = $0 ? 1 : 0 }
+                            DriveButton("Тормоз", label: "Тормоз и задний ход", side: buttonSide, identifier: "drive.brake") { setDriveButton(.brake, $0, source, cycle) }
+                            DriveButton("Газ", label: "Газ", side: buttonSide, identifier: "drive.gas") { setDriveButton(.gas, $0, source, cycle) }
                         }
                     }
                 } else {
                     if drive.canEnter {
-                        Button("За руль") {
-                            resetControls()
-                            Task { await session.drive("enter") }
-                        }.disabled(session.busy)
+                        Button(drive.driverTarget.map { "За руль · №\($0)" } ?? "За руль") {
+                            request(.enter, cycle: cycle, target: drive.driverTarget)
+                        }
+                            .disabled(actions.pending || actionInFlight)
                     }
                     if drive.canEnterPassenger == true {
-                        Button("Пассажиром") {
-                            resetControls()
-                            Task { await session.drive("enter_passenger") }
-                        }.disabled(session.busy)
+                        Button(drive.passengerTarget.map { "Пассажиром · G · №\($0)" } ?? "Пассажиром · G") {
+                            request(.passenger, cycle: cycle, target: drive.passengerTarget)
+                        }
+                            .disabled(actions.pending || actionInFlight)
                     }
                 }
             }
-            if world.canKey == true {
-                Menu {
-                    ForEach(InteractionKey.allCases, id: \.self) { key in
-                        Button(key.rawValue) { Task { await session.press(key) } }
+            if world.canKey == true || WorldAction.engine.available(in: world) {
+                let shortcut = InteractionKey.shortcut(in: world)
+                HStack(spacing: 6) {
+                    if let shortcut {
+                        Button { request(.key(shortcut), cycle: cycle) } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: shortcut == .alt ? "hand.tap.fill" : "megaphone.fill")
+                                Text(shortcut.rawValue)
+                            }.padding(.horizontal, 7)
+                        }
+                        .buttonStyle(WorldButtonStyle(side: buttonSide))
+                        .accessibilityLabel(shortcut.title)
+                        .accessibilityIdentifier("quickKey." + shortcut.rawValue)
                     }
-                } label: {
-                    Label("Действия", systemImage: "hand.tap")
-                }.disabled(session.busy)
+                    Menu {
+                        if WorldAction.engine.available(in: world) {
+                            Button("Двигатель") { runQuick(QuickCommand(.engine, world: world, cycle: cycle)) }
+                        }
+                        ForEach(InteractionKey.allCases, id: \.self) { key in
+                            if key != shortcut && WorldAction.key(key).available(in: world) {
+                                Button(key.title) { request(.key(key), cycle: cycle) }
+                            }
+                        }
+                    } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Text("Действия").fixedSize()
+                            Image(systemName: "ellipsis")
+                        }.frame(minWidth: 32, minHeight: 30)
+                    }
+                    .accessibilityLabel("Действия")
+                    .accessibilityIdentifier("worldActions")
+                }
+                .disabled(actions.pending || actionInFlight)
             }
         }
         .buttonStyle(.borderedProminent)
@@ -639,22 +1319,379 @@ struct RoleplayView: View {
 
 }
 
+private struct WorldButtonStyle: ButtonStyle {
+    var side: CGFloat = 44
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(minWidth: side, minHeight: side)
+            .background(.black.opacity(configuration.isPressed ? 0.9 : 0.70), in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
+    }
+}
+
+private struct ChatTranscript: View {
+    let history: [ChatLine]
+    let limit: Int
+    @State private var window = ChatWindow()
+    @GestureState private var dragging = false
+    @Namespace private var space
+
+    var body: some View {
+        let lines = window.rows(history, limit: limit)
+        GeometryReader { viewport in
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            ChatMessageText(line: line).equatable().font(.callout)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Color.clear.frame(height: 1).id("bottom")
+                    }
+                    .background {
+                        GeometryReader { content in
+                            let frame = content.frame(in: .named(space))
+                            let gap = frame.maxY - viewport.size.height
+                            Color.clear.onChange(of: gap) { remaining in
+                                if remaining <= 2 {
+                                    if window.readingHistory { window.follow() }
+                                } else if dragging && remaining > 16 && frame.height > viewport.size.height {
+                                    window.pin(lines)
+                                }
+                            }
+                        }
+                    }
+                }
+                .coordinateSpace(name: space)
+                .accessibilityIdentifier("chatTranscript")
+                .simultaneousGesture(DragGesture(minimumDistance: 4).updating($dragging) { _, active, _ in
+                    active = true
+                })
+                .scrollDismissesKeyboard(.interactively)
+                .onAppear { reader.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: lines) { _ in
+                    if !window.readingHistory { reader.scrollTo("bottom", anchor: .bottom) }
+                }
+                .onChange(of: viewport.size) { _ in
+                    if !window.readingHistory { reader.scrollTo("bottom", anchor: .bottom) }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if window.readingHistory {
+                        Button {
+                            window.follow()
+                            reader.scrollTo("bottom", anchor: .bottom)
+                        } label: {
+                            Label(window.hasUpdates(history, limit: limit) ? "Новые сообщения" : "Вниз",
+                                  systemImage: "arrow.down.circle.fill")
+                                .font(.subheadline.bold()).padding(.horizontal, 12).frame(minHeight: 44)
+                                .background(.regularMaterial, in: Capsule())
+                        }
+                        .accessibilityIdentifier("chatJumpToLatest")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct GameChat: View {
+    @ObservedObject var session: RoleplaySession
+    @Binding var composition: ChatComposition
+    @State private var retryRevision: UUID?
+    let close: () -> Void
+    @AppStorage("ios.chatLines") private var chatLines = 10
+    @AppStorage("ios.chatKeyboard") private var keyboard = 0
+    @State private var composing = false
+    @State private var sending = false
+
+    var body: some View {
+        let input = ChatRequest.Draft(composition.text)
+        let suggestions = composition.suggestions
+        VStack(spacing: 8) {
+            ChatTranscript(history: session.chatHistory, limit: chatLines)
+            if !suggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestions, id: \.rawValue) { option in
+                            Button {
+                                composition.text = option.rawValue
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(option.rawValue).bold().foregroundStyle(.orange)
+                                    Text(option.title).foregroundStyle(.white)
+                                }
+                                .font(.subheadline).padding(.horizontal, 10)
+                                .frame(height: 34)
+                                .background(Color.white.opacity(0.12), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("chatSuggestion" + option.rawValue)
+                            .accessibilityHint("Подставить команду без отправки")
+                        }
+                    }
+                }.frame(height: 36)
+            }
+            if let warning = input.warning {
+                Text(warning).font(.footnote).foregroundStyle(.orange)
+                    .accessibilityIdentifier("chatWarning")
+            } else if session.chatDelivery.needsConfirmation(for: composition.attempt) {
+                Text(session.needsRefresh ? "Нет подтверждения. Проверяем связь с сервером…" :
+                     "Ответ потерян. Перед повтором проверь чат или результат команды.")
+                    .font(.footnote).foregroundStyle(.orange)
+                    .accessibilityIdentifier("chatUnconfirmed")
+            } else if !session.message.isEmpty {
+                Text(session.message).font(.footnote).foregroundStyle(.orange)
+            }
+            HStack {
+                if keyboard == 0 {
+                    Button { composing.toggle() } label: {
+                        Image(systemName: composing ? "keyboard.chevron.compact.down" : "keyboard")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(composing ? "Вернуться к клавиатуре Bastion" : "Клавиатура телефона")
+                    .accessibilityIdentifier("switchChatKeyboard")
+                }
+                ChatDraftField(draft: $composition, systemKeyboard: keyboard != 0 || composing, send: send)
+                    .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 40)
+                Text("\(input.count)/\(ChatRequest.limit)").font(.caption.monospacedDigit())
+                    .foregroundStyle(input.warning == nil ? Color.secondary : Color.red)
+                    .accessibilityIdentifier("chatCount")
+                Button(action: send) { Image(systemName: "paperplane.fill") }
+                    .buttonStyle(.borderedProminent).accessibilityLabel("Отправить")
+                    .disabled(session.busy || session.needsRefresh || sending || input.message == nil)
+            }
+            if keyboard == 0 && !composing {
+                GameKeyboard(draft: $composition)
+            }
+        }.padding(.horizontal, 8).padding(.bottom, 8)
+
+            .toolbar {
+                if !session.sentChat.messages.isEmpty || composition.browsing {
+                    ToolbarItem(placement: .principal) {
+                        HStack(spacing: 0) {
+                            Button { composition.older(session.sentChat) } label: {
+                                Image(systemName: "arrow.up").frame(width: 44, height: 40)
+                            }
+                            .accessibilityLabel("Предыдущее отправленное сообщение")
+                            .accessibilityIdentifier("chatOlder")
+                            .disabled(!composition.canRecallOlder(session.sentChat))
+                            Button { composition.newer() } label: {
+                                Image(systemName: "arrow.down").frame(width: 44, height: 40)
+                            }
+                            .accessibilityLabel("Следующее сообщение или черновик")
+                            .accessibilityIdentifier("chatNewer")
+                            .disabled(!composition.browsing)
+                        }
+                        .disabled(sending || retryRevision != nil)
+                    }
+                }
+            }
+            .alert("Отправить ещё раз?", isPresented: Binding(
+                get: { retryRevision != nil },
+                set: { if !$0 { retryRevision = nil } }
+            ), presenting: retryRevision) { revision in
+                Button("Отправить повторно") { submit(confirmation: revision) }
+                Button("Оставить черновик", role: .cancel) {}
+            } message: { _ in
+                Text("Сервер мог уже принять сообщение или выполнить команду. Повтор может продублировать действие.")
+            }
+    }
+
+    private func send() {
+        guard retryRevision == nil, !session.needsRefresh else { return }
+        if session.chatDelivery.needsConfirmation(for: composition.attempt) {
+            retryRevision = composition.revision
+            return
+        }
+        submit(confirmation: nil)
+    }
+
+    private func submit(confirmation: UUID?) {
+        guard !sending, !session.busy, !session.needsRefresh,
+              session.chatDelivery.permits(composition.attempt, confirmation: confirmation),
+              let text = ChatRequest.message(composition.text) else { return }
+        let submitted = composition.revision
+        let presentation = composition.presentation
+        sending = true
+        Task {
+            defer { sending = false }
+            if await session.chat(text, revision: submitted, confirmation: confirmation),
+               composition.acknowledge(submitted), composition.presentation == presentation {
+                close()
+            }
+        }
+    }
+}
+
+// Both keyboards edit the same native field, including selection and paste.
+private struct ChatDraftField: UIViewRepresentable {
+    @Binding var draft: ChatComposition
+    let systemKeyboard: Bool
+    let send: () -> Void
+
+    @MainActor final class Coordinator: NSObject, UITextFieldDelegate {
+        var owner: ChatDraftField
+        var applying = false
+        var usingSystem: Bool?
+
+        init(_ owner: ChatDraftField) { self.owner = owner }
+
+        @objc func edited(_ field: UITextField) {
+            guard !applying else { return }
+            let text = field.text ?? ""
+            if !text.utf16.elementsEqual(owner.draft.text.utf16) { owner.draft.text = text }
+            textFieldDidChangeSelection(field)
+        }
+
+        func textFieldDidChangeSelection(_ field: UITextField) {
+            guard !applying, field.isFirstResponder, field.markedTextRange == nil,
+                  (field.text ?? "").utf16.elementsEqual(owner.draft.text.utf16),
+                  let selected = field.selectedTextRange else { return }
+            let start = field.offset(from: field.beginningOfDocument, to: selected.start)
+            let count = field.offset(from: selected.start, to: selected.end)
+            let range = NSRange(location: start, length: count)
+            if owner.draft.selection != range { owner.draft.select(range) }
+        }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            if field.markedTextRange == nil { owner.send() }
+            return false
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.placeholder = "Сообщение или /команда"
+        field.accessibilityIdentifier = "chatInput"
+        field.borderStyle = .roundedRect
+        field.returnKeyType = .send
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.smartDashesType = .no
+        field.smartQuotesType = .no
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.edited(_:)), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        let delegate = context.coordinator
+        delegate.owner = self
+        delegate.applying = true
+        defer { delegate.applying = false }
+        if delegate.usingSystem != systemKeyboard {
+            delegate.usingSystem = systemKeyboard
+            // The Bastion rows are already laid out below the field.
+            if field.markedTextRange != nil { field.unmarkText() }
+            field.inputView = systemKeyboard ? nil : UIView(frame: .zero)
+            if field.isFirstResponder { field.reloadInputViews() }
+            else {
+                DispatchQueue.main.async { [weak field] in
+                    guard let field, field.window != nil else { return }
+                    field.becomeFirstResponder()
+                }
+            }
+        }
+        guard field.markedTextRange == nil else { return }
+        if !(field.text ?? "").utf16.elementsEqual(draft.text.utf16) { field.text = draft.text }
+        let range = draft.selection
+        if let existing = field.selectedTextRange,
+           field.offset(from: field.beginningOfDocument, to: existing.start) == range.location,
+           field.offset(from: existing.start, to: existing.end) == range.length { return }
+        guard let start = field.position(from: field.beginningOfDocument, offset: range.location),
+              let end = field.position(from: start, offset: range.length) else { return }
+        field.selectedTextRange = field.textRange(from: start, to: end)
+    }
+}
+
+private struct GameKeyboard: View {
+    @Binding var draft: ChatComposition
+    private var russian: Bool { draft.russian }
+    private var symbols: Bool { draft.symbols }
+    @State private var uppercase = false
+    @Environment(\.verticalSizeClass) private var vertical
+
+    private var rows: [String] {
+        if symbols { return ["1234567890", "-_+=:;()?!", "@#%&*[]'\""] }
+        if russian { return ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбюё"] }
+        return ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(rows, id: \.self) { row in
+                HStack(spacing: 3) {
+                    if row == rows.last {
+                        key("←") { draft.moveCursor(left: true) }.accessibilityLabel("Курсор влево")
+                    }
+                    ForEach(Array(row), id: \.self) { character in
+                        let label = uppercase ? String(character).uppercased() : String(character)
+                        key(label) { append(label) }
+                    }
+                    if row == rows.last {
+                        key("→") { draft.moveCursor(left: false) }.accessibilityLabel("Курсор вправо")
+                    }
+                }
+            }
+            HStack(spacing: 3) {
+                key(russian ? "EN" : "РУ") { draft.russian.toggle(); draft.symbols = false }
+                key(symbols ? (russian ? "АБВ" : "ABC") : "123") { draft.symbols.toggle() }
+                key("⇧", active: uppercase) { uppercase.toggle() }.accessibilityLabel("Верхний регистр")
+                key("/") { append("/") }
+                key("Пробел", width: 75) { append(" ") }
+                key(",") { append(",") }
+                key(".") { append(".") }
+                key("⌫", width: 42) { draft.eraseBackward() }
+                    .accessibilityLabel("Стереть символ")
+            }
+        }.frame(maxWidth: 800)
+    }
+
+    private func key(_ title: String, active: Bool = false, width: CGFloat = 0,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.body.weight(.medium)).lineLimit(1).minimumScaleFactor(0.65)
+                .frame(minWidth: width, maxWidth: .infinity, minHeight: vertical == .compact ? 34 : 43)
+                .background(active ? Color.orange : Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityIdentifier("chatKey_" + title.lowercased())
+    }
+
+    private func append(_ text: String) {
+        draft.replaceSelection(with: text)
+        uppercase = false
+    }
+}
+
 private struct DriveButton: View {
     let title: String
     let label: String
     let changed: (Bool) -> Void
     @GestureState private var pressed = false
 
-    init(_ title: String, label: String, changed: @escaping (Bool) -> Void) {
+    let side: CGFloat
+    let identifier: String
+
+    init(_ title: String, label: String, side: CGFloat, identifier: String, changed: @escaping (Bool) -> Void) {
+        self.side = side
+        self.identifier = identifier
         self.title = title
         self.label = label
         self.changed = changed
     }
 
     var body: some View {
-        Text(title).padding(.horizontal, 12).frame(minWidth: 48, minHeight: 48)
+        Text(title).lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, 8).frame(minWidth: side, minHeight: side)
+            .contentShape(Rectangle())
             .background(pressed ? Color.orange : Color.black.opacity(0.65))
             .cornerRadius(8).accessibilityLabel(label)
+            .accessibilityIdentifier(identifier)
             .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true })
             .onChange(of: pressed) { changed($0) }
             .onDisappear { if pressed { changed(false) } }
@@ -662,19 +1699,20 @@ private struct DriveButton: View {
 }
 
 private struct WalkStick: View {
+    let size: CGFloat
     let changed: (Double, Double) -> Void
     @GestureState private var touch: CGSize = .zero
     var body: some View {
         ZStack {
             Circle().fill(.black.opacity(0.32)).overlay(Circle().strokeBorder(.orange, lineWidth: 2))
             Circle().fill(.orange).frame(width: 36,height: 36)
-                .offset(x: touch.width * 30,y: touch.height * 30)
-        }.frame(width: 112,height: 112)
+                .offset(x: touch.width * size * 0.27, y: touch.height * size * 0.27)
+        }.frame(width: size, height: size)
             .contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($touch) { value, state, _ in
-                    let x = (value.location.x-56)/56
-                    let y = (value.location.y-56)/56
+                    let x = 2 * value.location.x / size - 1
+                    let y = 2 * value.location.y / size - 1
                     let scale = max(1,hypot(x,y))
                     state = CGSize(width:x/scale,height:y/scale)
                 })
@@ -692,7 +1730,8 @@ private struct WalkStick: View {
 private struct SharedDialogWebView: UIViewRepresentable {
     let dialog: GameDialog
     let busy: Bool
-    let send: (Bool, Int, String) -> Void
+    let fallback: () -> Void
+    let send: @MainActor (Bool, Int, String) async -> Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -710,6 +1749,14 @@ private struct SharedDialogWebView: UIViewRepresentable {
                     });
                 }
             });
+            document.addEventListener('submit', function(event) {
+                const form = event.target;
+                if (!form.matches('form.samp') || !form.querySelector('.list')) return;
+                if (!form.querySelector('.list .r.sel[data-i]:not(.hide)')) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                }
+            }, true);
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
@@ -724,10 +1771,16 @@ private struct SharedDialogWebView: UIViewRepresentable {
             WKContentRuleListStore.default().compileContentRuleList(
                 forIdentifier: "BastionLocalDialogs", encodedContentRuleList: rules
             ) { [weak web, weak coordinator = context.coordinator] list, _ in
-                guard let web, let coordinator, let list, coordinator.page == page else { return }
+                guard let web, let coordinator, coordinator.page == page else { return }
+                guard let list else { coordinator.fail(); return }
                 web.configuration.userContentController.add(list)
                 web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent().deletingLastPathComponent())
             }
+        } else {
+            DispatchQueue.main.async { [weak coordinator = context.coordinator] in coordinator?.fail() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak coordinator = context.coordinator] in
+            if let coordinator, !coordinator.ready { coordinator.fail() }
         }
         return web
     }
@@ -735,31 +1788,40 @@ private struct SharedDialogWebView: UIViewRepresentable {
     func updateUIView(_ web: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
-        if busy { coordinator.sawBusy = true }
-        if !busy && coordinator.sawBusy {
-            coordinator.sawBusy = false
-            coordinator.presented = nil
-            coordinator.responded = false
-        }
         coordinator.render(web)
     }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        coordinator.active = false
         coordinator.page = nil
         web.stopLoading()
         web.navigationDelegate = nil
         web.configuration.userContentController.removeScriptMessageHandler(forName: "bastionResponse")
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var parent: SharedDialogWebView
         var page: URL?
         var ready = false
         var presented: Int?
         var responded = false
-        var sawBusy = false
+        var active = true
 
         init(_ parent: SharedDialogWebView) { self.parent = parent }
+
+        func fail() {
+            guard active else { return }
+            active = false
+            page = nil
+            parent.fallback()
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail() }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail() }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) { fail() }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -775,25 +1837,41 @@ private struct SharedDialogWebView: UIViewRepresentable {
         }
 
         func render(_ web: WKWebView) {
-            guard ready, !parent.busy, !responded, presented != parent.dialog.revision,
-                  let bytes = try? JSONEncoder().encode(SharedDialogPayload(parent.dialog)),
-                  let payload = String(data: bytes, encoding: .utf8) else { return }
+            web.isUserInteractionEnabled = active && !parent.busy && !responded
+            guard active, ready, !responded, presented != parent.dialog.revision else { return }
+            guard let bytes = try? JSONEncoder().encode(SharedDialogPayload(parent.dialog)),
+                  let payload = String(data: bytes, encoding: .utf8) else { fail(); return }
             presented = parent.dialog.revision
-            web.evaluateJavaScript("window.BastionUI.open(" + payload + ")")
+            let script = "window.BastionUI.open(" + payload + "); document.querySelector('#root.on form.samp') !== null"
+            web.evaluateJavaScript(script) { [weak self] rendered, error in
+                if error != nil || rendered as? Bool != true { self?.fail() }
+            }
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.name == "bastionResponse", message.frameInfo.isMainFrame,
                   message.frameInfo.request.url?.standardizedFileURL == page?.standardizedFileURL,
-                  page != nil, ready, !responded, !parent.busy,
-                  presented == parent.dialog.revision,
-                  let data = message.body as? [String: Any],
+                  active, page != nil, ready, !responded, let web = message.webView,
+                  presented == parent.dialog.revision else { return }
+            // The common renderer clears its DOM before posting the response.
+            // Reopen it if the tap raced a poll, without resending the action.
+            guard !parent.busy else { presented = nil; render(web); return }
+            guard let data = message.body as? [String: Any],
                   let button = data["button"] as? Int, let row = data["row"] as? Int,
                   let text = data["text"] as? String,
                   SharedDialogPayload.validResponse(button: button, row: row, text: text, dialog: parent.dialog)
-            else { return }
+            else { fail(); return }
             responded = true
-            parent.send(button == 1, row, text)
+            web.isUserInteractionEnabled = false
+            let send = parent.send
+            Task { @MainActor [weak self, weak web] in
+                guard self?.active == true else { return }
+                guard await send(button == 1, row, text) else { return }
+                guard let self, self.active, let web else { return }
+                self.responded = false
+                self.presented = nil
+                self.render(web)
+            }
         }
     }
 }
@@ -804,14 +1882,119 @@ private struct ServerDialogForm: View {
     let send: (Bool, Int, String) -> Void
     @State private var text = ""
     @State private var row = 0
+    @State private var confirmRow: Int?
+    @State private var query = ""
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(visibleText(dialog.title)).font(.title3.bold())
+        let list = DialogList(dialog, query: query)
+        let missingRow = dialog.isList && !list.indices.contains(row)
+        let dismissOnly = missingRow && dialog.canDismissWithoutSelection
+        VStack(spacing: 0) {
+            ScrollView {
+                fields(list)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            Divider()
+            HStack {
+                Button(dialog.questWindow?.intro == 0 && row > 0 ? "Выбрать" :
+                    visibleText(dialog.first.isEmpty ? "Готово" : dialog.first)) {
+                    if dismissOnly { respond(false) }
+                    else if dialog.questConfirmation(row: row) != nil { confirmRow = row }
+                    else { respond(true) }
+                }.buttonStyle(.borderedProminent)
+                    .disabled((missingRow && !dismissOnly) || dialog.inputWarning(text) != nil)
+                    .accessibilityIdentifier("dialogAccept")
+                if !dialog.second.isEmpty {
+                    Button(visibleText(dialog.second)) { respond(false) }.buttonStyle(.bordered)
+                }
+                Spacer(minLength: 0)
+                if list.searchable {
+                    Text("\(list.indices.count) из \(list.lines.count)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("dialogResultCount")
+                }
+            }
+            .disabled(busy)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+        }
+        .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
+        .alert("Подтверди выбор", isPresented: Binding(
+            get: { confirmRow != nil }, set: { if !$0 { confirmRow = nil } }
+        ), presenting: confirmRow) { selected in
+            Button("Подтвердить", role: .destructive) {
+                guard phase == .active, row == selected, dialog.questConfirmation(row: selected) != nil else { return }
+                respond(true)
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: { selected in
+            Text(dialog.questConfirmation(row: selected) ?? "")
+        }
+        .onChange(of: phase) {
+            if $0 == .background {
+                confirmRow = nil
+                if dialog.style == 3 { text = "" }
+            }
+        }
+    }
+    private func fields(_ list: DialogList) -> some View {
+        let account = AccountWindow(dialog)
+        return VStack(alignment: .leading, spacing: 12) {
+            if let quest = dialog.questWindow {
+                let current = quest.steps[quest.cur]
+                Text("Первые шаги").font(.title3.bold())
+                ProgressView(value: Double(quest.cur), total: Double(quest.steps.count))
+                    .tint(.orange)
+                Text("Задание \(quest.cur + 1) из \(quest.steps.count) · \(current.title)")
+                    .font(.headline).accessibilityIdentifier("questCurrent")
+                Text(visibleText(current.hint))
+                if quest.need > 0 { Text("Выполнено \(quest.cnt) из \(quest.need)") }
+                Text("Награда $\(current.reward) · Всего до $\(quest.sum)").foregroundStyle(.green)
+                DisclosureGroup("Все задания") {
+                    ForEach(quest.steps.indices, id: \.self) { index in
+                        let step = quest.steps[index]
+                        HStack {
+                            Image(systemName: index < quest.cur ? "checkmark.circle.fill" : "circle")
+                            Text(visibleText(step.title))
+                            Spacer()
+                            Text("$\(step.reward)")
+                        }.foregroundStyle(index == quest.cur ? Color.orange : Color.secondary)
+                    }
+                }
+            } else if dialog.title == "[ui:quest]" && dialog.style == 2 {
+                Text("Не удалось прочитать задание. Закрой окно и повтори /quest.")
+            } else {
+                Text(account?.heading ?? visibleText(dialog.title)).font(.title3.bold())
+            }
+            if list.searchable {
+                TextField("Поиск по списку", text: Binding(get: { query }, set: { value in
+                    query = value
+                    row = DialogList(dialog, query: value).selected(row)
+                }))
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder).submitLabel(.search).disabled(busy)
+                .accessibilityIdentifier("dialogSearch")
+                if list.indices.isEmpty {
+                    HStack {
+                        Text("Ничего не найдено").foregroundStyle(.secondary)
+                            .accessibilityIdentifier("dialogNoResults")
+                        Spacer()
+                        Button("Сбросить поиск") {
+                            query = ""
+                            row = DialogList(dialog, query: "").selected(row)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(busy)
+                        .accessibilityIdentifier("dialogClearSearch")
+                    }
+                }
+            }
             if dialog.isInventory {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 8)], spacing: 8) {
-                    ForEach(Array(dialog.rows.enumerated()), id: \.offset) { index, _ in
-                        let cells = dialog.cells(at: index).map(visibleText)
+                    ForEach(list.indices, id: \.self) { index in
+                        let cells = list.lines[index].components(separatedBy: "\t").map(visibleText)
                         Button { row = index } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack {
@@ -844,7 +2027,8 @@ private struct ServerDialogForm: View {
                         }
                     }
                 }
-                ForEach(Array(dialog.rows.enumerated()), id: \.offset) { index, line in
+                ForEach(list.indices, id: \.self) { index in
+                    let line = list.lines[index]
                     Button {
                         row = index
                     } label: {
@@ -853,7 +2037,7 @@ private struct ServerDialogForm: View {
                                 .frame(width: 20)
                                 .foregroundStyle(row == index ? Color.orange : Color.secondary)
                             if dialog.isTable {
-                                ForEach(Array(dialog.cells(at: index).prefix(8).enumerated()), id: \.offset) { _, cell in
+                                ForEach(Array(line.components(separatedBy: "\t").prefix(8).enumerated()), id: \.offset) { _, cell in
                                     Text(visibleText(cell)).font(.caption)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
@@ -864,26 +2048,50 @@ private struct ServerDialogForm: View {
                             .background(row == index ? Color.orange.opacity(0.13) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 8))
                     }.buttonStyle(.plain).disabled(busy)
+                        .accessibilityIdentifier("dialogRow_\(index)")
+                        .accessibilityAddTraits(row == index ? .isSelected : [])
                 }
             } else {
-                Text(visibleText(dialog.body))
+                if let account {
+                    if let name = account.name, !name.isEmpty {
+                        Text(verbatim: name).font(.headline).accessibilityIdentifier("accountName")
+                    }
+                    Text(account.prompt).accessibilityIdentifier("accountPrompt")
+                    if let error = account.error, !error.isEmpty {
+                        Text(verbatim: visibleText(error)).foregroundStyle(.orange)
+                            .accessibilityIdentifier("accountError")
+                    }
+                } else {
+                    Text(visibleText(dialog.body))
+                }
                 if dialog.style == 3 {
-                    SecureField("Пароль персонажа", text: $text).textContentType(.password).textFieldStyle(.roundedBorder)
+                    SecureField("Пароль персонажа", text: $text)
+                        .textContentType(account?.registering == true ? .newPassword : .password)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("dialogPassword")
+                        .submitLabel(.done).onSubmit { respond(true) }.disabled(busy)
                 } else if dialog.style == 1 {
                     TextField("Ответ", text: $text).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("dialogInput")
+                        .submitLabel(.done).onSubmit { respond(true) }.disabled(busy)
+                }
+                if let warning = dialog.inputWarning(text),
+                   account == nil || (!text.isEmpty && warning != account?.prompt) {
+                    Text(warning).font(.footnote).foregroundStyle(.orange)
+                        .accessibilityIdentifier("dialogWarning")
                 }
             }
-            HStack {
-                Button(visibleText(dialog.first.isEmpty ? "Готово" : dialog.first)) { respond(true) }.buttonStyle(.borderedProminent)
-                    .disabled(dialog.isList && !dialog.rows.indices.contains(row))
-                if !dialog.second.isEmpty { Button(visibleText(dialog.second)) { respond(false) }.buttonStyle(.bordered) }
-            }.disabled(busy)
-        }.padding(14).background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
+        }
     }
+
     private func respond(_ accepted: Bool) {
-        let value = dialog.isList && dialog.rows.indices.contains(row) ? visibleText(dialog.rows[row]).components(separatedBy: "\t").first ?? "" : text
-        text = ""
-        send(accepted, dialog.isList ? row : -1, value)
+        guard !busy, !accepted || dialog.inputWarning(text) == nil else { return }
+        let selected = dialog.isList && DialogList(dialog, query: query).indices.contains(row)
+        guard !accepted || !dialog.isList || selected else { return }
+        let value = selected ? visibleText(dialog.cells(at: row).first ?? "").trimmingCharacters(in: .whitespaces)
+                             : (accepted && dialog.acceptsText ? text : "")
+        if !accepted || dialog.style == 3 { text = "" }
+        send(accepted, selected ? row : -1, value)
     }
 }
 
@@ -978,43 +2186,282 @@ private struct RoleplayHUD: View {
     }
 }
 
+private struct WorldMapView: View {
+    let world: WorldSnapshot
+    @Binding var guidance: MapGuidance?
+
+    var body: some View {
+        // Interior coordinates and outdoor coordinates are different spaces.
+        // Discard both the camera and any active gesture when switching spaces.
+        InteractiveWorldMap(world: world, guidance: $guidance)
+            .id(world.usesOutdoorMap).id(world.virtualWorld)
+    }
+}
+
+private extension MapTarget {
+    var title: String {
+        switch self {
+        case .gps: return "Цель GPS"
+        case .checkpoint: return "Контрольная точка"
+        case .race: return "Гоночная точка"
+        }
+    }
+
+    var buttonLabel: String {
+        switch self {
+        case .gps: return "Показать цель GPS"
+        case .checkpoint: return "Показать контрольную точку"
+        case .race: return "Показать гоночную точку"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .gps: return "flag.fill"
+        case .checkpoint: return "circle.inset.filled"
+        case .race: return "flag.checkered"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .gps: return .green
+        case .checkpoint: return .orange
+        case .race: return .teal
+        }
+    }
+}
+
+private struct InteractiveWorldMap: View {
+    let world: WorldSnapshot
+    @Binding var guidance: MapGuidance?
+    @State private var focus = MapFocus.player()
+    private var targets: [MapTarget] { MapTarget.allCases.filter { $0.waypoint(in: world) != nil } }
+    @State private var detail: UIImage?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let bar = min(50, proxy.size.height * 0.4)
+            let note: CGFloat = world.usesOutdoorMap ? 0 : min(24, proxy.size.height * 0.15)
+            let size = CGSize(width: max(1, proxy.size.width),
+                              height: max(1, proxy.size.height - bar - note))
+            let drawing = MapViewport.drawingSize(in: size)
+            let map = focus.viewport(for: world, in: drawing)
+            VStack(spacing: 0) {
+                if !world.usesOutdoorMap {
+                    Text("Обзор мира · позиция в помещении скрыта")
+                        .font(.caption).lineLimit(1).minimumScaleFactor(0.65)
+                        .frame(width: size.width, height: note)
+                }
+                Radar(world: world, span: map.span, focus: map.center, selected: guidance?.active(in: world), detail: detail)
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .overlay {
+                        MapGestures(viewport: map) { focus = .manual($0) }
+                            .frame(width: drawing.width, height: drawing.height)
+                    }
+                controls(map, in: drawing, width: size.width, height: bar)
+                    .frame(width: size.width, height: bar)
+                    .background(.ultraThinMaterial)
+            }
+        }
+        .task {
+            // Keep the 3072 px image only while the full map is on screen.
+            guard detail == nil else { return }
+            let image = await Task.detached(priority: .userInitiated) {
+                Radar.loadArtwork(maxPixels: 3072)
+            }.value
+            if !Task.isCancelled { detail = image }
+        }
+        .onAppear {
+            if let target = guidance?.active(in: world) { focus = .route(target) }
+        }
+        .onChange(of: targets) { _ in focus.removeMissingTarget(in: world) }
+        .toolbar {
+            if let target = guidance?.active(in: world), let distance = target.waypoint(in: world)?.distance(from: world) {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text(target.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(target.checkpointData(in: world)?.inside == true ? "В зоне" : String(format: "%.0f м", distance))
+                            .font(.caption.monospacedDigit()).foregroundStyle(target.color)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("mapTargetInfo")
+                }
+            }
+        }
+        .onDisappear { detail = nil }
+    }
+
+    private func zoom(_ map: MapViewport, factor: Double, in size: CGSize) {
+        focus = focus.zoomed(from: map, factor: factor, in: size)
+    }
+
+    private func controls(_ map: MapViewport, in size: CGSize, width: CGFloat, height: CGFloat) -> some View {
+        let side = min(44, height, width / (5.5 + CGFloat(targets.count)))
+        let wide = size.width >= 380
+        return HStack(spacing: 0) {
+            Button { zoom(map, factor: 0.5, in: size) } label: {
+                Image(systemName: "minus").frame(width: side, height: side)
+            }
+            .accessibilityLabel("Отдалить")
+            .disabled(map.span >= BastionMapProjection.extent)
+            Text(map.scaleTitle)
+                .font(.caption.monospacedDigit())
+                .frame(minWidth: side * 1.4)
+                .accessibilityIdentifier("mapSpan")
+            Button { zoom(map, factor: 2, in: size) } label: {
+                Image(systemName: "plus").frame(width: side, height: side)
+            }
+            .accessibilityLabel("Приблизить")
+            .disabled(map.span <= MapViewport.minimumSpan)
+            Spacer(minLength: 0)
+            Button { focus = .manual(.overview) } label: {
+                if wide {
+                    Text("Весь мир").padding(.horizontal, 8).frame(height: side)
+                } else {
+                    Image(systemName: "globe").frame(width: side, height: side)
+                }
+            }
+            .accessibilityLabel("Весь мир")
+            ForEach(targets, id: \.self) { target in
+                Button {
+                    guidance = MapGuidance(target, in: world)
+                    focus = .route(target)
+                } label: {
+                    if target == .gps && width >= 640 {
+                        Label(target.buttonLabel, systemImage: target.icon)
+                            .padding(.horizontal, 8).frame(height: side)
+                    } else {
+                        Image(systemName: target.icon).frame(width: side, height: side)
+                    }
+                }
+                .foregroundStyle(target.color)
+                .background(target.color.opacity(guidance?.active(in: world) == target ? 0.22 : 0), in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityLabel(target.buttonLabel)
+                .accessibilityAddTraits(guidance?.active(in: world) == target ? .isSelected : [])
+            }
+            if world.usesOutdoorMap {
+                Button {
+                    guidance = nil
+                    focus = .player()
+                } label: {
+                    Image(systemName: "location.fill").frame(width: side, height: side)
+                }
+                .accessibilityLabel("К персонажу")
+            }
+        }
+        .buttonStyle(.borderless)
+        .font(.subheadline)
+        .lineLimit(1)
+        .minimumScaleFactor(0.65)
+    }
+}
+
+// Track the fingers on the map itself so lifting one finger can continue
+// a drag without waiting for a second gesture recognizer to start.
+private struct MapGestures: UIViewRepresentable {
+    let viewport: MapViewport
+    let changed: (MapViewport) -> Void
+
+    func makeUIView(context: Context) -> Surface {
+        let surface = Surface()
+        surface.isMultipleTouchEnabled = true
+        surface.isAccessibilityElement = true
+        surface.accessibilityLabel = "Область карты"
+        surface.accessibilityIdentifier = "mapCanvas"
+        return surface
+    }
+
+    func updateUIView(_ uiView: Surface, context: Context) {
+        uiView.parent = self
+    }
+
+    final class Surface: UIView {
+        var parent: MapGestures?
+        private var fingers = Set<UITouch>()
+        private var track = MapTouchTrack()
+
+        private func sample() {
+            guard let parent else { return }
+            let points = fingers.map { $0.location(in: self) }
+            if let map = track.update(points, size: bounds.size, displayed: parent.viewport) {
+                parent.changed(map)
+            }
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            fingers.formUnion(touches)
+            sample()
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            sample()
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            fingers.subtract(touches)
+            sample()
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            fingers.removeAll()
+            track = MapTouchTrack()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                fingers.removeAll()
+                track = MapTouchTrack()
+            }
+        }
+    }
+}
+
 private struct Radar: View {
     let world: WorldSnapshot
     let span: Double
-    var overview = false
+    var focus: CGPoint? = nil
+    var selected: MapTarget? = nil
 
-    // Shared project map, downsampled once rather than decoding on every snapshot.
-    fileprivate static let artwork: UIImage? = {
+    var detail: UIImage? = nil
+    fileprivate static let artwork = loadArtwork(maxPixels: 2048)
+
+    nonisolated static func loadArtwork(maxPixels: Int) -> UIImage? {
         guard let url = Bundle.main.url(forResource: "preview", withExtension: "png"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0,
                   [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                   kCGImageSourceThumbnailMaxPixelSize: 2048,
+                   kCGImageSourceThumbnailMaxPixelSize: maxPixels,
                    kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
               thumbnail.width == thumbnail.height else { return nil }
         return UIImage(cgImage: thumbnail)
-    }()
+    }
 
     var body: some View {
         Canvas { ctx, size in
             let screenCenter = CGPoint(x: size.width/2, y: size.height/2)
-            let scale = min(size.width, size.height) / CGFloat(span)
+            let drawing = focus == nil ? size : MapViewport.drawingSize(in: size)
+            let scale = min(drawing.width, drawing.height) / CGFloat(span)
             guard scale.isFinite, scale > 0 else { return }
-            let showMap = world.usesOutdoorMap && Self.artwork != nil
-            let global = overview && span >= BastionMapProjection.extent && showMap
-            let focusX = global ? 0 : world.x
-            let focusY = global ? 0 : world.y
+            let image = detail ?? Self.artwork
+            let showMap = (world.usesOutdoorMap || focus != nil) && image != nil
+            let focusX = focus.map { Double($0.x) } ?? world.x
+            let focusY = focus.map { Double($0.y) } ?? world.y
             func project(_ x: Double, _ y: Double) -> CGPoint {
                 CGPoint(x:screenCenter.x+CGFloat(x-focusX)*scale,
                         y:screenCenter.y-CGFloat(y-focusY)*scale)
             }
             let center = project(world.x,world.y)
             let step = scale * 20
-            if showMap, let artwork = Self.artwork {
+            if showMap, let artwork = image {
                 let origin = project(BastionMapProjection.minimum,BastionMapProjection.maximum)
                 let side = CGFloat(BastionMapProjection.extent)*scale
                 ctx.draw(Image(uiImage: artwork), in: CGRect(x:origin.x,y:origin.y,width:side,height:side))
             }
+            // Interior coordinates are unrelated to the outdoor map.
+            if focus != nil && !world.usesOutdoorMap { return }
             let gridStep = min(size.width,size.height)/8
             for i in -4...4 {
                 let d = CGFloat(i)*gridStep
@@ -1023,45 +2470,117 @@ private struct Radar: View {
                 grid.move(to: CGPoint(x: 0,y: center.y+d)); grid.addLine(to: CGPoint(x: size.width,y: center.y+d))
                 if !showMap { ctx.stroke(grid, with: .color(.white.opacity(0.12))) }
             }
+            let showNames = focus != nil && span <= 600
+            var layout = MapLabelLayout(size: size)
+            var labels: [(name: String, point: CGPoint, color: Color)] = []
+            if showNames {
+                layout.reserve(center, radius: 11)
+                layout.reserve(CGPoint(x: screenCenter.x, y: 12), radius: 12)
+            }
             for vehicle in world.nearestVehicles {
                 guard let point = LocalWorldPoint(vehicle: vehicle, relativeTo: world) else { continue }
                 let px = center.x + CGFloat(point.x)*step/20
                 let py = center.y + CGFloat(point.z)*step/20
-                ctx.fill(Path(roundedRect: CGRect(x:px-4,y:py-3,width:8,height:6),cornerRadius:1),with:.color(.yellow))
+                let location = CGPoint(x: px, y: py)
+                let role = world.boardingRole(for: vehicle.id)
+                if showNames {
+                    layout.reserve(location, radius: 5)
+                    if role != nil && CGRect(origin: .zero, size: size).contains(location) {
+                        labels.append(("№\(vehicle.id)", location, .green))
+                    }
+                }
+                let icon = Path(roundedRect: CGRect(x:px-4,y:py-3,width:8,height:6),cornerRadius:1)
+                ctx.fill(icon, with: .color(role == nil ? .yellow : .green))
             }
-            for other in world.nearby {
+            for other in world.nearby where other.showsMarker {
                 guard LocalWorldPoint(player: other, relativeTo: world) != nil else { continue }
                 let px = center.x + CGFloat(other.x - world.x)*step/20
                 let py = center.y - CGFloat(other.y - world.y)*step/20
-                ctx.fill(Path(ellipseIn: CGRect(x:px-3,y:py-3,width:6,height:6)),with:.color(.cyan))
-                ctx.draw(Text(other.displayName).font(.caption2).foregroundColor(.white), at:CGPoint(x:px,y:py-10))
+                let dot = Path(ellipseIn: CGRect(x:px-3,y:py-3,width:6,height:6))
+                ctx.fill(dot, with: .color(Color(uiColor: other.tint ?? .cyan)))
+                ctx.stroke(dot, with: .color(.white.opacity(0.8)), lineWidth: 0.75)
+                if showNames {
+                    let point = CGPoint(x: px, y: py)
+                    layout.reserve(point, radius: 4)
+                    if !other.displayName.isEmpty && CGRect(origin: .zero, size: size).contains(point) {
+                        labels.append((other.displayName, point, Color(uiColor: other.readableNameColor)))
+                    }
+                }
             }
-            if let gps = world.gps, let offset = gps.offset(from: world) {
-                let dx = CGFloat(offset.east)*step/20, dy = -CGFloat(offset.north)*step/20
-                // Keep distant markers on the edge rather than drawing outside the radar.
-                let target = CGPoint(x:min(max(10,center.x+dx),max(10,size.width-10)),
-                                     y:min(max(10,center.y+dy),max(10,size.height-10)))
+            func marker(_ offset: (east: Double, north: Double), inset: Double = 10) -> CGPoint {
+                let dx = offset.east * Double(scale), dy = -offset.north * Double(scale)
+                // A panned map has a different origin. Let the canvas clip the true line.
+                if focus != nil { return CGPoint(x: center.x + CGFloat(dx), y: center.y + CGFloat(dy)) }
+                let delta = BastionMapProjection.radarOffset(dx: dx, dy: dy,
+                    halfWidth: Double(screenCenter.x) - inset, halfHeight: Double(screenCenter.y) - inset)
+                return CGPoint(x: center.x + CGFloat(delta.x), y: center.y + CGFloat(delta.y))
+            }
+            if let gps = world.visibleGPS, let offset = gps.offset(from: world) {
+                let target = marker(offset)
+                if showNames { layout.reserve(target, radius: 6) }
                 var path = Path()
                 path.move(to: center); path.addLine(to: target)
-                ctx.stroke(path, with: .color(.green.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4,4]))
+                if selected == nil || selected == .gps {
+                    ctx.stroke(path, with: .color(.green.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4,4]))
+                }
                 ctx.fill(Path(ellipseIn: CGRect(x:target.x-5,y:target.y-5,width:10,height:10)),with:.color(.green))
             }
-            for checkpoint in [world.checkpoint, world.raceCheckpoint].compactMap({ $0 }) {
-                guard let delta = checkpoint.waypoint.offset(from: world),
+            for kind in [MapTarget.checkpoint, .race] {
+                guard let checkpoint = kind.checkpointData(in: world),
+                      let delta = checkpoint.waypoint.offset(from: world),
                       checkpoint.distance(from: world) != nil else { continue }
-                let dx = CGFloat(delta.east)*step/20, dy = -CGFloat(delta.north)*step/20
-                let target = CGPoint(x:min(max(10,center.x+dx),max(10,size.width-10)),
-                                     y:min(max(10,center.y+dy),max(10,size.height-10)))
-                let radius = min(18,max(4,CGFloat(checkpoint.radius)*step/20))
+                let radius = CGFloat(checkpoint.ringRadius(pointsPerMetre: Double(scale)))
+                let target = marker(delta, inset: max(10, Double(radius) + 2))
+                if showNames { layout.reserve(target, radius: radius + 1) }
+                if selected == kind {
+                    var guide = Path()
+                    guide.move(to: center)
+                    guide.addLine(to: target)
+                    ctx.stroke(guide, with: .color(kind.color), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                }
                 ctx.stroke(Path(ellipseIn: CGRect(x:target.x-radius,y:target.y-radius,width:radius*2,height:radius*2)),
-                           with:.color(.red),lineWidth:2)
+                           with: .color(kind.color),
+                           style: StrokeStyle(lineWidth: selected == kind ? 3 : 2, dash: kind == .race ? [4, 3] : []))
             }
-            ctx.fill(Path(ellipseIn: CGRect(x:center.x-5,y:center.y-5,width:10,height:10)),with:.color(.orange))
-            ctx.draw(Text("С").font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:center.x,y:12))
+            if let yaw = PlayerOrientation.radians(world.heading) {
+                let forward = CGPoint(x: -CGFloat(sin(yaw)), y: -CGFloat(cos(yaw)))
+                func arrowPoint(_ distance: CGFloat, _ side: CGFloat) -> CGPoint {
+                    CGPoint(x: center.x + forward.x * distance - forward.y * side,
+                            y: center.y + forward.y * distance + forward.x * side)
+                }
+                var arrow = Path()
+                arrow.move(to: arrowPoint(10, 0))
+                arrow.addLine(to: arrowPoint(-7, 7))
+                arrow.addLine(to: arrowPoint(-4, 0))
+                arrow.addLine(to: arrowPoint(-7, -7))
+                arrow.closeSubpath()
+                ctx.fill(arrow, with: .color(.orange))
+                ctx.stroke(arrow, with: .color(.white), lineWidth: 1.5)
+            } else {
+                ctx.fill(Path(ellipseIn: CGRect(x:center.x-5,y:center.y-5,width:10,height:10)),with:.color(.orange))
+            }
+            if focus == nil {
+                for car in world.nearestVehicles where world.boardingRole(for: car.id) != nil {
+                    guard let bearing = MapLabelLayout.boardingBearing(east: car.x - world.x, north: car.y - world.y) else { continue }
+                    var arc = Path()
+                    arc.addArc(center: center, radius: 15, startAngle: .radians(bearing - 0.22),
+                               endAngle: .radians(bearing + 0.22), clockwise: false)
+                    ctx.stroke(arc, with: .color(.black.opacity(0.8)), lineWidth: 5)
+                    ctx.stroke(arc, with: .color(.green), lineWidth: 3)
+                }
+            }
+            for label in labels {
+                let text = ctx.resolve(Text(label.name).font(.caption2.bold()).foregroundColor(label.color))
+                let measured = text.measure(in: CGSize(width: 4096, height: 256))
+                guard let frame = layout.place(at: label.point, text: measured) else { continue }
+                ctx.fill(Path(roundedRect: frame, cornerRadius: 5), with: .color(.black.opacity(0.76)))
+                ctx.draw(text, at: CGPoint(x: frame.midX, y: frame.midY))
+            }
+            ctx.draw(Text("С").font(.caption.bold()).foregroundColor(.white),at:CGPoint(x:screenCenter.x,y:12))
         }
         .background(Color(red:0.10,green:0.15,blue:0.16),in: RoundedRectangle(cornerRadius:12))
         .clipShape(RoundedRectangle(cornerRadius:12))
-        .accessibilityLabel("Рядом игроков: \(world.nearby.count), транспорт: \(world.vehicles?.count ?? 0)")
+        .accessibilityLabel("Рядом игроков: \(world.nearby.filter(\.showsMarker).count), транспорт: \(world.vehicles?.count ?? 0)")
     }
 }
 
@@ -1075,23 +2594,116 @@ private struct MapRequest: Hashable {
     let version: Int
     let region: MapRegionKey?
 }
+private final class FreeCameraView {
+    weak var view: SCNView?
+    #if DEBUG && targetEnvironment(simulator)
+    // The SwiftUI state owner survives replacing the viewport with a menu.
+    let stationMonitor = StationCameraMonitor()
+    #endif
+
+    @MainActor func movement(_ input: WalkIntent) -> WalkIntent? {
+        guard let camera = view?.pointOfView else { return nil }
+        let right = camera.presentation.simdWorldTransform.columns.0
+        return input.projected(rightX: Double(right.x), rightZ: Double(right.z))
+    }
+}
+
+#if DEBUG && targetEnvironment(simulator)
+private final class StationCameraMonitor: NSObject, SCNSceneRendererDelegate {
+    private let lock = NSLock()
+    private var samples = CameraRollSamples()
+
+    func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        guard let camera = renderer.pointOfView else { return }
+        let pose = camera.presentation.simdWorldTransform
+        let axes = scene.rootNode.childNodes.compactMap { actor -> SIMD3<Float>? in
+            guard let body = actor.childNode(withName: "body", recursively: false),
+                  let imported = body.childNode(withName: "stationSkin", recursively: false) else { return nil }
+            let up = imported.presentation.simdWorldTransform.columns.2
+            return SIMD3(up.x, up.y, up.z)
+        }
+        lock.lock()
+        samples.record(rightY: pose.columns.0.y, upY: pose.columns.1.y)
+        samples.recordSkins(axes)
+        lock.unlock()
+    }
+
+    var snapshot: CameraRollSamples {
+        lock.lock()
+        defer { lock.unlock() }
+        return samples
+    }
+}
+
+private final class StationCameraView: SCNView {
+    private var firstFrame = 0
+    private let instance = UUID().uuidString
+    private var firstSkinFrame = 0
+
+    func setVisible(_ visible: Bool) {
+        guard rendersContinuously != visible else { return }
+        if visible, let monitor { observe(monitor) }
+        else { rendersContinuously = false }
+    }
+    private var monitor: StationCameraMonitor?
+
+    func observe(_ trace: StationCameraMonitor) {
+        let baseline = trace.snapshot
+        firstFrame = baseline.count
+        firstSkinFrame = baseline.skinFrames
+        monitor = trace
+        delegate = trace
+        rendersContinuously = true
+    }
+
+    override var accessibilityValue: String? {
+        get {
+            guard super.accessibilityValue == "station: 3 upright" else { return super.accessibilityValue }
+            guard window != nil, let sample = monitor?.snapshot,
+                  sample.count >= firstFrame + 3 else { return "waiting for rendered frames" }
+            let details = "frames=\(sample.count) peak=\(sample.peak) undefined=\(sample.undefinedCount) skins=\(sample.skinFrames) view=\(instance)"
+            if let frame = sample.firstSkinFailure { return "skin failure at frame \(frame) \(details)" }
+            guard sample.skinFrames >= firstSkinFrame + 3 else { return "waiting for rendered skins" }
+            if let frame = sample.firstFailure { return "camera failure at frame \(frame) \(details)" }
+            return "station: 3 upright, level camera \(details)"
+        }
+        set { super.accessibilityValue = newValue }
+    }
+}
+#endif
+
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
+    let visible: Bool
+    let aspect: Float
+    let freeCamera: FreeCameraView
     let followCamera: Bool
     let gestureHeading: Double?
+    let orbit: CameraOrbit?
+    let zoom: FollowZoom
     let region: BastionMapRegion?
     let models: [StreamedModel: SCNNode]
+
+    var rendering = RenderSettings()
 
     func makeCoordinator() -> SceneModel { SceneModel(followCamera: followCamera) }
 
     func makeUIView(context: Context) -> SCNView {
+        #if DEBUG && targetEnvironment(simulator)
+        let view: SCNView = ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] == nil
+            ? SCNView() : StationCameraView()
+        #else
         let view = SCNView()
+        #endif
         view.scene = context.coordinator.scene
         view.pointOfView = context.coordinator.camera
+        #if DEBUG && targetEnvironment(simulator)
+        (view as? StationCameraView)?.observe(freeCamera.stationMonitor)
+        #endif
         view.backgroundColor = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
-        view.antialiasingMode = .multisampling2X
-        view.preferredFramesPerSecond = 30
+        rendering.apply(to: view)
         view.allowsCameraControl = !followCamera
+        if !followCamera { freeCamera.view = view }
         view.defaultCameraController.interactionMode = .orbitTurntable
         view.defaultCameraController.target = SCNVector3(0, 0, 0)
         view.accessibilityLabel = "Игроки, транспорт и цели на трёхмерной схеме"
@@ -1100,7 +2712,20 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
-        context.coordinator.update(world, gestureHeading: gestureHeading, region: region, models: models)
+        #if DEBUG && targetEnvironment(simulator)
+        if let station = uiView as? StationCameraView {
+            station.setVisible(visible)
+        }
+        #endif
+        guard visible else { return }
+        rendering.apply(to: uiView)
+        context.coordinator.update(world, aspect: aspect, gestureHeading: gestureHeading, orbit: orbit, zoom: zoom, region: region, models: models)
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
+            uiView.isAccessibilityElement = true
+            uiView.accessibilityValue = context.coordinator.skinReport()
+        }
+        #endif
     }
 
     final class SceneModel {
@@ -1108,15 +2733,20 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var placedModels: SCNNode?
         let scene = SCNScene()
         let camera = SCNNode()
+        private let gridOrigin = SCNNode()
         private let grid = SCNNode()
+        private let markers = SCNNode()
         private let own = SCNNode()
         private let gpsMarker = SCNNode(geometry: SCNCone(topRadius: 0.42, bottomRadius: 0, height: 1.2))
         private let checkpointRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.09))
         private let raceRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.14))
         private var others: [String: SCNNode] = [:]
-        private var cars: [Int: SCNNode] = [:]
-        private var carSources: [Int: SCNNode] = [:]
+        private var cars: [Int: VehicleVisual] = [:]
         private var playerSources: [ObjectIdentifier: SCNNode] = [:]
+        private var strides: [ObjectIdentifier: WalkingPhase] = [:]
+        private var boarding: [ObjectIdentifier: BoardingState] = [:]
+        private var previousWorld: Int?
+        private var previousInterior: Int?
         private var previousDriver: Int?
         private var previousPosition: (Double, Double, Double)?
 
@@ -1127,11 +2757,13 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             scene.background.contents = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
             camera.camera = SCNCamera()
             camera.camera?.usesOrthographicProjection = !followCamera
+            camera.camera?.projectionDirection = .vertical
             camera.camera?.fieldOfView = 65
+            if followCamera { camera.camera?.zNear = 0.05 }
             camera.camera?.orthographicScale = 15
             camera.camera?.zFar = 250
-            camera.position = SCNVector3(0, 18, 24)
-            camera.look(at: SCNVector3(0, 0, 0))
+            LevelCameraFrame(yaw: 0, arm: FollowCameraOffset(back: 24, up: 18))
+                .place(camera, at: SCNVector3(0, 18, 24))
             scene.rootNode.addChildNode(camera)
             let ambient = SCNNode()
             ambient.light = SCNLight()
@@ -1155,7 +2787,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 map.isHidden = true
                 scene.rootNode.addChildNode(map)
             }
-            scene.rootNode.addChildNode(grid)
+            scene.rootNode.addChildNode(gridOrigin)
+            gridOrigin.addChildNode(grid)
+            scene.rootNode.addChildNode(markers)
             let lineColor = UIColor(red: 0.20, green: 0.25, blue: 0.30, alpha: 1)
             for i in -17...17 {
                 let p = Float(i) * 5
@@ -1169,12 +2803,52 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 marker.geometry?.firstMaterial?.diffuse.contents = color
                 marker.geometry?.firstMaterial?.lightingModel = .constant
                 marker.isHidden = true
-                scene.rootNode.addChildNode(marker)
+                markers.addChildNode(marker)
             }
         }
 
-        private func unobstructedCamera(from focus: SCNVector3, to desired: SCNVector3) -> SCNVector3 {
-            guard let geometry = placedModels else { return desired }
+        #if DEBUG && targetEnvironment(simulator)
+        // Read the actual imported mesh after cloning, joints, axis conversion
+        // and heading. A placeholder avatar cannot satisfy this check.
+        func skinReport() -> String {
+            guard placedModels != nil else { return "waiting for station" }
+            let actors = [own] + others.keys.sorted().compactMap { others[$0] }
+            guard actors.count == 3 else { return "actors: \(actors.count)" }
+            for (index, actor) in actors.enumerated() {
+                let sources = PlayerRig.parts(in: actor).compactMap { part -> (SCNNode, SCNGeometrySource)? in
+                    guard let source = part.geometry?.sources(for: .vertex).first else { return nil }
+                    return (part, source)
+                }
+                guard let (part, source) = sources.max(by: { $0.1.vectorCount < $1.1.vectorCount }),
+                      source.vectorCount > 0, source.usesFloatComponents, source.bytesPerComponent == 4,
+                      source.componentsPerVector == 3, source.dataStride == 12, source.dataOffset == 0,
+                      source.data.count >= source.vectorCount * 12 else { return "missing skin \(index)" }
+                let transform = part.simdWorldTransform
+                var low = SIMD3<Float>(repeating: .infinity)
+                var high = -low
+                source.data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                    for i in 0..<source.vectorCount {
+                        let x = bytes.loadUnaligned(fromByteOffset: i * 12, as: Float.self)
+                        let y = bytes.loadUnaligned(fromByteOffset: i * 12 + 4, as: Float.self)
+                        let z = bytes.loadUnaligned(fromByteOffset: i * 12 + 8, as: Float.self)
+                        let p = transform * SIMD4<Float>(x, y, z, 1)
+                        let point = SIMD3<Float>(p.x, p.y, p.z)
+                        low = simd_min(low, point)
+                        high = simd_max(high, point)
+                    }
+                }
+                let size = high - low
+                let feet = low.y - actor.simdWorldPosition.y
+                guard size.y > max(size.x, size.z), size.y > 1.2, abs(feet + 1) < 0.03 else {
+                    return "skin \(index) bounds \(size), feet \(feet)"
+                }
+            }
+            return "station: 3 upright"
+        }
+        #endif
+
+        private func cameraContact(from focus: SCNVector3, to desired: SCNVector3) -> Float? {
+            guard let geometry = placedModels else { return nil }
             let start = geometry.convertPosition(focus, from: scene.rootNode)
             let end = geometry.convertPosition(desired, from: scene.rootNode)
             let options: [String: Any] = [
@@ -1182,86 +2856,142 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
             ]
             guard let hit = geometry.hitTestWithSegment(from: start, to: end, options: options).first else {
-                return desired
+                return nil
             }
-            let delta = SIMD3<Float>(desired.x - focus.x, desired.y - focus.y, desired.z - focus.z)
             let contact = hit.worldCoordinates
-            let length = simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
-            let offset = simd_normalize(delta) * max(0.05, length - 0.25)
-            return SCNVector3(focus.x + offset.x, focus.y + offset.y, focus.z + offset.z)
+            return simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
         }
 
-        func update(_ world: WorldSnapshot, gestureHeading: Double?, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
-            let gps = world.gps.flatMap { LocalWorldPoint(waypoint: $0, relativeTo: world) }
-            gpsMarker.isHidden = gps == nil
-            if let gps { gpsMarker.position = SCNVector3(gps.x, gps.y + 0.6, gps.z) }
+        func update(_ world: WorldSnapshot, aspect: Float, gestureHeading: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
+            guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
+            let origin = -SceneMotion.position(x: world.x, y: world.y, z: world.z)
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
+            if let gps = world.visibleGPS, LocalWorldPoint(waypoint: gps, relativeTo: world) != nil {
+                gpsMarker.simdPosition = SceneMotion.position(x: gps.x, y: gps.y, z: gps.z + 0.6)
+                gpsMarker.isHidden = false
+            } else {
+                gpsMarker.isHidden = true
+            }
             updateRing(checkpointRing, world.checkpoint, world: world)
             updateRing(raceRing, world.raceCheckpoint, world: world)
-            guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
-            let selected = world.usesOutdoorMap && (region?.drawn ?? 0) > 0 ? region?.node : nil
-            if placedModels !== selected {
+            // Recycle whole cells without animating a five-metre jump backwards.
+            grid.simdPosition = SceneMotion.gridCenter(x: world.x, y: world.y)
+            SCNTransaction.commit()
+            let selected = (region?.drawn ?? 0) > 0 ? region?.node : nil
+            let regionChanged = placedModels !== selected
+            if regionChanged {
                 placedModels?.removeFromParentNode()
                 placedModels = selected
                 if let selected { scene.rootNode.addChildNode(selected) }
             }
-            let teleported = previousDriver != world.vehicleControl?.vehicleID || (previousPosition.map {
+            let sceneChanged = previousInterior != world.interior || previousWorld != world.virtualWorld
+            let teleported = sceneChanged || previousDriver != world.vehicleControl?.vehicleID || (previousPosition.map {
                 hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10
             } ?? true)
+            let moved = previousPosition.map { world.x != $0.0 || world.y != $0.1 || world.z != $0.2 } ?? true
+            let motion = SceneMotion(originMoved: moved, reset: teleported || regionChanged)
+            previousWorld = world.virtualWorld
+            previousInterior = world.interior
             previousDriver = world.vehicleControl?.vehicleID
             previousPosition = (world.x, world.y, world.z)
             SCNTransaction.begin()
-            SCNTransaction.animationDuration = teleported ? 0 : 0.10
-            placedModels?.position = SCNVector3(Float(-world.x), Float(-world.z), Float(world.y))
+            SCNTransaction.animationDuration = motion.mapDuration
+            if moved || motion.reset {
+                placedModels?.simdPosition = origin
+                markers.simdPosition = origin
+                gridOrigin.simdPosition = SIMD3(origin.x, -0.9, origin.z)
+            }
             map.isHidden = placedModels != nil || !world.usesOutdoorMap || map.geometry == nil
             grid.isHidden = placedModels != nil || !map.isHidden
             if !map.isHidden { map.position = SCNVector3(Float(-world.x), -0.97, Float(world.y)) }
-            // Anchor the local avatar at the origin while the grid and peers follow actual coordinates.
-            grid.position = SCNVector3(Float(-world.x.truncatingRemainder(dividingBy: 5)),
-                                       -0.9, Float(world.y.truncatingRemainder(dividingBy: 5)))
-            if let heading = PlayerOrientation.radians(world.heading) { own.eulerAngles.y = heading }
+            let ownYaw = PlayerOrientation.radians(world.heading) ?? PlayerOrientation.yaw(of: own)
+            PlayerOrientation.turn(own, to: ownYaw)
             SCNTransaction.commit()
             let streamedIDs = Set(world.nearestVehicles.map(\.id))
             let driving = world.vehicleControl?.vehicleID.map { streamedIDs.contains($0) } ?? false
             if followCamera {
-                let yaw = PlayerOrientation.radians(gestureHeading) ?? own.eulerAngles.y
-                let distance: Float = driving ? 10 : 4.5
-                let focus = SCNVector3(0, 0.5, 0)
-                let desired = SCNVector3(distance * sin(yaw), driving ? 4 : 1.8, distance * cos(yaw))
-                camera.position = unobstructedCamera(from: focus, to: desired)
-                camera.look(at: focus)
+                let yaw = PlayerOrientation.radians(orbit?.heading ?? gestureHeading)
+                    ?? ownYaw
+                let angle = Float(orbit?.elevation ?? (driving ? 20 : 16)) * .pi / 180
+                let radius = zoom.radius(driving: driving)
+                let distance = radius * cos(angle)
+                func position(_ offset: FollowCameraOffset) -> SCNVector3 {
+                    SCNVector3(offset.back * sin(yaw), offset.focusHeight + offset.up, offset.back * cos(yaw))
+                }
+                let desired = FollowCameraOffset(back: distance, up: radius * sin(angle))
+                let resolved = desired.resolved(driving: driving) { ray in
+                    cameraContact(from: SCNVector3(0, ray.focusHeight, 0), to: position(ray))
+                }
+                LevelCameraFrame(yaw: yaw, arm: resolved).place(camera, at: position(resolved))
             }
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
-            own.isHidden = driving
+            walk(own, x: world.x, y: world.y, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil)
+            updateBody(own, x: world.x, y: world.y, z: world.z, vehicle: world.vehicleControl?.vehicleID,
+                       inside: driving, reset: sceneChanged, yaw: ownYaw)
             var seen = Set<String>()
             for player in world.nearby {
                 guard let point = LocalWorldPoint(player: player, relativeTo: world),
-                      seen.insert(player.displayName).inserted else { continue }
-                let target = SCNVector3(point.x, point.y, point.z)
-                let existing = others[player.displayName]
+                      seen.insert(player.sceneKey).inserted else { continue }
+                let target = SIMD3<Float>(point.x, point.y, point.z)
+                let existing = others[player.sceneKey]
                 let node = existing ?? SCNNode()
                 if existing == nil {
-                    let plate = nameplate(player.displayName)
-                    plate.name = "plate"
-                    node.addChildNode(plate)
                     scene.rootNode.addChildNode(node)
-                    others[player.displayName] = node
+                    others[player.sceneKey] = node
+                }
+                var plate = node.childNode(withName: "plate", recursively: false)
+                let title = String(player.displayName.prefix(32))
+                if title.isEmpty {
+                    plate?.removeFromParentNode()
+                    plate = nil
+                } else if ((plate?.geometry as? SCNText)?.string as? String) != title {
+                    plate?.removeFromParentNode()
+                    let replacement = nameplate(title)
+                    replacement.name = "plate"
+                    node.addChildNode(replacement)
+                    plate = replacement
+                }
+                if let plate {
+                    world.configureNameplate(plate)
+                    let ink = plate.geometry?.firstMaterial?.diffuse
+                    let color = player.readableNameColor
+                    if (ink?.contents as? UIColor) != color { ink?.contents = color }
                 }
                 setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
                 let insideCar = player.vehicleID.map { streamedIDs.contains($0) } ?? false
+                let jumped = SceneMotion.jumped(from: node.simdPosition, to: target)
+                walk(node, x: player.x, y: player.y, reset: teleported || jumped, inVehicle: player.vehicleID != nil)
+                let peerYaw = PlayerOrientation.radians(player.heading) ?? PlayerOrientation.yaw(of: node)
+                let crossing = updateBody(node, x: player.x, y: player.y, z: player.z ?? world.z,
+                                          vehicle: player.vehicleID, inside: insideCar, reset: sceneChanged,
+                                          yaw: peerYaw)
                 SCNTransaction.begin()
-                SCNTransaction.animationDuration = teleported || existing == nil ? 0 : 0.20
-                node.position = target
-                if let heading = PlayerOrientation.radians(player.heading) {
-                    let delta = heading-node.eulerAngles.y
-                    node.eulerAngles.y += atan2(sin(delta),cos(delta))
-                }
-                node.childNode(withName:"body",recursively:false)?.isHidden = insideCar
-                node.childNode(withName:"plate",recursively:false)?.position.y = insideCar ? 2.2 : 1.05
+                SCNTransaction.animationDuration = motion.actorDuration(new: existing == nil, jump: jumped, boarding: crossing)
+                if node.simdPosition != target { node.simdPosition = target }
+                PlayerOrientation.turn(node, to: peerYaw)
+                let tagHeight: Float = insideCar ? 2.2 : 1.05
+                plate?.position.y = tagHeight
                 SCNTransaction.commit()
+                if followCamera, let plate, let lens = camera.camera, let text = plate.geometry {
+                    let anchor = camera.simdConvertPosition(target + SIMD3<Float>(0, tagHeight, 0), from: nil)
+                    let bounds = text.boundingBox
+                    if let fit = NameplateFit(x: anchor.x, depth: -anchor.z, aspect: aspect,
+                                              verticalFOV: Float(lens.fieldOfView), width: bounds.max.x - bounds.min.x) {
+                        let offset = node.simdConvertVector(SIMD3<Float>(fit.shift, 0, 0), from: camera)
+                        plate.simdPosition = SIMD3<Float>(offset.x, tagHeight, offset.z)
+                        plate.simdScale = SIMD3<Float>(repeating: fit.scale)
+                        plate.isHidden = false
+                    } else {
+                        plate.isHidden = true
+                    }
+                }
             }
             for name in Array(others.keys) where !seen.contains(name) {
                 if let node = others.removeValue(forKey: name) {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
+                    strides.removeValue(forKey: ObjectIdentifier(node))
+                    boarding.removeValue(forKey: ObjectIdentifier(node))
                     node.removeFromParentNode()
                 }
             }
@@ -1270,36 +3000,145 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 guard let p = LocalWorldPoint(vehicle: car, relativeTo: world),
                       visibleCars.insert(car.id).inserted else { continue }
                 // Pool IDs can be reused after a vehicle is destroyed.
-                if let old = cars[car.id], (old.name != String(car.model) || carSources[car.id] !== models[.vehicle(car.model)]) {
-                    old.removeFromParentNode()
+                if let old = cars[car.id], old.model != car.model {
+                    old.node.removeFromParentNode()
                     cars.removeValue(forKey: car.id)
                 }
                 let existing = cars[car.id]
-                let node: SCNNode
-                if let existing { node = existing }
-                else if let prototype = models[.vehicle(car.model)] {
-                    node = SCNNode()
-                    node.name = String(car.model)
-                    node.addChildNode(prototype.clone())
-                } else { node = vehicleModel(model: car.model) }
+                let visual = existing ?? VehicleVisual(model: car.model)
+                let node = visual.node
+                let replaced = visual.update(prototype: models[.vehicle(car.model)], paint: car.paint) {
+                    vehicleModel(model: car.model, primary: car.paint.primary)
+                }
                 if existing == nil {
                     scene.rootNode.addChildNode(node)
-                    carSources[car.id] = models[.vehicle(car.model)]
-                    cars[car.id] = node
+                    cars[car.id] = visual
                 }
-                let offset = SCNVector3(node.position.x-p.x, node.position.y-p.y, node.position.z-p.z)
-                let jumped = offset.x*offset.x + offset.y*offset.y + offset.z*offset.z > 100
+                let tag = node.childNode(withName: "boardingTarget", recursively: false)
+                if world.boardingRole(for: car.id) == nil {
+                    tag?.removeFromParentNode()
+                } else if tag == nil || replaced {
+                    tag?.removeFromParentNode()
+                    let roof = node.boundingBox.max.y
+                    let label = tag ?? nameplate("№\(car.id)")
+                    label.name = "boardingTarget"
+                    label.position.y = min(4, max(1.05, roof + 0.18))
+                    label.scale = SCNVector3(0.19, 0.19, 0.19)
+                    label.geometry?.firstMaterial?.diffuse.contents = UIColor.systemGreen
+                    label.geometry?.firstMaterial?.writesToDepthBuffer = false
+                    node.addChildNode(label)
+                }
+                let target = SIMD3<Float>(p.x, p.y, p.z)
+                let jumped = SceneMotion.jumped(from: node.simdPosition, to: target)
                 SCNTransaction.begin()
-                SCNTransaction.animationDuration = teleported || jumped || existing == nil ? 0 : 0.20
-                node.position = SCNVector3(p.x, p.y, p.z)
-                let delta = car.heading - node.eulerAngles.y
-                node.eulerAngles.y += atan2(sin(delta), cos(delta))
+                SCNTransaction.animationDuration = motion.actorDuration(new: existing == nil, jump: jumped)
+                if node.simdPosition != target { node.simdPosition = target }
+                PlayerOrientation.turn(node, to: car.heading)
                 SCNTransaction.commit()
             }
             for id in Array(cars.keys) where !visibleCars.contains(id) {
-                carSources.removeValue(forKey: id)
-                cars.removeValue(forKey: id)?.removeFromParentNode()
+                cars.removeValue(forKey: id)?.node.removeFromParentNode()
             }
+        }
+
+        @discardableResult
+        private func updateBody(_ node: SCNNode, x: Double, y: Double, z: Double,
+                                vehicle: Int?, inside: Bool, reset: Bool, yaw: Float) -> Bool {
+            let key = ObjectIdentifier(node)
+            let step = boarding[key, default: BoardingState()].update(
+                x: x, y: y, z: z, vehicle: vehicle, visible: inside, reset: reset)
+            guard let body = node.childNode(withName: "body", recursively: false) else { return false }
+            let actionKey = "seatTransition"
+            let active = body.action(forKey: actionKey) != nil
+            if !reset && step == nil && active && inside == (vehicle != nil) { return false }
+            if active { body.removeAction(forKey: actionKey) }
+            body.isHidden = inside && step == nil
+            guard let step else {
+                if active {
+                    body.position = SCNVector3Zero
+                    body.opacity = 1
+                    PlayerRig.bend(body, weight: 0)
+                }
+                return false
+            }
+
+            // Animate the visual child only. Keep the network origin, camera
+            // and nameplate attached to the confirmed server position.
+            let delta = SCNVector3(Float(step.east), Float(step.up), Float(step.south))
+            // The new peer heading may not have been applied to its node yet.
+            let start = SCNVector3(cos(yaw) * delta.x - sin(yaw) * delta.z, delta.y,
+                                   sin(yaw) * delta.x + cos(yaw) * delta.z)
+            body.position = start
+            body.opacity = step.entering ? 1 : 0
+            let pose = SCNAction.customAction(duration: step.duration) { target, elapsed in
+                let t = min(1, Double(elapsed) / step.duration)
+                let progress = t * t * (3 - 2 * t)
+                let bend = step.entering ? progress : 1 - progress
+                let remaining = Float(1 - progress)
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
+                target.position = SCNVector3(start.x * remaining, start.y * remaining, start.z * remaining)
+                target.opacity = CGFloat(min(1, (1 - bend) * 3))
+                PlayerRig.bend(target, weight: CGFloat(bend))
+                SCNTransaction.commit()
+            }
+            body.runAction(.sequence([pose, .run { target in
+                target.isHidden = step.entering
+                target.position = SCNVector3Zero
+                target.opacity = 1
+                PlayerRig.bend(target, weight: 0)
+            }]), forKey: actionKey)
+            return true
+        }
+
+        private func walk(_ node: SCNNode, x: Double, y: Double, reset: Bool, inVehicle: Bool) {
+            let key = ObjectIdentifier(node)
+            guard let change = strides[key, default: WalkingPhase()].update(x: x, y: y, reset: reset, inVehicle: inVehicle) else { return }
+            if !inVehicle, let body = node.childNode(withName: "body", recursively: false),
+               body.action(forKey: "seatTransition") != nil {
+                body.removeAction(forKey: "seatTransition")
+                body.position = SCNVector3Zero
+                body.opacity = 1
+            }
+            let gait: WalkingPhase?
+            if case .step = change { gait = strides[key] } else { gait = nil }
+            for part in PlayerRig.parts(in: node) {
+                animateStride(part, gait: gait)
+            }
+        }
+
+        private func animateStride(_ part: SCNNode, gait: WalkingPhase?) {
+            guard let morph = part.morpher else { return }
+            part.removeAction(forKey: "settle")
+            let count = morph.targets.count
+            guard let gait else {
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
+                for i in 0..<count { morph.setWeight(0, forTargetAt: i) }
+                SCNTransaction.commit()
+                return
+            }
+            // Traverse intermediate poses even when a remote snapshot spans half a stride.
+            let step = SCNAction.customAction(duration: gait.duration) { target, elapsed in
+                guard let rig = target.morpher else { return }
+                let sample = gait.sample(fraction: Double(elapsed) / gait.duration)
+                let blend = count >= 16 ? sample.blend : 0
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
+                for i in 0..<count {
+                    let weight = WalkingPhase.weight(i, phase: sample.phase, runBlend: blend)
+                    if rig.weight(forTargetAt: i) != CGFloat(weight) {
+                        rig.setWeight(CGFloat(weight), forTargetAt: i)
+                    }
+                }
+                SCNTransaction.commit()
+            }
+            part.runAction(.sequence([step, .wait(duration: gait.settleDelay - gait.duration), .run { target in
+                SCNTransaction.begin()
+                SCNTransaction.animationDuration = 0.16
+                for i in 0..<count { target.morpher?.setWeight(0, forTargetAt: i) }
+                SCNTransaction.commit()
+            }]), forKey: "settle")
         }
 
         private func setBody(_ node: SCNNode, prototype: SCNNode?, local: Bool) {
@@ -1308,7 +3147,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard old == nil || playerSources[key] !== prototype else { return }
             let color = local ? UIColor(red: 0.79, green: 0.64, blue: 0.29, alpha: 1)
                               : UIColor(red: 0.22, green: 0.72, blue: 0.82, alpha: 1)
-            let body = prototype?.clone() ?? avatar(color: color)
+            let body = SCNNode()
+            let model = prototype.map { PlayerRig.instance(of: $0) } ?? avatar(color: color)
+            #if DEBUG && targetEnvironment(simulator)
+            if prototype != nil { model.name = "stationSkin" }
+            #endif
+            body.addChildNode(model)
             body.name = "body"
             old?.removeFromParentNode()
             node.addChildNode(body)
@@ -1318,14 +3162,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private func updateRing(_ node: SCNNode, _ checkpoint: GameCheckpoint?, world: WorldSnapshot) {
             guard let checkpoint, checkpoint.radius.isFinite, checkpoint.radius > 0,
                   checkpoint.radius <= 2 * LocalWorldPoint.visibleRadius,
-                  let point = LocalWorldPoint(waypoint: checkpoint.waypoint, relativeTo: world),
+                  LocalWorldPoint(waypoint: checkpoint.waypoint, relativeTo: world) != nil,
                   let ring = node.geometry as? SCNTorus else {
                 node.isHidden = true
                 return
             }
             ring.ringRadius = CGFloat(checkpoint.radius)
             ring.pipeRadius = min(checkpoint.inside ? 0.18 : 0.09, ring.ringRadius / 3)
-            node.position = SCNVector3(point.x, point.y, point.z)
+            node.simdPosition = SceneMotion.position(x: checkpoint.x, y: checkpoint.y, z: checkpoint.z)
             node.isHidden = false
         }
 
@@ -1338,11 +3182,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             parent.addChildNode(node)
         }
 
-        private func vehicleModel(model: Int) -> SCNNode {
+        private func vehicleModel(model: Int, primary: UInt32?) -> SCNNode {
             let root = SCNNode()
             root.name = String(model)
             let kind = VehicleSilhouette(model: model)
-            let paint = UIColor(red: 0.73, green: 0.54, blue: 0.24, alpha: 1)
+            let paint = primary.map(VehiclePaint.paintColor) ?? UIColor(red: 0.73, green: 0.54, blue: 0.24, alpha: 1)
             if kind == .motorcycle {
                 addBox(width: 0.4, height: 0.45, length: 1.65,
                        at: SCNVector3(0,0.12,0), color: paint, to: root)
@@ -1429,11 +3273,13 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         }
 
         private func nameplate(_ name: String) -> SCNNode {
-            let text = SCNText(string: String(name.prefix(24)), extrusionDepth: 0)
+            let text = SCNText(string: name, extrusionDepth: 0)
             text.font = UIFont.systemFont(ofSize: 1, weight: .semibold)
             text.flatness = 0.2
-            text.firstMaterial?.diffuse.contents = UIColor.white
-            text.firstMaterial?.lightingModel = .constant
+            let material = SCNMaterial()
+            material.diffuse.contents = UIColor.white
+            material.lightingModel = .constant
+            text.materials = [material]
             let node = SCNNode(geometry: text)
             let bounds = node.boundingBox
             node.pivot = SCNMatrix4MakeTranslation((bounds.min.x + bounds.max.x) / 2, bounds.min.y, 0)
