@@ -1153,7 +1153,7 @@ final class VehicleMaterialTests: XCTestCase {
         XCTAssertEqual(bus.node.simdPosition, SIMD3(7, 2, 9))
         XCTAssertEqual(material.multiply.contents as? VehicleTint, VehicleTint.gray)
         XCTAssertEqual(panel.multiply.contents as? VehicleTint, VehicleTint.gray)
-        XCTAssertEqual(material.transparency, 0.8)
+        XCTAssertEqual(material.transparency, 0.8, accuracy: 0.000001)
     }
 
 

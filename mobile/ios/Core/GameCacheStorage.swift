@@ -25,8 +25,9 @@ struct GameCacheStorage {
         // Only used after SHA-256 verification. Discard the staging folder
         // separately, keeping the original archive for a fresh extraction.
         if paused { return }
-        if let cocoa = error as? CocoaError,
-           [.fileWriteOutOfSpace, .fileWriteUnknown, .fileWriteNoPermission].contains(cocoa.code) { return }
+        let failure = error as NSError
+        let retryable: [CocoaError.Code] = [.fileWriteOutOfSpace, .fileWriteUnknown, .fileWriteNoPermission]
+        if failure.domain == NSCocoaErrorDomain && retryable.contains(where: { $0.rawValue == failure.code }) { return }
         try? discardDownload(digest)
     }
 
