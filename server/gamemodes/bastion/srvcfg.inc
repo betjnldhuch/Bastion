@@ -116,6 +116,8 @@ enum
 	CFG_PEN_FREE_PRISON,
 	CFG_PEN_LOW,
 	CFG_PEN_HIGH,
+	CFG_PORT_BATCH,
+	CFG_PORT_INVITE,
 	CFG_COUNT
 }
 
@@ -211,7 +213,9 @@ static const gCfgDef[CFG_COUNT][E_CFG_DEF] =
 	{ CFGC_PRISON, "pen_free_kpz", "Шанс адвоката в КПЗ, %", 50, 0, 100 },
 	{ CFGC_PRISON, "pen_free_prison", "Шанс адвоката в тюрьме, %", 25, 0, 100 },
 	{ CFGC_PRISON, "pen_low", "Шанс избежать ареста при 50-79 очках, %", 2, 0, 100 },
-	{ CFGC_PRISON, "pen_high", "Шанс избежать ареста при 80-100 очках, %", 5, 0, 100 }
+	{ CFGC_PRISON, "pen_high", "Шанс избежать ареста при 80-100 очках, %", 5, 0, 100 },
+	{ CFGC_MARKET, "port_batch", "Ящиков в парном рейсе", 3, 1, 10 },
+	{ CFGC_MARKET, "port_invite", "Приглашение на рейс, сек.", 45, 10, 120 }
 };
 
 static gCfgVal[CFG_COUNT];

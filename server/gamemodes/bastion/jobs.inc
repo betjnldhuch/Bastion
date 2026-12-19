@@ -122,6 +122,7 @@ enum
 	WS_BUS,             // едет к остановке
 	WS_TRUCK,           // везёт груз
 	WS_MECH_CALL,       // заказ диспетчера
+	WS_PORT_WAIT, WS_PORT_ROUTE,
 	WS_MECH_PLAYER      // реальный клиент, оплата только за оказанную услугу
 }
 
@@ -138,7 +139,7 @@ static const Float:gPizzaPoints[][3] =
 };
 
 // Точки города для вызовов такси и механика
-static const Float:gCityPoints[][3] =
+new const Float:gCityPoints[][3] =
 {
 	{ 2495.3, -1688.2, 13.6 },      // Grove Street
 	{ 1940.6, -1772.7, 13.4 },      // заправка Idlewood
@@ -166,9 +167,9 @@ static const Float:gBusStops[][3] =
 };
 
 static gPizzaTarget[MAX_PLAYERS];
-static gJobTarget[MAX_PLAYERS];                 // номер точки задания
-static Float:gJobFromX[MAX_PLAYERS];            // откуда начался рейс (для оплаты по расстоянию)
-static Float:gJobFromY[MAX_PLAYERS];
+new gJobTarget[MAX_PLAYERS];                 // номер точки задания
+new Float:gJobFromX[MAX_PLAYERS];            // откуда начался рейс (для оплаты по расстоянию)
+new Float:gJobFromY[MAX_PLAYERS];
 static gJobExp[MAX_PLAYERS];                    // стаж на текущей работе (accounts.job_exp)
 static gJobExps[MAX_PLAYERS][JOB_TYPES];        // стаж по всем профессиям (accounts.job_exps)
 static gJobCpTick[MAX_PLAYERS];                 // когда поставлена текущая точка задания (GetTickCount)
@@ -413,7 +414,7 @@ stock bool:Cmd_JobStat(playerid)
 	return true;
 }
 
-static Float:Jobs_Distance(Float:x1, Float:y1, Float:x2, Float:y2)
+stock Float:Jobs_Distance(Float:x1, Float:y1, Float:x2, Float:y2)
 {
 	return floatsqroot((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
 }
@@ -432,6 +433,12 @@ stock Jobs_Checkpoint(playerid, Float:x, Float:y, Float:z, Float:size)
 
 // Закончить смену (по команде, при смерти, при выходе)
 stock Job_Stop(playerid)
+{
+	Port_Cancel(playerid);
+	Job_Clear(playerid);
+}
+
+stock Job_Clear(playerid)
 {
 	if (gAssignedClient[playerid] != INVALID_PLAYER_ID)
 		Mech_Close(gAssignedClient[playerid], false, "Механик закончил смену. Вызов отменён.");
@@ -458,7 +465,7 @@ stock Job_NextPizzaPoint(playerid)
 }
 
 // Случайная точка города, не ближе 300 м к игроку
-static Jobs_RandomCityPoint(playerid)
+stock Jobs_RandomCityPoint(playerid)
 {
 	new Float:x, Float:y, Float:z, p;
 	GetPlayerPos(playerid, x, y, z);
@@ -546,7 +553,7 @@ static Job_MechNextCall(playerid)
 }
 
 // Сидит ли игрок за рулём рабочей машины своей профессии
-static bool:Jobs_InOwnVehicle(playerid)
+stock bool:Jobs_InOwnVehicle(playerid)
 {
 	if (GetPlayerState(playerid) != PLAYER_STATE_DRIVER) return false;
 	return Jobs_GetVehicleJob(GetPlayerVehicleID(playerid)) == Player[playerid][pJob];
@@ -587,6 +594,8 @@ static Jobs_Hire(playerid, job)
 	Quest_OnHire(playerid);             // квест новичка (quest.inc)
 }
 
+#include "bastion/port.inc"
+
 stock bool:Cmd_GetJob(playerid)
 {
 	new job = Jobs_GetNearbyHQ(playerid);
@@ -625,6 +634,7 @@ stock bool:Cmd_QuitJob(playerid)
 
 stock bool:Cmd_Work(playerid)
 {
+	if (!Player[playerid][pWorking]) Port_Cancel(playerid);
 	if (Player[playerid][pWorking])
 	{
 		Job_Stop(playerid);
@@ -974,6 +984,7 @@ stock Jobs_OnBecomeDriver(playerid)
 		SendClientMessage(playerid, COLOR_GREY, "Это рабочая машина (%s). Устроиться можно у значка работы рядом.", Job_GetName(job));
 		return 1;
 	}
+	if (job == JOB_TRUCKER && !Player[playerid][pWorking]) SendClientMessage(playerid, COLOR_YELLOW, "Парный рейс: /port покажет склад. У склада введи /jobinvite [ID грузчика] до начала смены.");
 	if (!Player[playerid][pWorking]) SendClientMessage(playerid, COLOR_BLUE, "Рабочая машина. Начать смену: /work");
 	return 1;
 }
@@ -1029,6 +1040,7 @@ stock Jobs_OnEnterCheckpoint(playerid)
 		return 1;
 	}
 
+	if (Port_Checkpoint(playerid)) return 1;
 	switch (Player[playerid][pJob])
 	{
 		case JOB_LOADER:
