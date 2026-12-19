@@ -253,8 +253,6 @@ stock Commands_Process(playerid, const input[], bool:quiet = false)
 	if (!strcmp(cmd, "/refill", true))      { Cmd_Refill(playerid, cmdtext[pos]); return 1; }
 	if (!strcmp(cmd, "/port", true))        { Cmd_Port(playerid); return 1; }
 	if (!strcmp(cmd, "/jobinvite", true))   { Cmd_JobInvite(playerid, cmdtext[pos]); return 1; }
-	if (!strcmp(cmd, "/portyes", true))     { Cmd_PortYes(playerid); return 1; }
-	if (!strcmp(cmd, "/portno", true))      { Cmd_PortNo(playerid); return 1; }
 	if (!strcmp(cmd, "/work", true))        { Cmd_Work(playerid); return 1; }
 
 	// --- транспорт (vehicles.inc) ---
