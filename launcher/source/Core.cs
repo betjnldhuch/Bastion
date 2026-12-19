@@ -693,6 +693,43 @@ namespace BastionLauncher
 
         static int deskW, deskH;
 
+        // WidescreenFix 0/0 forces the desktop mode even if GTA did not list it.
+        // Leave mode selection to GTA and the launcher's list of available modes.
+        public static void PrepareDisplay(string game)
+        {
+            string path = Path.Combine(game, "GTASA.WidescreenFix.ini");
+            if (!File.Exists(path) || !File.Exists(Path.ChangeExtension(path, ".asi"))) return;
+            try
+            {
+                // Single-byte round trip preserves comments in legacy and UTF-8 files.
+                Encoding bytes = Encoding.GetEncoding(28591);
+                string ini = bytes.GetString(File.ReadAllBytes(path));
+                Match section = Regex.Match(ini, @"(?ims)(?:\A\xEF\xBB\xBF|^)[ \t]*\[MAIN\].*?(?=^[ \t]*\[|\z)");
+                if (!section.Success) return;
+                Regex modes = new Regex(@"(?im)^([ \t]*Res([XY])[ \t]*=[ \t]*)(\d+)(?=[ \t]*(?://|;|#|\r?$))");
+                MatchCollection entries = modes.Matches(section.Value);
+                if (entries.Count != 2) return;
+                string x = null, y = null;
+                foreach (Match m in entries)
+                    if (m.Groups[2].Value.Equals("X", StringComparison.OrdinalIgnoreCase)) x = m.Groups[3].Value;
+                    else y = m.Groups[3].Value;
+                if (!(x == "0" && y == "0") && !(x == "1920" && y == "1080")) return;
+                string updated = ini.Substring(0, section.Index) +
+                    modes.Replace(section.Value, "$1-1") + ini.Substring(section.Index + section.Length);
+                string backup = path + ".bastion-video.bak";
+                if (File.Exists(backup)) return;
+                string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.WriteAllBytes(temp, bytes.GetBytes(updated));
+                    File.Replace(temp, path, backup);
+                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+            }
+            catch (IOException ex) { Trace.WriteLine(ex); }
+            catch (UnauthorizedAccessException ex) { Trace.WriteLine(ex); }
+        }
+
         // Следить за окнами игры 2 минуты после запуска (в своём потоке: лаунчер может закрыться раньше)
         public static void Watch()
         {
