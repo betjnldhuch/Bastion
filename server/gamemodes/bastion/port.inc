@@ -43,15 +43,17 @@ static bool:Port_Ready(d, l)
 		&& Port_Near(d) && Port_Near(l);
 }
 
-stock bool:Cmd_Port(p, const params[])
+stock bool:Cmd_Port(p)
 {
-	if (!params[0]) {
-		Gps_SetPoint(p, LOADER_DROP_X, LOADER_DROP_Y, LOADER_DROP_Z, "Склад порта");
-		return SendClientMessage(p, COLOR_WHITE, "Встаньте у склада до начала смены. Дальнобойщик приглашает грузчика через /port [ID].");
-	}
+	Gps_SetPoint(p, LOADER_DROP_X, LOADER_DROP_Y, LOADER_DROP_Z, "Склад порта");
+	return SendClientMessage(p, COLOR_WHITE, "У склада до начала смены дальнобойщик приглашает грузчика через /jobinvite [ID].");
+}
+
+stock bool:Cmd_JobInvite(p, const params[])
+{
 	new pos, l = NextPlayerParam(params, pos);
 	if (l == INVALID_PLAYER_ID || l == p || !Port_Ready(p, l))
-		return SendClientMessage(p, COLOR_GREY, "/port [ID грузчика] у склада в порту. Водитель с правами в рабочей машине, грузчик пешком. Оба вне смены.");
+		return SendClientMessage(p, COLOR_GREY, "/jobinvite [ID грузчика] у склада в порту. Водитель с правами в рабочей машине, грузчик пешком. Оба вне смены.");
 	if (Port_Pending(p) || Port_Pending(l))
 		return SendClientMessage(p, COLOR_GREY, "Уже есть приглашение. Подожди или отмени своё через /portno.");
 	gPortPeer[p] = l + 1;

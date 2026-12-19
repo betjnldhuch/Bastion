@@ -984,7 +984,7 @@ stock Jobs_OnBecomeDriver(playerid)
 		SendClientMessage(playerid, COLOR_GREY, "Это рабочая машина (%s). Устроиться можно у значка работы рядом.", Job_GetName(job));
 		return 1;
 	}
-	if (job == JOB_TRUCKER && !Player[playerid][pWorking]) SendClientMessage(playerid, COLOR_YELLOW, "Парный рейс: /port покажет склад. У склада введи /port [ID грузчика] до начала смены.");
+	if (job == JOB_TRUCKER && !Player[playerid][pWorking]) SendClientMessage(playerid, COLOR_YELLOW, "Парный рейс: /port покажет склад. У склада введи /jobinvite [ID грузчика] до начала смены.");
 	if (!Player[playerid][pWorking]) SendClientMessage(playerid, COLOR_BLUE, "Рабочая машина. Начать смену: /work");
 	return 1;
 }
