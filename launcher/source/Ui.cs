@@ -1341,6 +1341,7 @@ namespace BastionLauncher
 
             try
             {
+                VideoModeAuto.PrepareDisplay(gta);
                 ProcessStartInfo psi = new ProcessStartInfo(sampExe, s.Host + ":" + s.Port);
                 psi.WorkingDirectory = gta;
                 psi.UseShellExecute = true;
