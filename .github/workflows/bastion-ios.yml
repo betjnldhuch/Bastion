@@ -122,6 +122,10 @@ jobs:
               print("SIMULATOR_ID=" + max(candidates)[1], file=output)
           PY
 
+      - name: Wait for iPhone simulator boot before starting XCTest
+        timeout-minutes: 7
+        run: xcrun simctl bootstatus "$SIMULATOR_ID" -b
+
       - name: Run launcher and enter the port
         timeout-minutes: 36
         working-directory: mobile/ios
