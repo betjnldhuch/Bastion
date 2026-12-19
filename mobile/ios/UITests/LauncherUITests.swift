@@ -60,6 +60,7 @@ final class LauncherUITests: XCTestCase {
             capture("cache-install-failure")
             return XCTFail("После загрузки не открылась сцена вокзала")
         }
+        var originalViewport: String?
         func check(_ name: String) {
             // Require a fresh render after each gesture, not a cached accessibility value.
             let prior = scene.value as? String ?? ""
@@ -70,6 +71,13 @@ final class LauncherUITests: XCTestCase {
             capture(name)
             let report = scene.value as? String ?? "scene unavailable"
             print("Bastion \(name) \(report)")
+            let instance = report.components(separatedBy: " view=").last ?? ""
+            XCTAssertNotNil(UUID(uuidString: instance), report)
+            if let originalViewport {
+                XCTAssertEqual(instance, originalViewport, "После возврата создан новый SCNView")
+            } else {
+                originalViewport = instance
+            }
             let log = XCTAttachment(string: report)
             log.name = name + "-camera"
             log.lifetime = .keepAlways
@@ -84,6 +92,12 @@ final class LauncherUITests: XCTestCase {
         let reset = app.buttons["resetFollowCamera"]
         guard reset.waitForExistence(timeout: 5) else { return XCTFail("Камера не повернулась") }
         check("station-turned")
+        app.buttons["onlineChat"].tap()
+        guard app.textFields["chatInput"].waitForExistence(timeout: 8) else { return XCTFail("Не открыт чат") }
+        XCTAssertFalse(app.buttons["onlineMenu"].exists)
+        app.buttons["resumeOnline"].tap()
+        XCTAssertTrue(reset.waitForExistence(timeout: 6))
+        check("station-after-chat")
         app.buttons["onlineMenu"].tap()
         let back = app.buttons["resumeOnline"]
         guard back.waitForExistence(timeout: 5) else { return XCTFail("Не открылось меню") }

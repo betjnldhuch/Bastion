@@ -562,6 +562,10 @@ struct RoleplayView: View {
                 } else if let dialog = session.state?.dialog {
                     serverDialog(dialog).id(dialog.revision)
                 } else if let world = session.state, world.spawned {
+                    viewport(world)
+                    if panel != .world {
+                        Color(uiColor: .systemBackground).ignoresSafeArea()
+                    }
                     switch panel {
                     case .world: playfield(world)
                     case .menu: menu
@@ -1072,23 +1076,30 @@ struct RoleplayView: View {
             }
     }
 
+    // Keep SceneKit's layer and loaded region alive across local panels.
+    // The control overlay still unmounts immediately, cancelling held touches.
+    private func viewport(_ world: WorldSnapshot) -> some View {
+        GeometryReader { frame in
+            OnlineWorldViewport(world: world, visible: panel == .world, aspect: Float(frame.size.width / max(1, frame.size.height)),
+                                freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
+                                orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
+                                region: localMap.visibleRegion(for: world), models: localMap.models)
+                .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
+                    .updating($cameraGestureActive) { _, active, _ in active = true },
+                    including: followCamera ? .all : .subviews)
+                .id(session.viewID)
+                .id(followCamera)
+        }.ignoresSafeArea()
+        .allowsHitTesting(inGame)
+        .accessibilityHidden(!inGame)
+    }
+
     private func playfield(_ world: WorldSnapshot) -> some View {
         let source = MovementContext(world)
         let cycle = session.controls.id
         let destination = guidance?.active(in: world) ?? .gps
         let waypoint = destination.waypoint(in: world)
         return ZStack {
-            GeometryReader { frame in
-                OnlineWorldViewport(world: world, aspect: Float(frame.size.width / max(1, frame.size.height)),
-                                    freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
-                                    orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
-                                    region: localMap.visibleRegion(for: world), models: localMap.models)
-                    .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
-                        .updating($cameraGestureActive) { _, active, _ in active = true },
-                        including: followCamera ? .all : .subviews)
-                    .id(session.viewID)
-                    .id(followCamera)
-            }.ignoresSafeArea()
             VStack(spacing: 6) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
@@ -2584,7 +2595,14 @@ private final class StationCameraMonitor: NSObject, SCNSceneRendererDelegate {
 
 private final class StationCameraView: SCNView {
     private var firstFrame = 0
+    private let instance = UUID().uuidString
     private var firstSkinFrame = 0
+
+    func setVisible(_ visible: Bool) {
+        guard rendersContinuously != visible else { return }
+        if visible, let monitor { observe(monitor) }
+        else { rendersContinuously = false }
+    }
     private var monitor: StationCameraMonitor?
 
     func observe(_ trace: StationCameraMonitor) {
@@ -2601,7 +2619,7 @@ private final class StationCameraView: SCNView {
             guard super.accessibilityValue == "station: 3 upright" else { return super.accessibilityValue }
             guard window != nil, let sample = monitor?.snapshot,
                   sample.count >= firstFrame + 3 else { return "waiting for rendered frames" }
-            let details = "frames=\(sample.count) peak=\(sample.peak) undefined=\(sample.undefinedCount) skins=\(sample.skinFrames)"
+            let details = "frames=\(sample.count) peak=\(sample.peak) undefined=\(sample.undefinedCount) skins=\(sample.skinFrames) view=\(instance)"
             if let frame = sample.firstSkinFailure { return "skin failure at frame \(frame) \(details)" }
             guard sample.skinFrames >= firstSkinFrame + 3 else { return "waiting for rendered skins" }
             if let frame = sample.firstFailure { return "camera failure at frame \(frame) \(details)" }
@@ -2614,6 +2632,7 @@ private final class StationCameraView: SCNView {
 
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
+    let visible: Bool
     let aspect: Float
     let freeCamera: FreeCameraView
     let followCamera: Bool
@@ -2651,6 +2670,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
+        #if DEBUG && targetEnvironment(simulator)
+        if let station = uiView as? StationCameraView {
+            station.setVisible(visible)
+        }
+        #endif
+        guard visible else { return }
         rendering.apply(to: uiView)
         context.coordinator.update(world, aspect: aspect, gestureHeading: gestureHeading, orbit: orbit, zoom: zoom, region: region, models: models)
         #if DEBUG && targetEnvironment(simulator)
