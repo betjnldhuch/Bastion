@@ -190,10 +190,10 @@ static PrMap_Add(model, Float:x, Float:y, Float:z, Float:rz = 0.0, Float:ry = 0.
 #define PM_DETAIL_BASE 10000
 enum E_PM_DETAIL
 {
-	pdModel, Float:pdX, Float:pdY, Float:pdZ, Float:pdRY, Float:pdRZ,
+	pdModel, Float:pdX, Float:pdY, Float:pdZ, Float:pdRX, Float:pdRY, Float:pdRZ,
 	pdSurface, pdColor, pdCaption[48]
 }
-static gDetail[512][E_PM_DETAIL], gDetailCount;
+static gDetail[640][E_PM_DETAIL], gDetailCount, gRoadStart;
 static gVisible[MAX_PLAYERS][sizeof gDetail], bool:gInHall[MAX_PLAYERS];
 static bool:gMonitor[MAX_PLAYERS];
 static Float:gMonitorX[MAX_PLAYERS], Float:gMonitorY[MAX_PLAYERS];
@@ -213,6 +213,7 @@ static PrMap_Item(model, Float:x, Float:y, Float:z, Float:rz = 0.0, Float:ry = 0
 	gDetail[i][pdX]=PR_X+x;
 	gDetail[i][pdY]=PR_Y+y;
 	gDetail[i][pdZ]=PR_Z+z;
+	gDetail[i][pdRX]=0.0;
 	gDetail[i][pdRY]=ry;
 	gDetail[i][pdRZ]=rz;
 	gDetail[i][pdSurface]=-1;
@@ -243,7 +244,14 @@ stock PrMap_ClearDetails(p)
 
 stock PrMap_Stream(p)
 {
-	if (!PrMap_Inside(p)) { PrMap_ClearDetails(p); return; }
+	new bool:inside=PrMap_Inside(p);
+	if (!inside && (GetPlayerInterior(p) || GetPlayerVirtualWorld(p) || !IsPlayerInRangeOfPoint(p,145.0,145.0,2340.0,18.0)))
+	{
+		PrMap_ClearDetails(p);
+		return;
+	}
+	if (!inside) gMonitor[p]=false;
+	new Float:nearSq=inside ? 361.0 : 8100.0, Float:farSq=inside ? 441.0 : 10000.0;
 	new Float:x,Float:y,Float:z;
 	if (gMonitor[p]) { x=gMonitorX[p]; y=gMonitorY[p]; }
 	else GetPlayerPos(p,x,y,z);
@@ -255,8 +263,8 @@ stock PrMap_Stream(p)
 	for (new i; i<gDetailCount; i++)
 	{
 		new Float:dx=x-gDetail[i][pdX], Float:dy=y-gDetail[i][pdY];
-		dist[i]=dx*dx+dy*dy;
-		if (gVisible[p][i] && dist[i]>441.0)
+		dist[i]=(inside == (i<gRoadStart)) ? dx*dx+dy*dy : 999999.0;
+		if (gVisible[p][i] && dist[i]>farSq)
 		{
 			DestroyPlayerObject(p,gVisible[p][i]-1);
 			gVisible[p][i]=0;
@@ -264,9 +272,9 @@ stock PrMap_Stream(p)
 	}
 	for (new i; i<gDetailCount; i++)
 	{
-		if (gVisible[p][i] || dist[i]>361.0) continue;
+		if (gVisible[p][i] || dist[i]>nearSq) continue;
 		new o=CreatePlayerObject(p,gDetail[i][pdModel],gDetail[i][pdX],gDetail[i][pdY],gDetail[i][pdZ],
-			0.0,gDetail[i][pdRY],gDetail[i][pdRZ],32.0);
+			gDetail[i][pdRX],gDetail[i][pdRY],gDetail[i][pdRZ],inside ? 32.0 : 115.0);
 		if (o==INVALID_OBJECT_ID) continue;
 		gVisible[p][i]=o+1;
 		if (gDetail[i][pdCaption][0])
@@ -682,32 +690,84 @@ static PrMap_Board(Float:x, Float:y, Float:z, Float:angle, const caption[], colo
 }
 
 // Съезд с грунтовой дороги аэродрома. Отметки верха на стыках через 9.60 м.
+static PrMap_RoadPart(model,Float:x,Float:y,Float:z,Float:rz,Float:ry,Float:rx,surface=-1,color=0)
+{
+	if (gDetailCount>=sizeof gDetail) { gPrMapFailed=true; return; }
+	new i=gDetailCount++;
+	gDetail[i][pdModel]=model;
+	gDetail[i][pdX]=x;
+	gDetail[i][pdY]=y;
+	gDetail[i][pdZ]=z;
+	gDetail[i][pdRX]=rx;
+	gDetail[i][pdRY]=ry;
+	gDetail[i][pdRZ]=rz;
+	gDetail[i][pdSurface]=surface;
+	gDetail[i][pdColor]=color;
+	gDetail[i][pdCaption][0]=0;
+}
+
 static PrMap_Road()
 {
+	gRoadStart=gDetailCount;
 	static const Float:grade[] = {19.24,18.12,17.91,17.35,16.78,16.20,15.65,15.56,15.49};
 	for (new i; i < sizeof grade - 1; i++)
 	{
 		new Float:y = 2315.8 + float(i)*9.6;
 		new Float:z = (grade[i]+grade[i+1])*0.5;
 		new Float:pitch = atan((grade[i+1]-grade[i])/9.6);
-		PrMap_Finish(PrMap_Add(19377,111.0,y,z-0.09,0.0,90.0,230.0,pitch),PM_TARMAC,0xFFCDCFD2);
+		PrMap_Finish(PrMap_Add(19377,111.0,y,z-0.09,0.0,90.0,230.0,pitch),PM_TARMAC,0xFFA8ACB1);
 		if (i<6)
 			PrMap_Finish(PrMap_Add(18765,111.0,y,z-2.66,0.0,0.0,180.0,pitch),PM_CONCRETE,0xFF8A9297);
 		if (i)
 			PrMap_Finish(PrMap_Add(19476,111.0,y,z+0.02,0.0,-90.0,120.0,pitch),PM_PAINT,0xFFFFCA69);
-		if (i % 2 == 0) PrMap_Add(1290,104.6,y,z+5.4,90.0);
+		// Светлая кромка, спаренные штрихи и отражатели. Проезд у поворота открыт.
+		for (new side=-1;side<=1;side+=2)
+		{
+			new Float:k=float(side);
+			if (i)
+			{
+				new Float:dy=k*1.04;
+				PrMap_RoadPart(19476,111.0,y+dy,z+0.02+dy*floattan(pitch,degrees),0.0,-90.0,pitch,PM_PAINT,0xFFFFCA69);
+			}
+			if (i==0 && side==1) continue;
+			PrMap_RoadPart(19377,111.0+4.75*k,y,z-5.22,0.0,0.0,pitch,PM_PAINT,0xFFE7E6D8);
+			if (i>0 && i<6)
+				PrMap_RoadPart(973,111.0+5.04*k,y,z+0.67,90.0*k,-pitch*k,0.0);
+			if (i<7) PrMap_RoadPart(1215,111.0+4.94*k,y+4.52,z+0.50+4.52*floattan(pitch,degrees),0.0,0.0,0.0);
+		}
+		if (i % 2 == 0) PrMap_Add(1294,104.6,y,z+3.99,180.0);
+		if (i==1 || i==3 || i==5)
+		{
+			PrMap_RoadPart(676,102.2,y,z-0.42,25.0*float(i),0.0,0.0);
+			PrMap_RoadPart(759,100.3,y-2.0,z-0.65,46.0*float(i),0.0,0.0);
+		}
 	}
 	// Горизонтальная ветка повторяет поперечный уклон въезда.
 	for (new i; i < 4; i++)
 	{
 		new Float:x = 121.45+10.45*float(i);
 		new Float:z = 18.55-0.24*float(i);
-		PrMap_Finish(PrMap_Add(19377,x,2315.8,z-0.09,0.0,91.31,220.0,-6.65),PM_TARMAC,0xFFCDCFD2);
+		PrMap_Finish(PrMap_Add(19377,x,2315.8,z-0.09,0.0,91.31,220.0,-6.65),PM_TARMAC,0xFFA8ACB1);
 		if (i<3)
 			PrMap_Finish(PrMap_Add(18765,x,2315.8,z-2.66,0.0,1.31,180.0,-6.65),PM_CONCRETE,0xFF8A9297);
-		PrMap_Finish(PrMap_Add(19476,x,2315.8,z+0.022,90.0,-83.35,120.0,-1.31),PM_PAINT,0xFFFFCA69);
+		for (new side=-1;side<=1;side+=2)
+		{
+			new Float:k=float(side);
+			PrMap_RoadPart(19476,x+k*0.52,2315.8,z+0.024-0.012*k,90.0,-83.35,1.31,PM_PAINT,0xFFFFCA69);
+			if (i==3) continue;
+			PrMap_RoadPart(19377,x,2315.8+4.52*k,z-5.21-0.527*k,90.0,0.0,1.31,PM_PAINT,0xFFE7E6D8);
+			PrMap_RoadPart(1215,x+4.7,2315.8+4.75*k,z+0.42-0.554*k,0.0,0.0,0.0);
+			if (side<0) PrMap_RoadPart(973,x,2310.96,z+1.23,0.0,1.31,0.0);
+		}
+		if (i<3)
+		{
+			PrMap_RoadPart(681,x,2308.7,z+0.39,52.0*float(i),0.0,0.0);
+			PrMap_RoadPart(759,x+2.0,2308.4,z+0.48,15.0,0.0,0.0);
+		}
 	}
-	PrMap_Add(1290,104.6,2382.5,20.94,90.0);
+	PrMap_Add(1294,104.6,2379.5,19.96,180.0);
+	PrMap_Finish(PrMap_Add(19464,111.0,2309.4,19.87,90.0),PM_STEEL,0xFF1F3941);
+	PrMap_Board(111.0,2309.56,21.02,90.0,"<<   КПП   45 м\nBONE COUNTY",0xFF174C55);
 	PrMap_Add(19464,103.8,2385.6,15.35);
 	PrMap_Board(103.96,2385.6,16.91,0.0,"BONE COUNTY\nТЮРЬМА   >>",0xFF174C55);
 }
