@@ -64,7 +64,8 @@ stock bool:Breakout_Menu(playerid)
 			"Закрыть","");
 	if (!Pen_CanVisit(p) || GetPlayerState(p) != PLAYER_STATE_ONFOOT)
 		return SendClientMessage(p,COLOR_GREY,"Закончи работу или свидание и дождись открытия камер.");
-	if (Pen_ToCount() <= PB_Prep(route)+1)
+	new prep = PB_Prep(route)-Hall_Bonus(p);
+	if (Pen_ToCount() <= prep+1)
 		return SendClientMessage(p,COLOR_GREY,"До переклички не хватит времени. Дождись открытия камер.");
 	gPB[p][pbOwner] = Player[p][pDbId];
 	gPB[p][pbOffer] = route;
@@ -72,7 +73,7 @@ stock bool:Breakout_Menu(playerid)
 	return ShowPlayerDialog(p,DIALOG_PEN_ESCAPE,DIALOG_STYLE_MSGBOX,route == 1 ? ("Коллектор • аэродром") : ("Фургон • Лас-Брухас"),
 		"%s\nОставайся на месте %d сек. Затем беги через %d меток за %d сек.\n\nПонадобится один пропуск. Новая попытка через %d мин.\nПри успехе — свобода и 6 звёзд розыска.\nЗа провал, посадку в транспорт или выход из игры +%d мин. к сроку.",
 		"Рискнуть","Отмена",route == 1 ? ("Сними решётку. Охрана услышит шум до выхода.") : ("Спрячься в кузове. Тревогу поднимут за КПП."),
-		PB_Prep(route),PB_LEGS,PB_Time(route),PRISON_ESCAPE_COOLDOWN/60,PRISON_ESCAPE_FAIL_ADD);
+		prep,PB_LEGS,PB_Time(route),PRISON_ESCAPE_COOLDOWN/60,PRISON_ESCAPE_FAIL_ADD);
 }
 
 stock bool:Breakout_Dialog(playerid,response,listitem)
@@ -85,16 +86,18 @@ stock bool:Breakout_Dialog(playerid,response,listitem)
 		|| !Pen_CanVisit(p) || !PrMap_Near(p,PB_Spot(route)) || GetPlayerState(p) != PLAYER_STATE_ONFOOT
 		|| IsPlayerCheckpointActive(p) || Pen_EscapeWait(p) > 0 || !(Pen_Items(p)&1))
 		return SendClientMessage(p,COLOR_GREY,"Условия изменились. Проверь пропуск и подойди к выходу ещё раз.");
-	if (Pen_ToCount() <= PB_Prep(route)+1)
+	new prep = PB_Prep(route)-Hall_Bonus(p);
+	if (Pen_ToCount() <= prep+1)
 		return SendClientMessage(p,COLOR_GREY,"Скоро перекличка. Попытка не начата, пропуск остался у тебя.");
 	if (!Pen_BeginEscape(p,route)) return SendClientMessage(p,COLOR_GREY,"Не удалось начать побег. Пропуск сохранён.");
 	PrWork_Stop(p);
 	gPB[p][pbRoute] = route;
-	gPB[p][pbDeadline] = gettime()+PB_Prep(route);
+	gPB[p][pbDeadline] = gettime()+prep;
+	Hall_Assisted(p);
 	PrStaff_Log(INVALID_PLAYER_ID,p,route == 1 ? ("Попытка побега через коллектор") : ("Попытка побега в фургоне"));
 	if (route == 1) ApplyAnimation(p,"BOMBER","BOM_Plant_Loop",4.1,true,false,false,false,0,SYNC_ALL);
 	else ApplyAnimation(p,"MISC","pickup_box",4.1,true,false,false,false,0,SYNC_ALL);
-	SendClientMessage(p,COLOR_YELLOW,"%s Не отходи от места %d сек.",route == 1 ? ("Расшатай крепления решётки.") : ("Укройся за ящиками."),PB_Prep(route));
+	SendClientMessage(p,COLOR_YELLOW,"%s Не отходи от места %d сек.",route == 1 ? ("Расшатай крепления решётки.") : ("Укройся за ящиками."),prep);
 	return true;
 }
 

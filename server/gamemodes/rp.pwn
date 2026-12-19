@@ -128,6 +128,7 @@
 #include "bastion/prison_work.inc"
 #include "bastion/prison_escape.inc"
 #include "bastion/prison_staff.inc"
+#include "bastion/prison_hall.inc"
 #include "bastion/hud.inc"        // свой HUD: панель статуса и спидометр
 #include "bastion/docs.inc"       // документы в сумке: паспорт, медкарта, лицензии
 #include "bastion/phoneapp.inc"   // телефон с приложениями: /phone, N

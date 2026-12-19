@@ -77,7 +77,7 @@ static bool:PS_Fit(p,bool:allowDriver=false)
 
 static bool:PS_Guard(p,rank=1)
 {
-	return PS_Fit(p) && !Player[p][pJail] && Prison_IsGuardOnDuty(p) && Player[p][pRank]>=rank && !PrStaff_Visiting(p);
+	return !Hall_Held(p) && PS_Fit(p) && !Player[p][pJail] && Prison_IsGuardOnDuty(p) && Player[p][pRank]>=rank && !PrStaff_Visiting(p);
 }
 
 static bool:PS_Inmate(t)
@@ -107,6 +107,7 @@ static PS_ViewOff(p)
 {
 	if (!gPS[p][psViewUntil]) return;
 	gPS[p][psViewUntil]=0;
+	PrMap_Monitor(p,false);
 	if (PS_Present(p) && !Admin_IsSpectating(p)) SetCameraBehindPlayer(p);
 }
 
@@ -117,17 +118,20 @@ static bool:PS_Cameras(p)
 		return SendClientMessage(p,COLOR_GREY,"Подойди к пульту видеонаблюдения на посту охраны.");
 	PS_Prompt(p,DIALOG_PS_CAM);
 	return ShowPlayerDialog(p,DIALOG_PS_CAM,DIALOG_STYLE_LIST,"Наблюдение • текущий блок",
-		"Прогулочный двор\nКамеры 1–6\nКамеры 7–12\nВход в блок\nЗал свиданий","Смотреть","Закрыть");
+		"Прогулочный двор\nКамеры 1–6\nКамеры 7–12\nВход в блок\nЗал свиданий\nКамеры 13–18\nКамеры 19–24\nБаскетбол\nСпортзал\nКладовая","Смотреть","Закрыть");
 }
 
 static PS_View(p,i)
 {
 	static const Float:views[][4]={
 		{-8.0,-7.0,5.0,6.0}, {-18.0,20.0,-5.0,23.4}, {18.0,20.0,5.0,23.4},
-		{-4.0,-20.8,-4.0,-25.6}, {20.6,-21.0,25.6,-23.2}
+		{-4.0,-20.8,-4.0,-25.6}, {20.6,-21.0,25.6,-23.2},
+		{-22.8,48.7,-8.0,52.8}, {22.8,48.7,8.0,52.8}, {-10.0,32.0,3.0,41.0},
+		{-18.5,38.5,-29.0,37.0}, {18.5,38.5,28.0,37.0}
 	};
 	if (i<0 || i>=sizeof views || !PrMap_Near(p,PM_CAMERA,2.5)) return;
 	gPS[p][psViewUntil]=gettime()+PS_CAMERA_SEC;
+	PrMap_Monitor(p,true,PR_X+views[i][0],PR_Y+views[i][1]);
 	SetPlayerCameraPos(p,PR_X+views[i][0],PR_Y+views[i][1],PR_Z+3.4);
 	SetPlayerCameraLookAt(p,PR_X+views[i][2],PR_Y+views[i][3],PR_Z+1.0,CAMERA_CUT);
 	SendClientMessage(p,COLOR_WHITE,"Камера %d • %d сек. Вернуться — ALT или /cctv.",i+1,PS_CAMERA_SEC);
@@ -272,26 +276,16 @@ static PS_Deliver(p,i)
 }
 
 
-#define PS_BLOCKS ((MAX_PLAYERS + PEN_BLOCK - 1) / PEN_BLOCK)
+#define PS_BLOCKS 1
 #define PS_ALARM_SEC 60
 #define PS_CONTROL_RANK 3
 
 static bool:PS_Blocks(p)
 {
-	new count[PS_BLOCKS], list[2048], line[48];
-	for (new i; i<MAX_PLAYERS; i++)
-	{
-		if (!PS_Inmate(i)) continue;
-		new b=Pen_World(i)-PR_WORLD;
-		if (b>=0 && b<PS_BLOCKS) count[b]++;
-	}
-	for (new b; b<PS_BLOCKS; b++)
-	{
-		format(line,sizeof line,"Блок %02d\t%d чел.\n",b+1,count[b]);
-		strcat(list,line);
-	}
+	new count;
+	for (new i; i<MAX_PLAYERS; i++) if (PS_Inmate(i)) count++;
 	PS_Prompt(p,DIALOG_PS_BLOCK);
-	return ShowPlayerDialog(p,DIALOG_PS_BLOCK,DIALOG_STYLE_TABLIST,"КПП • выбрать блок","%s","Войти","Отмена",list);
+	return ShowPlayerDialog(p,DIALOG_PS_BLOCK,DIALOG_STYLE_LIST,"КПП • общий блок","Войти • заключённых %d","Войти","Отмена",count);
 }
 
 stock bool:PrStaff_Menu(playerid)
@@ -332,7 +326,7 @@ static bool:PS_Detail(p,t)
 	new title[64];
 	format(title,sizeof title,"%s [%d] • блок %02d",GetRPName(t),t,Pen_World(t)-PR_WORLD+1);
 	return ShowPlayerDialog(p,DIALOG_PS_DETAIL,DIALOG_STYLE_LIST,title,
-		"УДО • ранг 9+ • осталось %d мин. • задания %d/%d\n%s • ранг %d+\nДосмотр рядом\nИзъять незаконный пропуск",
+		"УДО • ранг 9+ • осталось %d мин. • задания %d/%d\n%s • ранг %d+\nДосмотр рядом\nИзъять контрабанду",
 		"Выбрать","Закрыть",Pen_Remaining(t),Pen_Done(t),Pen_Quota(t),
 		Pen_IsIsolated(t) ? ("Снять карцер") : ("Карцер на 120 сек."),PS_CONTROL_RANK);
 }
@@ -348,11 +342,11 @@ static bool:PS_Search(p,t,bool:seize)
 		Cmd_Frisk(p,id);
 		PrStaff_Log(p,t,"Досмотр");
 	}
-	if (!(Pen_Items(t)&1)) return SendClientMessage(p,COLOR_WHITE,"Незаконного пропуска нет.");
+	if (!(Pen_Items(t)&3)) return SendClientMessage(p,COLOR_WHITE,"Контрабанды нет.");
 	PS_SetTarget(p,t);
 	PS_Prompt(p,DIALOG_PS_SEIZE);
 	return ShowPlayerDialog(p,DIALOG_PS_SEIZE,DIALOG_STYLE_MSGBOX,"Контрабанда",
-		"У %s [%d] найден незаконный рабочий пропуск.\nИзъять его?","Изъять","Оставить",GetRPName(t),t);
+		"У %s [%d] найден запрещённый предмет.\nИзъять его?","Изъять","Оставить",GetRPName(t),t);
 }
 
 enum { PS_PAROLE, PS_FLEE, PS_ISOLATE, PS_RESTORE, PS_ALARM_ON, PS_ALARM_OFF }
@@ -431,7 +425,7 @@ static bool:PS_Alert(p)
 		return SendClientMessage(p,COLOR_GREY,"Тревога доступна на посту охраны с ранга %d.",PS_CONTROL_RANK);
 	gPS[p][psAction]=a;
 	PS_Prompt(p,DIALOG_PS_ALARM,15);
-	return ShowPlayerDialog(p,DIALOG_PS_ALARM,DIALOG_STYLE_MSGBOX,"Тревога • все блоки",
+	return ShowPlayerDialog(p,DIALOG_PS_ALARM,DIALOG_STYLE_MSGBOX,"Тревога • общий блок",
 		"%s", "Да","Отмена",Pen_IsAlarm() ? ("Снять тревогу?") : ("Включить тревогу на минуту?\nСвидания будут прекращены."));
 }
 
@@ -527,10 +521,10 @@ stock bool:PrStaff_Dialog(playerid,dialogid,response,listitem,const inputtext[])
 				case DIALOG_PS_PAROLE: PS_Parole(p,t);
 				case DIALOG_PS_SEIZE:
 				{
-					if (PS_Close(p,t) && (Pen_Items(t)&1) && Pen_SetItems(t,Pen_Items(t)&~1))
+					if (PS_Close(p,t) && (Pen_Items(t)&3) && Pen_SetItems(t,Pen_Items(t)&~3))
 					{
-						PrStaff_Log(p,t,"Изъят незаконный пропуск");
-						SendClientMessage(t,COLOR_YELLOW,"Охранник %s изъял твой незаконный пропуск.",GetRPName(p));
+						PrStaff_Log(p,t,"Изъята контрабанда");
+						SendClientMessage(t,COLOR_YELLOW,"Охранник %s изъял твою контрабанду.",GetRPName(p));
 						SendClientMessage(p,COLOR_GREEN,"Пропуск изъят.");
 					}
 					else SendClientMessage(p,COLOR_GREY,"Изъятие недоступно. Повтори досмотр.");

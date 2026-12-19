@@ -1,3 +1,6 @@
+forward bool:Hall_Held(p);
+forward bool:Hall_Alt(p);
+forward bool:Hall_Command(p,const cmd[],const params[]);
 // Bone County. Срок и прогресс хранятся в одной строке accounts.
 // pJail=1 при истёкшем времени и долге по работе сохраняет запреты старых систем.
 #define PEN_KPZ     Cfg(CFG_PEN_KPZ)
@@ -29,7 +32,7 @@ stock Pen_Items(playerid) { return gPen[playerid][pnItems]; }
 stock Pen_Remaining(playerid) { return gPen[playerid][pnDue] ? 0 : Player[playerid][pJail]; }
 stock bool:Pen_Escaping(playerid) { return gPen[playerid][pnAttempt] != 0; }
 stock bool:Pen_IsIsolated(playerid) { return gPen[playerid][pnSolitary] > gettime(); }
-stock Pen_World(playerid) { return PR_WORLD + gPen[playerid][pnSlot] / PEN_BLOCK; }
+stock Pen_World(playerid) { return gPen[playerid][pnSlot] < 0 ? 0 : PR_WORLD; }
 stock Pen_Cell(playerid) { return gPen[playerid][pnSlot] % PEN_BLOCK / 2; }
 
 static Pen_Label(spot, const text[])
@@ -80,6 +83,10 @@ stock Pen_Init()
 	Pen_Label(PM_SHOWER,"Душевая • ALT");
 	Pen_Label(PM_TUNNEL,"Решётка коллектора • /escape");
 	Pen_Label(PM_FREIGHT,"Машина снабжения • /escape");
+	Pen_Label(PM_COURT,"Баскетбол • ALT дважды | /ball");
+	Pen_Label(PM_MARKET,"Кладовая • ALT | /pmarket");
+	Create3DTextLabel("Общий сквер • вход свободный\nПомощь заключённому • /assistpen [id]",0xFFCE8BFF,204.65,2335.0,17.6,16.0,0,true);
+	Create3DTextLabel("Зал ожидания • ALT\nРасписание и правила посещения",0xFFCE8BFF,184.0,2324.0,18.6,14.0,0,true);
 	print("[Prison] Bone County ready");
 }
 
@@ -112,6 +119,7 @@ stock Pen_Clear(p,bool:save = true)
 	Breakout_Reset(p);
 	PrWork_Stop(p);
 	PrStaff_Reset(p);
+	Hall_Reset(p);
 	new cooldown = gPen[p][pnCooldown], points = gPen[p][pnLaw], active = gPen[p][pnActive];
 	new empty[E_PEN];
 	gPen[p] = empty;
@@ -130,6 +138,7 @@ stock Pen_Load(p)
 	gPen[p][pnSlot] = -1;
 	if (!gPenReady) return;
 	PrStaff_Reset(p);
+	Hall_Reset(p);
 	GetPlayerPos(p,gPenLast[p][0],gPenLast[p][1],gPenLast[p][2]);
 	new DBResult:r = DB_ExecuteQuery(gDB,"SELECT pen_queue,pen_seconds,pen_quota,pen_done,pen_tokens,pen_items,pen_solitary,pen_cooldown,pen_attempt,pen_due,pen_lawyer,pen_law,pen_active FROM accounts WHERE id=%d",Player[p][pDbId]);
 	if (r == DBResult:0) return;
@@ -187,6 +196,7 @@ stock Pen_Warp(playerid,spot,world)
 	SetPlayerInterior(playerid,world ? PR_INT : 0);
 	SetPlayerVirtualWorld(playerid,world);
 	SetPlayerPos(playerid,x,y,z);
+	PrMap_Stream(playerid);
 	SetPlayerFacingAngle(playerid,spot == PM_VISIT ? 180.0 : 0.0);
 	SetCameraBehindPlayer(playerid);
 	Player[playerid][pHouseInside] = -1;
@@ -218,6 +228,7 @@ stock Pen_Return(p)
 	SetPlayerInterior(p,PR_INT);
 	SetPlayerVirtualWorld(p,Pen_World(p));
 	SetPlayerPos(p,x,y+(gPen[p][pnSlot]%2 ? 0.5 : -0.5),z);
+	PrMap_Stream(p);
 	SetPlayerFacingAngle(p,180.0);
 	SetCameraBehindPlayer(p);
 }
@@ -354,7 +365,7 @@ stock bool:Pen_BeginEscape(playerid,route)
 	new old = gPen[playerid][pnCooldown];
 	gPen[playerid][pnAttempt] = route;
 	gPen[playerid][pnCooldown] = gettime() + PRISON_ESCAPE_COOLDOWN;
-	if (Pen_SetItems(playerid,Pen_Items(playerid)&~1)) return true;
+	if (Pen_SetItems(playerid,Pen_Items(playerid)&~3)) return true;
 	gPen[playerid][pnCooldown] = old;
 	gPen[playerid][pnAttempt] = 0;
 	return false;
@@ -373,6 +384,7 @@ stock Pen_Interrupted(p)
 {
 	if (!gPenReady) return;
 	PrStaff_Reset(p);
+	Hall_Reset(p);
 	PrWork_Stop(p);
 	if (Pen_Escaping(p)) Breakout_Fail(p,false);
 	else Breakout_Reset(p);
@@ -382,6 +394,7 @@ stock Pen_Disconnect(p)
 {
 	if (!gPenReady) return;
 	Pen_Interrupted(p);
+	PrMap_ClearDetails(p);
 	if (Player[p][pLogged]) Pen_Save(p);
 	if (Prison_IsInmate(p)) Pen_Vacate(p);
 	Prison_SetInmate(p,false);
@@ -489,6 +502,7 @@ stock Pen_Second()
 	for (new p; p<MAX_PLAYERS; p++)
 	{
 		if (!IsPlayerConnected(p) || !Player[p][pLogged] || Spawns_LoginPending(p)) continue;
+		PrMap_Stream(p);
 		PrStaff_Tick(p);
 		if (!Player[p][pJail]) { Pen_Active(p); continue; }
 		Pen_Countdown(p);
@@ -502,6 +516,7 @@ stock Pen_Second()
 		Pen_Keep(p);
 	}
 	PrMap_GateTick();
+	Hall_Tick();
 }
 
 static bool:Pen_Menu(p)
@@ -513,7 +528,7 @@ static bool:Pen_Menu(p)
 		new Float:x,Float:y,Float:z;
 		PrMap_Point(PM_GATE,x,y,z);
 		Gps_SetPoint(p,x,y,z,"Тюрьма Бон-Каунти");
-		return SendClientMessage(p,COLOR_YELLOW,"КПП отмечен. Свидания /visit [id]. Законопослушность %d/100. Шанс избежать ареста %d%%.",gPen[p][pnLaw],Pen_LawChance(p));
+		return SendClientMessage(p,COLOR_YELLOW,"КПП 01 • ALT, /visit [id]. Сквер 03 открыт всем. Законопослушность %d/100. Шанс избежать ареста %d%%.",gPen[p][pnLaw],Pen_LawChance(p));
 	}
 	new seconds = max(0,Pen_Remaining(p)*60-gPen[p][pnSeconds]);
 	if (!Prison_IsInmate(p))
@@ -524,9 +539,9 @@ static bool:Pen_Menu(p)
 			"Закрыть","",seconds/60,seconds%60,wait ? ("До этапа") : ("Без этапа. До выхода"),wait ? wait/60 : seconds/60,wait ? wait%60 : seconds%60,Pen_Quota(p),gPen[p][pnLaw]);
 	}
 	new title[64];
-	format(title,sizeof title,"Блок %02d • камера %02d • осталось %d:%02d",Pen_World(p)-PR_WORLD+1,Pen_Cell(p)+1,seconds/60,seconds%60);
+	format(title,sizeof title,"Общий блок • камера %02d • осталось %d:%02d",Pen_Cell(p)+1,seconds/60,seconds%60);
 	return ShowPlayerDialog(p,DIALOG_PEN_MENU,DIALOG_STYLE_LIST,title,
-		"Наряды • выполнено %d из %d\nЛавка • %d жетонов\nЗапросить УДО у охраны 9+\nПлан побега\nРаспорядок • %s\nАдвокат и суд\nДействие рядом • ALT",
+		"Наряды • выполнено %d из %d\nЛавка • %d жетонов\nЗапросить УДО у охраны 9+\nПлан побега\nРаспорядок • %s\nАдвокат и суд\nДействие рядом • ALT\nЖизнь блока • группировки и спорт",
 		"Открыть","Закрыть",Pen_Done(p),Pen_Quota(p),Pen_Tokens(p),Pen_IsIsolated(p) ? ("карцер") : (Pen_Locked() ? ("закрыто") : ("камеры открыты")));
 }
 
@@ -547,6 +562,7 @@ stock bool:Pen_Dialog(p,dialogid,response,listitem,const inputtext[])
 			"Для выхода нужны и время, и выполненная норма.\nНаряды у бригадира в центре двора.\nСтоловая, душ, медпункт и лавка на западе.\nСвидания и передачи на юге. Управление — ALT.\nПерекличка каждые 8 минут на 45 секунд.\nТревога и карцер прерывают смену. Сданные задания сохраняются.\nДо конца карцера %d сек. До плановой переклички %d сек.",
 			"Закрыть","",max(0,gPen[p][pnSolitary]-gettime()),max(0,PEN_CHECK-PEN_LOCK-gPenCycle));
 		case 5: SendClientMessage(p,COLOR_YELLOW,"Защита по предложению адвоката (/free). Для апелляции используй /appeal. УДО — только охрана 9+.");
+		case 7: Hall_Info(p);
 		case 6: if (!Pen_Alt(p)) SendClientMessage(p,COLOR_GREY,"Подойди к доступной точке внутри блока.");
 	}
 	return true;
@@ -554,6 +570,7 @@ stock bool:Pen_Dialog(p,dialogid,response,listitem,const inputtext[])
 
 stock bool:Pen_Alt(playerid)
 {
+	if (Hall_Alt(playerid)) return true;
 	if (PrStaff_Alt(playerid)) return true;
 	if (!Pen_CanWork(playerid)) return false;
 	if (PrMap_Near(playerid,PM_WORK)) return PrWork_Menu(playerid);
@@ -601,7 +618,7 @@ stock bool:Pen_Command(playerid,const cmd[],const params[])
 	if (!strcmp(cmd,"/prison",true)) return Pen_Menu(playerid);
 	if (!strcmp(cmd,"/pwork",true)) return PrWork_Menu(playerid);
 	if (!strcmp(cmd,"/escape",true)) return Breakout_Menu(playerid);
-	return PrStaff_Command(playerid,cmd,params);
+	return Hall_Command(playerid,cmd,params) || PrStaff_Command(playerid,cmd,params);
 }
 
 // Отказ от предложения не тратит попытку. КПЗ и тюрьма учитываются отдельно.
@@ -648,4 +665,29 @@ stock Pen_PayDefense(p,lawyer,fee,bail)
 	GiveMoney(p,-total,result ? ("адвокат и залог") : ("защита адвоката"));
 	GiveMoney(lawyer,fee,"гонорар адвоката");
 	return result;
+}
+
+stock bool:Pen_BuyRadio(p)
+{
+	if (Pen_Tokens(p)<=0 || (Pen_Items(p)&2)) return false;
+	gPen[p][pnTokens]--;
+	if (Pen_SetItems(p,Pen_Items(p)|2)) return true;
+	gPen[p][pnTokens]++;
+	return false;
+}
+
+stock bool:Pen_TradeRadio(seller,buyer)
+{
+	if (seller==buyer || !(Pen_Items(seller)&2) || (Pen_Items(buyer)&2) || Pen_Tokens(buyer)<2) return false;
+	if (!CityProperty_Exec("BEGIN IMMEDIATE")) return false;
+	gPen[seller][pnItems] &= ~2;
+	gPen[buyer][pnItems] |= 2;
+	gPen[seller][pnTokens] += 2;
+	gPen[buyer][pnTokens] -= 2;
+	if (District_Finish(Pen_Save(seller) && Pen_Save(buyer))) return true;
+	gPen[seller][pnItems] |= 2;
+	gPen[buyer][pnItems] &= ~2;
+	gPen[seller][pnTokens] -= 2;
+	gPen[buyer][pnTokens] += 2;
+	return false;
 }
