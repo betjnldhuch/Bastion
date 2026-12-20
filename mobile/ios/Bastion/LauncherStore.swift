@@ -51,9 +51,10 @@ final class LauncherStore: ObservableObject {
         catalog = cached("servers.ini", parser: ServerCatalog.init)
         #if DEBUG && targetEnvironment(simulator)
         if let run = LauncherProfile.run,
-           ProcessInfo.processInfo.environment["BASTION_UI_MOVED"] == run.uuidString {
+           ProcessInfo.processInfo.environment["BASTION_UI_MOVED"] == run.uuidString,
+           let previous = servers.first(where: { $0.name == "Bastion Peace" })?.endpoint {
             catalog = ServerCatalog("""
-                server = Bastion War | 192.0.2.26 | 7778 | Другой сервер
+                server = Bastion War | \(previous.host) | \(previous.port) | Другой сервер
                 server = Bastion Peace | 192.0.2.27 | 25015 | Новый адрес
                 """)
         }

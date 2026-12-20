@@ -130,8 +130,8 @@ struct ServerOverrides {
     }
 
     func restoredID(_ id: String, publishedName: String?, servers: [GameServer]) -> String {
-        guard let publishedName, !id.isEmpty,
-              !servers.contains(where: { $0.id == id }) else { return id }
+        // An address can be reassigned to another published server.
+        guard let publishedName, !id.isEmpty, entries[id] == nil else { return id }
         let matches = servers.filter { $0.name == publishedName }
         guard matches.count == 1, let moved = matches.first,
               allowsPublishedEndpoint(for: moved, servers: servers) else { return id }
@@ -240,6 +240,7 @@ struct GameAssets: Equatable {
 // One explicit tap authorizes a single launch for this installation only.
 struct InstallPlayRequest: Equatable {
     let serverID: String
+    let serverName: String
     let address: ServerEndpoint
     let api: RoleplayEndpoint?
     let nickname: String
@@ -252,7 +253,7 @@ struct InstallPlayRequest: Equatable {
         if package.sha256 == GameCachePackage.peace.sha256 && assets?.readyWithTextures != true {
             return false
         }
-        return current.serverID == serverID && current.address == address &&
+        return current.serverID == serverID && current.serverName == serverName && current.address == address &&
             current.api == api && current.nickname == nickname && current.package == package
     }
 }

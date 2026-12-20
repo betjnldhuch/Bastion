@@ -644,15 +644,21 @@ final class LauncherUITests: XCTestCase {
 
     func testMovedPeaceRemainsSelectedAfterRelaunch() {
         let app = openLauncherWithNickname()
+        let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS[c] %@", "server.", "Peace")).firstMatch
+        guard selected.waitForExistence(timeout: 8) else { return XCTFail("Не выбран Peace") }
+        XCTAssertTrue(selected.isSelected)
+        let previousID = selected.identifier
         XCTAssertTrue(app.buttons["launcher.downloadGameCache"].waitForExistence(timeout: 8))
         app.terminate()
         let run = app.launchEnvironment["BASTION_UI_RUN"]
         app.launchEnvironment["BASTION_UI_MOVED"] = run
         app.launch()
         let peace = app.buttons["server.192.0.2.27:25015"]
-        let war = app.buttons["server.192.0.2.26:7778"]
+        let war = app.buttons[previousID]
         guard peace.waitForExistence(timeout: 12) else { return XCTFail("Не обновился каталог") }
         XCTAssertTrue(peace.isSelected)
+        XCTAssertTrue(war.exists)
+        XCTAssertTrue(war.label.uppercased().contains("WAR"))
         XCTAssertFalse(war.isSelected)
         XCTAssertEqual(app.textFields["nickname"].value as? String, "Ivan_Petrov")
         XCTAssertTrue(app.buttons["launcher.downloadGameCache"].waitForExistence(timeout: 6))

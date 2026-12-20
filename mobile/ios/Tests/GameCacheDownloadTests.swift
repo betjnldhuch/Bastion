@@ -150,7 +150,7 @@ final class GameCacheDownloadTests: XCTestCase {
         let address = try XCTUnwrap(ServerEndpoint(host: "example.com", port: "7777"))
         func intent(_ version: Int, nick: String = "Ivan_Petrov", id: String = "peace",
                     api: RoleplayEndpoint? = nil) -> InstallPlayRequest {
-            InstallPlayRequest(serverID: id, address: address, api: api, nickname: nick,
+            InstallPlayRequest(serverID: id, serverName: "Peace", address: address, api: api, nickname: nick,
                                package: .peace, version: version)
         }
         let request = intent(4)
@@ -163,8 +163,12 @@ final class GameCacheDownloadTests: XCTestCase {
         XCTAssertFalse(request.completed(current: intent(4), assets: assets, installedDigest: request.package.sha256))
         XCTAssertFalse(request.completed(current: intent(6), assets: assets, installedDigest: request.package.sha256))
         XCTAssertFalse(request.completed(current: intent(5, id: "war"), assets: assets, installedDigest: request.package.sha256))
+        let reassigned = InstallPlayRequest(serverID: "peace", serverName: "War", address: address,
+                                            api: nil, nickname: "Ivan_Petrov", package: .peace, version: 5)
+        XCTAssertNotEqual(intent(5), reassigned)
+        XCTAssertFalse(request.completed(current: reassigned, assets: assets, installedDigest: request.package.sha256))
         let alternate = try XCTUnwrap(ServerEndpoint(host: "example.com", port: "7778"))
-        let redirected = InstallPlayRequest(serverID: "peace", address: alternate, api: nil,
+        let redirected = InstallPlayRequest(serverID: "peace", serverName: "Peace", address: alternate, api: nil,
                                             nickname: "Ivan_Petrov", package: .peace, version: 5)
         XCTAssertFalse(request.completed(current: redirected, assets: assets, installedDigest: request.package.sha256))
         XCTAssertFalse(request.completed(current: intent(5, nick: "Other_Player"), assets: assets, installedDigest: request.package.sha256))

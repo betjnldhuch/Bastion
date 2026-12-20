@@ -629,7 +629,8 @@ private struct LauncherFooter: View {
     private var playRequest: InstallPlayRequest? {
         guard allowPlay, Catalog.validNickname(name), let server = store.current,
               store.map === map, let package = map.package else { return nil }
-        return InstallPlayRequest(serverID: server.id, address: store.effectiveEndpoint(for: server),
+        return InstallPlayRequest(serverID: server.id, serverName: server.name,
+                                  address: store.effectiveEndpoint(for: server),
                                   api: store.roleplayEndpoint(for: server), nickname: name,
                                   package: package, version: map.version)
     }
@@ -637,7 +638,8 @@ private struct LauncherFooter: View {
     private func install(_ confirmation: Confirmation, play: Bool) {
         Task { @MainActor in
             // The catalog may refresh while the system alert is on screen.
-            guard store.map === map, offer == confirmation.offer,
+            guard store.map === map, store.current?.name == confirmation.serverName,
+                  offer == confirmation.offer,
                   !play || (confirmation.request != nil && confirmation.request == playRequest) else {
                 installChanged = true
                 return

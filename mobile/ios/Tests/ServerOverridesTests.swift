@@ -28,6 +28,20 @@ final class ServerOverridesTests: XCTestCase {
         XCTAssertEqual(manual.restoredID(old.id, publishedName: name, servers: rows), old.id)
     }
 
+    func testMovedServerKeepsSelectionWhenOldAddressIsReassigned() throws {
+        let old = servers[1]
+        let replacement = GameServer(name: "Replacement", endpoint: old.endpoint, detail: "")
+        let moved = GameServer(name: old.name, endpoint: local, detail: "Moved")
+        let rows = [replacement, moved]
+        var overrides = ServerOverrides()
+        let name = try XCTUnwrap(overrides.publishedName(for: old, in: servers))
+        XCTAssertEqual(overrides.restoredID(old.id, publishedName: name, servers: rows), moved.id)
+        XCTAssertEqual(overrides.restoredID(old.id, publishedName: replacement.name, servers: rows), old.id)
+        XCTAssertEqual(overrides.restoredID(old.id, publishedName: nil, servers: rows), old.id)
+        XCTAssertTrue(overrides.apply([old.id: servers[0].endpoint], servers: rows))
+        XCTAssertEqual(overrides.restoredID(old.id, publishedName: name, servers: rows), old.id)
+    }
+
     func testAddressIssuesPreserveOtherServerDuringSingleReset() throws {
         let one = servers[0], two = servers[1]
         var draft = [one.id: local, two.id: try XCTUnwrap(ServerEndpoint(input: "game.LOCAL:7777", separatePort: "7778"))]
