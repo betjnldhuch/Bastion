@@ -148,6 +148,21 @@ final class LauncherUITests: XCTestCase {
         XCTAssertFalse(reset.exists)
         check("station-reset")
 
+        let stick = app.descendants(matching: .any)["onlineStick"]
+        guard stick.waitForExistence(timeout: 8), stick.isHittable else {
+            return XCTFail("После карты недоступен джойстик")
+        }
+        let forward = stick.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.16))
+        forward.press(forDuration: 0.85)
+        let stopped = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Шаг вперёд и остановка"), object: line)
+        guard XCTWaiter.wait(for: [stopped], timeout: 10) == .completed else {
+            capture("station-walk-failure")
+            return XCTFail("После карты нет принятого шага вперёд и последующей остановки")
+        }
+        XCTAssertEqual(stick.value as? String, "По центру")
+        check("station-after-walk")
+
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         // Reuse the same simulator profile without the nickname helper or a new catalog.

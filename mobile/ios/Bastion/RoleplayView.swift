@@ -111,7 +111,24 @@ final class RoleplaySession: ObservableObject {
         let next = state.sequence + 1
         json["sequence"] = next
         json["messages"] = state.messages
-        if name == "chat", let chat = body as? ChatRequest, chat.sequence == next {
+        // Keep the accepted position across replies in the isolated simulator session.
+        let initialY = json["y"] as? Double
+        json["x"] = state.x
+        json["y"] = state.y
+        json["heading"] = state.heading
+        if name == "move", let step = body as? MoveRequest, step.sequence == next,
+           step.dx.isFinite, step.dy.isFinite, hypot(step.dx, step.dy) <= 1.0001 {
+            if step.dx == 0 && step.dy == 0 {
+                // A neutral packet alone (e.g. while loading a region) must not pass.
+                if let initialY, state.y > initialY + 0.1 {
+                    json["messages"] = state.messages + ["Шаг вперёд и остановка"]
+                }
+            } else {
+                json["x"] = state.x + step.dx * 0.45
+                json["y"] = state.y + step.dy * 0.45
+                json["heading"] = atan2(-step.dx, step.dy) * 180 / Double.pi
+            }
+        } else if name == "chat", let chat = body as? ChatRequest, chat.sequence == next {
             if chat.text == "/rules" {
                 json["dialog"] = ["id": 42, "revision": next, "style": 0, "title": "Правила",
                                   "body": "Правила сервера", "first": "Закрыть", "second": ""] as [String: Any]
