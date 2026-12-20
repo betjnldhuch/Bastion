@@ -1290,8 +1290,10 @@ struct GamePreferences: View {
             SectionCaption("ИГРА")
             choices("Лимит FPS", rendering.frameRateSelection, rendering.frameRates.map { ($0, String($0)) })
             choices("Качество графики", rendering.qualitySelection, [(0, "Низкое"), (1, "Среднее"), (2, "Высокое")])
-            Text("Частота кадров зависит от экрана и нагрузки. Качество меняет сглаживание краёв.")
+            Text("FPS зависит от экрана и нагрузки. Качество влияет на сглаживание.")
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("graphicsHint")
             SectionCaption("ИНТЕРФЕЙС").padding(.top, 3)
             choices("Строк в чате", $chatLines, [(10, "10"), (15, "15"), (20, "20")])
             choices("Размер кнопок", $controls, [(0, "S"), (1, "M"), (2, "L")])
@@ -1327,12 +1329,21 @@ struct GamePreferences: View {
             label
             options
         }
-        let width: CGFloat = items.contains { $0.1.count > 6 } ? 246 : 194
+        let longOptions = items.contains { $0.1.count > 6 }
+        let width: CGFloat = longOptions ? 246 : 194
         return ViewThatFits(in: .horizontal) {
             if !typeSize.isAccessibilitySize {
                 HStack(spacing: 6) {
                     label.frame(minWidth: 96, maxWidth: .infinity, alignment: .leading)
                     options.frame(width: width)
+                }
+                // A fixed two-line label lets ViewThatFits measure the narrow
+                // row without reserving the full single-line title width.
+                if typeSize <= .xLarge {
+                    HStack(spacing: 6) {
+                        label.frame(width: 90, alignment: .leading)
+                        options.frame(width: longOptions ? 232 : 194)
+                    }
                 }
             }
             stacked

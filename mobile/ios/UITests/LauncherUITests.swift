@@ -590,6 +590,15 @@ final class LauncherUITests: XCTestCase {
                 previous = frame.maxX
             }
             XCTAssertTrue(target.isSelected)
+            if orientation == .landscapeLeft && screen.width >= 850 {
+                let title = app.staticTexts["Качество графики"]
+                let hint = app.staticTexts["graphicsHint"]
+                XCTAssertTrue(title.exists)
+                XCTAssertLessThanOrEqual(title.frame.maxX, choices[0].frame.minX + 1)
+                XCTAssertTrue(choices[0].frame.contains(CGPoint(x: choices[0].frame.midX, y: title.frame.midY)))
+                XCTAssertTrue(hint.isHittable)
+                XCTAssertLessThanOrEqual(hint.frame.maxY, app.textFields["nickname"].frame.minY)
+            }
             capture(orientation == .portrait ? "graphics-portrait" : "graphics-landscape")
         }
         XCUIDevice.shared.orientation = .portrait
