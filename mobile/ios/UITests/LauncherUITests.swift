@@ -526,6 +526,54 @@ final class LauncherUITests: XCTestCase {
         XCTAssertEqual(password.value as? String, emptyValue)
     }
 
+    func testPhoneKeyboardDefaultAllowsTemporaryBastionAndRestoresDraft() {
+        let snapshot = #"""
+        {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,
+         "virtualWorld":0,"interior":0,"sequence":5,"canMove":true,"messages":[],"nearby":[]}
+        """#
+        let app = openLauncherWithNickname(world: snapshot)
+        app.buttons["openSettings"].tap()
+        let phone = app.buttons["Клавиатура в чате, Телефона"]
+        guard phone.waitForExistence(timeout: 8) else { return XCTFail("Нет выбора клавиатуры") }
+        for _ in 0..<3 where !phone.isHittable { app.swipeUp() }
+        phone.tap()
+        XCTAssertTrue(phone.isSelected)
+        app.buttons["closeSettings"].tap()
+        let online = app.buttons["enterOnline"]
+        guard online.waitForExistence(timeout: 8) else { return XCTFail("Нет входа") }
+        online.tap()
+        let chat = app.buttons["onlineChat"]
+        guard chat.waitForExistence(timeout: 10) else { return XCTFail("Нет чата") }
+        chat.tap()
+        let input = app.textFields["chatInput"]
+        let toggle = app.buttons["switchChatKeyboard"]
+        let key = app.buttons["chatKey_й"]
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 10), toggle.isHittable else {
+            return XCTFail("Нет клавиатуры телефона или переключателя")
+        }
+        XCTAssertFalse(key.exists)
+        input.typeText("ab")
+        toggle.tap()
+        guard key.waitForExistence(timeout: 6) else { return XCTFail("Не открылась клавиатура Bastion") }
+        app.buttons["chatKey_←"].tap()
+        key.tap()
+        XCTAssertEqual(input.value as? String, "aйb")
+        capture("chat-phone-to-bastion")
+        toggle.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        input.typeText("c")
+        XCTAssertEqual(input.value as? String, "aйcb")
+        toggle.tap()
+        XCTAssertTrue(key.waitForExistence(timeout: 6))
+        app.buttons["resumeOnline"].tap()
+        guard chat.waitForExistence(timeout: 8) else { return XCTFail("Нет возврата в игру") }
+        chat.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(key.exists)
+        XCTAssertEqual(input.value as? String, "aйcb")
+        capture("chat-phone-restored")
+    }
+
     func testChatCanScrollBackAndReturnToNewestLine() throws {
         let lines = (1...23).map { index in
             "Строка \(index) " + String(repeating: "Сообщение игрока ", count: 6)

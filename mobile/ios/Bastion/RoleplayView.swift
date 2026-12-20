@@ -1522,7 +1522,9 @@ private struct GameChat: View {
     let close: () -> Void
     @AppStorage("ios.chatLines") private var chatLines = 10
     @AppStorage("ios.chatKeyboard") private var keyboard = 0
-    @State private var composing = false
+    // A temporary switch belongs to this chat panel, not the saved preference.
+    @State private var keyboardOverride: Bool?
+    private var usesSystemKeyboard: Bool { keyboardOverride ?? (keyboard != 0) }
     @State private var sending = false
 
     var body: some View {
@@ -1564,15 +1566,14 @@ private struct GameChat: View {
                 Text(session.message).font(.footnote).foregroundStyle(.orange)
             }
             HStack {
-                if keyboard == 0 {
-                    Button { composing.toggle() } label: {
-                        Image(systemName: composing ? "keyboard.chevron.compact.down" : "keyboard")
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(composing ? "Вернуться к клавиатуре Bastion" : "Клавиатура телефона")
-                    .accessibilityIdentifier("switchChatKeyboard")
+                Button { keyboardOverride = !usesSystemKeyboard } label: {
+                    Image(systemName: usesSystemKeyboard ? "keyboard.chevron.compact.down" : "keyboard")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                ChatDraftField(draft: $composition, systemKeyboard: keyboard != 0 || composing, send: send)
+                .accessibilityLabel(usesSystemKeyboard ? "Клавиатура Bastion" : "Клавиатура телефона")
+                .accessibilityHint("Переключить до закрытия чата")
+                .accessibilityIdentifier("switchChatKeyboard")
+                ChatDraftField(draft: $composition, systemKeyboard: usesSystemKeyboard, send: send)
                     .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 40)
                 Text("\(input.count)/\(ChatRequest.limit)").font(.caption.monospacedDigit())
                     .foregroundStyle(input.warning == nil ? Color.secondary : Color.red)
@@ -1581,7 +1582,7 @@ private struct GameChat: View {
                     .buttonStyle(.borderedProminent).accessibilityLabel("Отправить")
                     .disabled(session.busy || session.needsRefresh || sending || input.message == nil)
             }
-            if keyboard == 0 && !composing {
+            if !usesSystemKeyboard {
                 GameKeyboard(draft: $composition)
             }
         }.padding(.horizontal, 8).padding(.bottom, 8)
