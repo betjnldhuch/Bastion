@@ -49,10 +49,13 @@ final class LauncherStore: ObservableObject {
 
     init() {
         catalog = cached("servers.ini", parser: ServerCatalog.init)
-        #if BASTION_FULL_CACHE && DEBUG && targetEnvironment(simulator)
+        #if DEBUG && targetEnvironment(simulator)
         if let run = LauncherProfile.run,
            ProcessInfo.processInfo.environment["BASTION_UI_MOVED"] == run.uuidString {
-            catalog = ServerCatalog("server = Bastion Peace | 192.0.2.27 | 25015 | Новый адрес")
+            catalog = ServerCatalog("""
+                server = Bastion War | 192.0.2.26 | 7778 | Другой сервер
+                server = Bastion Peace | 192.0.2.27 | 25015 | Новый адрес
+                """)
         }
         #endif
         overrides = ServerOverrides(saved: defaults.dictionary(forKey: overridesKey) as? [String: String] ?? [:],
@@ -127,6 +130,11 @@ final class LauncherStore: ObservableObject {
         CacheInstallations.shared.selectedServerID = selection
         updateDownload()
         defaults.set(selection, forKey: "serverID")
+        if let name = overrides.publishedName(for: server, in: servers) {
+            defaults.set([selection: name], forKey: "launcher.publishedSelection")
+        } else {
+            defaults.removeObject(forKey: "launcher.publishedSelection")
+        }
     }
 
     @discardableResult
@@ -146,7 +154,9 @@ final class LauncherStore: ObservableObject {
 
     private func reconcileSelection(saved: String? = nil) {
         let rows = choices
-        let desired = saved ?? selection
+        let previous = saved ?? selection
+        let name = defaults.dictionary(forKey: "launcher.publishedSelection")?[previous] as? String
+        let desired = overrides.restoredID(previous, publishedName: name, servers: servers)
         let available = Set(rows.map { effectiveEndpoint(for: $0) })
         results = results.filter { available.contains($0.key) }
         if let server = overrides.selection(desired, in: rows) {

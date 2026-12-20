@@ -8,6 +8,26 @@ final class ServerOverridesTests: XCTestCase {
         """)
     private let local = ServerEndpoint(host: "GAME.local", port: "7777")!
 
+    func testMovedSelectionRequiresUniquePublishedNamesAndNoManualRoutes() throws {
+        var overrides = ServerOverrides()
+        let old = servers[1]
+        let moved = GameServer(name: old.name, endpoint: local, detail: "New")
+        let name = try XCTUnwrap(overrides.publishedName(for: old, in: servers))
+        let rows = [servers[0], moved]
+        XCTAssertEqual(overrides.restoredID(old.id, publishedName: name, servers: rows), moved.id)
+        XCTAssertEqual(overrides.restoredID(old.id, publishedName: nil, servers: rows), old.id)
+        let duplicate = GameServer(name: name, endpoint: servers[0].endpoint, detail: "")
+        XCTAssertNil(overrides.publishedName(for: old, in: [duplicate, old]))
+        XCTAssertNil(overrides.publishedName(for: moved, in: servers))
+        XCTAssertEqual(overrides.restoredID(old.id, publishedName: name, servers: [duplicate, moved]), old.id)
+        XCTAssertEqual(overrides.restoredID(old.id, publishedName: name, servers: servers), old.id)
+        XCTAssertTrue(overrides.apply([old.id: local], servers: servers))
+        XCTAssertNil(overrides.publishedName(for: old, in: servers))
+        var manual = ServerOverrides()
+        XCTAssertTrue(manual.apply([moved.id: old.endpoint], servers: rows))
+        XCTAssertEqual(manual.restoredID(old.id, publishedName: name, servers: rows), old.id)
+    }
+
     func testAddressIssuesPreserveOtherServerDuringSingleReset() throws {
         let one = servers[0], two = servers[1]
         var draft = [one.id: local, two.id: try XCTUnwrap(ServerEndpoint(input: "game.LOCAL:7777", separatePort: "7778"))]

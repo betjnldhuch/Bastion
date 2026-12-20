@@ -121,6 +121,23 @@ struct ServerOverrides {
         return servers + [custom]
     }
 
+    // Only a unique, published selection may follow a catalog address change.
+    // The returned row owns its own API, package and address overrides.
+    func publishedName(for server: GameServer, in servers: [GameServer]) -> String? {
+        guard allowsPublishedEndpoint(for: server, servers: servers),
+              servers.filter({ $0.name == server.name }).count == 1 else { return nil }
+        return server.name
+    }
+
+    func restoredID(_ id: String, publishedName: String?, servers: [GameServer]) -> String {
+        guard let publishedName, !id.isEmpty,
+              !servers.contains(where: { $0.id == id }) else { return id }
+        let matches = servers.filter { $0.name == publishedName }
+        guard matches.count == 1, let moved = matches.first,
+              allowsPublishedEndpoint(for: moved, servers: servers) else { return id }
+        return moved.id
+    }
+
     func selection(_ id: String, in choices: [GameServer]) -> GameServer? {
         choices.first { $0.id == id }
             ?? choices.first { endpoint(for: $0).address == id }

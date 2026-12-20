@@ -642,6 +642,31 @@ final class LauncherUITests: XCTestCase {
         XCTAssertEqual(nick.value as? String, "Ivan_Petrov")
     }
 
+    func testMovedPeaceRemainsSelectedAfterRelaunch() {
+        let app = openLauncherWithNickname()
+        XCTAssertTrue(app.buttons["launcher.downloadGameCache"].waitForExistence(timeout: 8))
+        app.terminate()
+        let run = app.launchEnvironment["BASTION_UI_RUN"]
+        app.launchEnvironment["BASTION_UI_MOVED"] = run
+        app.launch()
+        let peace = app.buttons["server.192.0.2.27:25015"]
+        let war = app.buttons["server.192.0.2.26:7778"]
+        guard peace.waitForExistence(timeout: 12) else { return XCTFail("Не обновился каталог") }
+        XCTAssertTrue(peace.isSelected)
+        XCTAssertFalse(war.isSelected)
+        XCTAssertEqual(app.textFields["nickname"].value as? String, "Ivan_Petrov")
+        XCTAssertTrue(app.buttons["launcher.downloadGameCache"].waitForExistence(timeout: 6))
+        capture("moved-peace")
+        war.tap()
+        XCTAssertTrue(war.isSelected)
+        XCTAssertFalse(app.buttons["launcher.downloadGameCache"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(war.waitForExistence(timeout: 12))
+        XCTAssertTrue(war.isSelected)
+        XCTAssertFalse(peace.isSelected)
+    }
+
     func testGraphicsChoicesFitAfterRotation() {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = openLauncherWithNickname()
