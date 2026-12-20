@@ -63,6 +63,36 @@ final class GameCacheStorageTests: XCTestCase {
         XCTAssertEqual(try new.restore(), .archive(copy, digest: digest))
     }
 
+    func testVerifiedTransferHandoffKeepsZipOnlyOnPauseAndPreservesInstalledMap() throws {
+        let cache = try store()
+        let old = UUID()
+        let digest = GameCachePackage.peace.sha256
+        let file = cache.partial(digest)
+        let bytes = Data([1, 2, 3])
+        try FileManager.default.createDirectory(at: cache.directory(old), withIntermediateDirectories: false)
+        try cache.commit(.archive(old))
+        try bytes.write(to: file)
+        let finished = Progress(totalUnitCount: 3)
+        finished.completedUnitCount = 3
+        try cache.checkVerifiedTransfer(digest, progress: finished)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        for pause in [true, false] {
+            var control = CacheInstallControl()
+            let transfer = Progress(totalUnitCount: 3)
+            transfer.isPausable = true
+            transfer.completedUnitCount = 3
+            let id = control.id
+            control.stop(id, current: transfer, pause: pause)
+            XCTAssertThrowsError(try cache.checkVerifiedTransfer(digest, progress: transfer)) {
+                XCTAssertTrue($0 is CancellationError)
+            }
+            XCTAssertEqual(try cache.restore(), .archive(old))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: cache.directory(old).path))
+            XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), pause)
+            if pause { XCTAssertEqual(try Data(contentsOf: file), bytes) }
+        }
+    }
+
     func testPausedExtractionRestoresOldMapAndKeepsDownloadUntilCommit() throws {
         let cache = try store()
         let old = UUID(), incomplete = UUID(), next = UUID()

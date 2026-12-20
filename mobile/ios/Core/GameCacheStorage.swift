@@ -19,6 +19,14 @@ struct GameCacheStorage {
         root.appendingPathComponent(digest + ".part")
     }
 
+    // A tap can reach the main actor after verification returns but before
+    // the extraction progress replaces the transfer. Only pause keeps the ZIP.
+    func checkVerifiedTransfer(_ digest: String, progress: Progress) throws {
+        guard progress.isPaused || progress.isCancelled else { return }
+        if !progress.isPaused { try discardDownload(digest) }
+        throw CancellationError()
+    }
+
     // A local write failure does not invalidate the verified download.
     // Keep it for another attempt. commit() removes it after the atomic swap.
     func failedInstall(_ digest: String, error: Error, paused: Bool = false) {

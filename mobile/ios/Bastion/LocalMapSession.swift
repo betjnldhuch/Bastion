@@ -203,13 +203,13 @@ final class LocalMapSession: ObservableObject {
                 transfer.isPausable = true
                 installation = transfer
                 let file = try await package.download(in: storage, progress: transfer)
-                if transfer.isPaused || transfer.isCancelled { throw CancellationError() }
+                try storage.checkVerifiedTransfer(package.sha256, progress: transfer)
                 downloading = false
                 progress.isPausable = true
                 installation = progress
                 opened = try await Task.detached(priority: .userInitiated) {
                     do {
-                        if transfer.isCancelled { throw CancellationError() }
+                        if progress.isCancelled { throw CancellationError() }
                         return try await Self.index(.zip(file), storage: storage, progress: progress,
                                                     preserveCompleteMap: preserveCompleteMap,
                                                     requireTextures: preserveTextures || package.sha256 == GameCachePackage.peace.sha256,
