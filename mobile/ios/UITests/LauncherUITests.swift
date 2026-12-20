@@ -561,6 +561,41 @@ final class LauncherUITests: XCTestCase {
         return nil
     }
 
+    func testLargeTextLandscapeKeepsServerAndInstallReachable() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchEnvironment["BASTION_UI_CATALOG"] = "bundled"
+        app.launchEnvironment["BASTION_UI_RUN"] = UUID().uuidString
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        let page = app.scrollViews["launcher.largeText"]
+        guard page.waitForExistence(timeout: 12) else { return XCTFail("Не включён крупный шрифт") }
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "server.")).firstMatch
+        guard card.waitForExistence(timeout: 8) else { return XCTFail("Нет карточки сервера") }
+        XCTAssertTrue(card.isHittable)
+        capture("large-server")
+        let download = app.buttons["launcher.downloadGameCache"]
+        for _ in 0..<4 where !download.isHittable { page.swipeUp() }
+        XCTAssertTrue(download.isHittable)
+        XCTAssertTrue(app.buttons["openSettings"].isHittable)
+        capture("large-install")
+        download.tap()
+        let cancel = app.alerts.firstMatch.buttons["Отменить"]
+        guard cancel.waitForExistence(timeout: 6) else { return XCTFail("Нет подтверждения установки") }
+        cancel.tap()
+        app.buttons["openSettings"].tap()
+        let quality = app.buttons["Качество графики, Среднее"]
+        guard quality.waitForExistence(timeout: 6) else { return XCTFail("Нет настроек качества") }
+        for _ in 0..<3 where !quality.isHittable { page.swipeUp() }
+        XCTAssertTrue(quality.isHittable)
+        XCTAssertTrue(app.buttons["closeSettings"].isHittable)
+        capture("large-settings")
+        app.buttons["closeSettings"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 6))
+        XCTAssertTrue(card.isHittable)
+    }
+
     func testGraphicsChoicesFitAfterRotation() {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = openLauncherWithNickname()

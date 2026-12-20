@@ -112,8 +112,27 @@ struct LauncherView: View {
             let width = min(1120, max(1, bounds.size.width - (wide ? 40 : 32)))
             let compact = bounds.size.height < 230
             VStack(spacing: 0) {
-                if !compact || addressFocus != nil { header(compact: compact) }
-                if !compact || addressFocus != nil {
+                let scrollingFooter = typeSize.isAccessibilitySize
+                if scrollingFooter || !compact || addressFocus != nil { header(compact: compact) }
+                if scrollingFooter {
+                    // Keep the text field mounted when the keyboard reduces the
+                    // viewport. Put launch controls before the news archive.
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if settings { options }
+                            else { banner(height: 76) }
+                            servers(compact: false)
+                            footer(wide: false, compact: false)
+                            if !settings { news }
+                        }
+                        .frame(width: width, alignment: .leading)
+                        .padding(.vertical, 12)
+                    }
+                    .id(settings)
+                    .accessibilityIdentifier("launcher.largeText")
+                    .scrollDismissesKeyboard(.interactively)
+                    .refreshable { await reload() }
+                } else if !compact || addressFocus != nil {
                     ScrollView {
                         content(width: width, wide: wide, height: bounds.size.height)
                             .padding(.vertical, wide ? (store.choices.count > 1 ? 7 : 13) : 16)
@@ -122,12 +141,8 @@ struct LauncherView: View {
                     .scrollDismissesKeyboard(.interactively)
                     .refreshable { await reload() }
                 } else { Spacer(minLength: 0) }
-                if !compact || addressFocus == nil {
-                    LauncherFooter(store: store, map: store.map, nickname: $nickname,
-                                   launch: $launch, wide: wide, compact: compact,
-                                   allowPlay: monitoring && !settings && !showingServers && !showingFiles,
-                                   prepare: saveAddresses)
-                        .id(store.selection)
+                if !scrollingFooter && (!compact || addressFocus == nil) {
+                    footer(wide: wide, compact: compact)
                 }
             }
             .frame(width: width)
@@ -170,6 +185,14 @@ struct LauncherView: View {
                                startPoint: .top, endPoint: .bottom)
             }
         }.ignoresSafeArea()
+    }
+
+    private func footer(wide: Bool, compact: Bool) -> some View {
+        LauncherFooter(store: store, map: store.map, nickname: $nickname,
+                       launch: $launch, wide: wide, compact: compact,
+                       allowPlay: monitoring && !settings && !showingServers && !showingFiles,
+                       prepare: saveAddresses)
+            .id(store.selection)
     }
 
     private func header(compact: Bool) -> some View {
@@ -784,7 +807,10 @@ private struct LauncherFooter: View {
                 }
             }
             if !wide, !editingOnly, case .install(let package) = primary {
-                HStack { cacheSize(package); Spacer(); manualEntry }
+                ViewThatFits(in: .horizontal) {
+                    HStack { cacheSize(package); Spacer(); manualEntry }
+                    VStack(alignment: .leading) { cacheSize(package); manualEntry }
+                }
             }
             if !editingOnly && (editingNick || !name.isEmpty) {
                 nicknameHelp
