@@ -42,6 +42,30 @@ final class ServerOverridesTests: XCTestCase {
         XCTAssertEqual(overrides.restoredID(old.id, publishedName: name, servers: rows), old.id)
     }
 
+    func testAddressOverrideAndDraftFollowOnlyTheOriginalCatalogRow() throws {
+        let first = servers[0], second = servers[1]
+        let legacy = ServerOverrides(saved: [first.id: local.address], servers: servers)
+        let saved = legacy.scopedAddresses(for: servers)
+        let edited = GameServer(name: first.name, endpoint: first.endpoint, detail: "Updated")
+        let same = ServerOverrides(scoped: saved, servers: [second, edited])
+        XCTAssertEqual(first.overrideKey, edited.overrideKey)
+        XCTAssertEqual(same.endpoint(for: edited), local)
+        XCTAssertFalse(same.allowsPublishedEndpoint(for: edited, servers: [edited, second]))
+
+        let replacement = GameServer(name: second.name, endpoint: first.endpoint, detail: "")
+        let moved = GameServer(name: first.name, endpoint: second.endpoint, detail: "")
+        let rows = [replacement, moved]
+        let restored = ServerOverrides(scoped: saved, servers: rows)
+        XCTAssertNotEqual(first.overrideKey, replacement.overrideKey)
+        XCTAssertNotEqual(first.overrideKey, moved.overrideKey)
+        XCTAssertTrue(restored.entries.isEmpty)
+        XCTAssertEqual(restored.endpoint(for: replacement), first.endpoint)
+        XCTAssertEqual(restored.endpoint(for: moved), second.endpoint)
+
+        let conflict = GameServer(name: "New", endpoint: local, detail: "")
+        XCTAssertTrue(ServerOverrides(scoped: saved, servers: [first, conflict]).entries.isEmpty)
+    }
+
     func testAddressIssuesPreserveOtherServerDuringSingleReset() throws {
         let one = servers[0], two = servers[1]
         var draft = [one.id: local, two.id: try XCTUnwrap(ServerEndpoint(input: "game.LOCAL:7777", separatePort: "7778"))]

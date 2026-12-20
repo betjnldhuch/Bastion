@@ -35,7 +35,8 @@ final class LauncherStore: ObservableObject {
     @Published private var activeProbe: Task<Void, Never>?
     @Published private(set) var updating = false
     @Published private(set) var catalogNotice: String?
-    private let overridesKey = "launcher.udpOverrides"
+    private let overridesKey = "launcher.udpOverrides.v2"
+    private let legacyOverridesKey = "launcher.udpOverrides"
     // Rejoining a server during an import must reuse its single in-flight installer.
     private let mapSessions = NSMapTable<NSString, LocalMapSession>.strongToWeakObjects()
     private let defaults = LauncherProfile.defaults
@@ -59,8 +60,7 @@ final class LauncherStore: ObservableObject {
                 """)
         }
         #endif
-        overrides = ServerOverrides(saved: defaults.dictionary(forKey: overridesKey) as? [String: String] ?? [:],
-                                    servers: servers)
+        restoreAddresses()
         news = cached("news.txt", parser: Self.readNews) ?? []
         if let host = defaults.string(forKey: "localHost"), let port = defaults.string(forKey: "localPort"),
            let endpoint = ServerEndpoint(host: host, port: port) {
@@ -97,14 +97,28 @@ final class LauncherStore: ObservableObject {
         var next = overrides
         guard next.apply(entries, servers: servers) else { return false }
         overrides = next
-        defaults.set(next.saved, forKey: overridesKey)
+        defaults.set(next.scopedAddresses(for: servers), forKey: overridesKey)
         reconcileSelection()
         return true
+    }
+
+    private func restoreAddresses() {
+        guard !servers.isEmpty else { return }
+        if let scoped = defaults.dictionary(forKey: overridesKey) as? [String: String] {
+            overrides = ServerOverrides(scoped: scoped, servers: servers)
+        } else {
+            // Bind legacy entries once, against the first available catalog.
+            let legacy = defaults.dictionary(forKey: legacyOverridesKey) as? [String: String] ?? [:]
+            overrides = ServerOverrides(saved: legacy, servers: servers)
+        }
+        defaults.set(overrides.scopedAddresses(for: servers), forKey: overridesKey)
+        defaults.removeObject(forKey: legacyOverridesKey)
     }
 
     func resetEndpoints() {
         overrides = ServerOverrides()
         defaults.removeObject(forKey: overridesKey)
+        defaults.removeObject(forKey: legacyOverridesKey)
         reconcileSelection()
     }
 
@@ -211,9 +225,7 @@ final class LauncherStore: ObservableObject {
         // No suspension between accepting this response and reconciling its selection.
         catalog = snapshot
         try? data.write(to: cacheURL("servers.ini"), options: .atomic)
-        overrides = ServerOverrides(saved: defaults.dictionary(forKey: overridesKey) as? [String: String] ?? [:],
-                                    servers: snapshot.servers)
-        defaults.set(overrides.saved, forKey: overridesKey)
+        restoreAddresses()
         reconcileSelection()
         return true
     }

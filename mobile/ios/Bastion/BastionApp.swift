@@ -353,8 +353,8 @@ struct LauncherView: View {
         ports = [:]
         for server in store.servers {
             let endpoint = store.effectiveEndpoint(for: server)
-            hosts[server.id] = endpoint.host
-            ports[server.id] = String(endpoint.port)
+            hosts[server.overrideKey] = endpoint.host
+            ports[server.overrideKey] = String(endpoint.port)
         }
     }
 
@@ -362,8 +362,8 @@ struct LauncherView: View {
         var entries = [String: ServerEndpoint]()
         for server in store.servers {
             let prior = store.effectiveEndpoint(for: server)
-            entries[server.id] = ServerEndpoint(input: hosts[server.id] ?? prior.host,
-                                                separatePort: ports[server.id] ?? String(prior.port))
+            entries[server.id] = ServerEndpoint(input: hosts[server.overrideKey] ?? prior.host,
+                                                separatePort: ports[server.overrideKey] ?? String(prior.port))
         }
         return entries
     }
@@ -397,7 +397,7 @@ struct LauncherView: View {
             SectionCaption("АДРЕСА СЕРВЕРОВ").padding(.top, 6)
             ForEach(store.servers) { server in
                 let endpoint = store.effectiveEndpoint(for: server)
-                let input = hosts[server.id] ?? endpoint.host
+                let input = hosts[server.overrideKey] ?? endpoint.host
                 let parsed = entries[server.id]
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
@@ -406,8 +406,8 @@ struct LauncherView: View {
                         if parsed != server.endpoint {
                             Button {
                                 addressFocus = nil
-                                hosts[server.id] = server.endpoint.host
-                                ports[server.id] = String(server.endpoint.port)
+                                hosts[server.overrideKey] = server.endpoint.host
+                                ports[server.overrideKey] = String(server.endpoint.port)
                             } label: {
                                 Label("Сбросить", systemImage: "arrow.uturn.backward")
                                     .font(.caption.bold()).frame(minHeight: 36)
@@ -418,25 +418,25 @@ struct LauncherView: View {
                         }
                     }
                     HStack(spacing: 6) {
-                        TextField("IP или хост", text: Binding(get: { hosts[server.id] ?? endpoint.host },
-                                                             set: { hosts[server.id] = $0 }))
-                            .keyboardType(.URL).focused($addressFocus, equals: "host-" + server.id)
+                        TextField("IP или хост", text: Binding(get: { hosts[server.overrideKey] ?? endpoint.host },
+                                                             set: { hosts[server.overrideKey] = $0 }))
+                            .keyboardType(.URL).focused($addressFocus, equals: "host-" + server.overrideKey)
                             .accessibilityLabel("Адрес " + server.name)
                             .submitLabel(input.contains(":") ? .done : .next)
                             .onSubmit {
                                 if input.contains(":") {
                                     guard let parsed else { return }
-                                    hosts[server.id] = parsed.host
-                                    ports[server.id] = String(parsed.port)
+                                    hosts[server.overrideKey] = parsed.host
+                                    ports[server.overrideKey] = String(parsed.port)
                                     addressFocus = nil
                                 } else {
-                                    addressFocus = "port-" + server.id
+                                    addressFocus = "port-" + server.overrideKey
                                 }
                             }
                         if !input.contains(":") {
-                            TextField("Порт", text: Binding(get: { ports[server.id] ?? String(endpoint.port) },
-                                                            set: { ports[server.id] = $0 }))
-                                .keyboardType(.numberPad).focused($addressFocus, equals: "port-" + server.id)
+                            TextField("Порт", text: Binding(get: { ports[server.overrideKey] ?? String(endpoint.port) },
+                                                            set: { ports[server.overrideKey] = $0 }))
+                                .keyboardType(.numberPad).focused($addressFocus, equals: "port-" + server.overrideKey)
                                 .accessibilityLabel("Порт " + server.name).frame(width: 84)
                         }
                     }.textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
@@ -446,7 +446,7 @@ struct LauncherView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("addressIssue." + server.id)
                     }
-                }
+                }.id(server.overrideKey)
             }
             if !store.servers.isEmpty {
                 Text("Для проверки по Wi-Fi укажи IP и игровой порт ПК. При входе с изменённым адресом укажи HTTPS-адрес модуля iOS.")

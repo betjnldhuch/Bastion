@@ -38,6 +38,8 @@ struct GameServer: Identifiable, Hashable {
     let endpoint: ServerEndpoint
     let detail: String
     var id: String { endpoint.address }
+    // A catalog endpoint can be reassigned. Descriptions can change freely.
+    var overrideKey: String { id + "|" + name }
 }
 
 // Keep the catalog id for selection and cache ownership. Only UDP and the
@@ -68,6 +70,22 @@ struct ServerOverrides {
 
     private(set) var entries: [String: ServerEndpoint] = [:]
     var saved: [String: String] { entries.mapValues(\.address) }
+
+    func scopedAddresses(for servers: [GameServer]) -> [String: String] {
+        var scoped = [String: String]()
+        for server in servers {
+            scoped[server.overrideKey] = entries[server.id]?.address
+        }
+        return scoped
+    }
+
+    init(scoped: [String: String], servers: [GameServer]) {
+        var addresses = [String: String]()
+        for server in servers {
+            addresses[server.id] = scoped[server.overrideKey]
+        }
+        self.init(saved: addresses, servers: servers)
+    }
 
     init(saved: [String: String] = [:], servers: [GameServer] = []) {
         let originals = Set(servers.map(\.id))
