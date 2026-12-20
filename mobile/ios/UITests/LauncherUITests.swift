@@ -150,6 +150,24 @@ final class LauncherUITests: XCTestCase {
 
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
+        // Reuse the same simulator profile without the nickname helper or a new catalog.
+        app.launch()
+        let savedNick = app.textFields["nickname"]
+        guard savedNick.waitForExistence(timeout: 20) else { return XCTFail("Не открыт лаунчер после перезапуска") }
+        XCTAssertEqual(savedNick.value as? String, "Ivan_Petrov")
+        let replay = app.buttons["enterOnline"]
+        guard replay.waitForExistence(timeout: 120) else {
+            capture("cache-relaunch-failure")
+            return XCTFail("После перезапуска кэш Peace не восстановлен")
+        }
+        XCTAssertEqual(replay.label, "ИГРАТЬ")
+        XCTAssertFalse(install.exists)
+        capture("cache-relaunch")
+        replay.tap()
+        guard scene.waitForExistence(timeout: 90) else { return XCTFail("Не открыт вокзал после перезапуска") }
+        originalViewport = nil
+        check("station-relaunch")
+        app.terminate()
         let profile = app.launchEnvironment["BASTION_UI_RUN"]
         app.launchEnvironment["BASTION_UI_MOVED"] = profile
         app.launch()
