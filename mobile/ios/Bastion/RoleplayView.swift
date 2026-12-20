@@ -630,7 +630,7 @@ struct RoleplayView: View {
         // retains the screen input until the next movement packet.
         let heading = source.mode == .stick ? 0 : (gestureHeading ?? (followCamera ? orbit?.heading ?? session.state?.heading ?? 0 : 0))
         let intent = WalkIntent(x: x, down: down, cameraHeading: heading)
-        if intent == nil && walkingIntent != nil { release.schedule(source) }
+        release.updateStick(source, from: walkingIntent, to: intent)
         gestureHeading = intent == nil || source.mode == .stick ? nil : heading
         walkingIntent = intent
     }

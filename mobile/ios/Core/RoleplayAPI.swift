@@ -1431,6 +1431,17 @@ struct MovementRelease {
     private var source: MovementContext?
     var pending: Bool { source != nil }
 
+    // A drag through the dead zone may resume before the previous request returns.
+    // Replace only an unsent stop for the same player and control mode.
+    mutating func updateStick(_ context: MovementContext, from previous: WalkIntent?, to next: WalkIntent?) {
+        guard context.mode == .walk || context.mode == .stick else { return }
+        if next != nil {
+            if source == context { cancel() }
+        } else if previous != nil {
+            schedule(context)
+        }
+    }
+
     mutating func schedule(_ context: MovementContext?) {
         guard let context, context.mode != .none else { return }
         source = context

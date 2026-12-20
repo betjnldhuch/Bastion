@@ -169,6 +169,39 @@ final class SessionResumeTests: XCTestCase {
         XCTAssertNil(release.take(in: player, busy: false, needsRefresh: false))
     }
 
+    func testStickReversalDropsOnlyUnsentStopAndKeepsFinalRelease() throws {
+        let player = try world(walking: true)
+        let car = try JSONDecoder().decode(WorldSnapshot.self, from: Data("""
+        {"nick":"Ivan_Petrov","x":1,"y":0,"z":1,"spawned":true,
+         "sequence":8,"messages":[],"nearby":[],"interior":0,"virtualWorld":0,
+         "testDrive":{"vehicleID":3,"seat":0,"canEnter":false,"canControl":true}}
+        """.utf8))
+        let forward = try XCTUnwrap(WalkIntent(x: 0, down: -1))
+        let reverse = try XCTUnwrap(WalkIntent(x: 0, down: 1))
+        let center = WalkIntent(x: 0.02, down: 0.01)
+        XCTAssertNil(center)
+        for snapshot in [player, car] {
+            let context = MovementContext(snapshot)
+            var release = MovementRelease()
+            release.updateStick(context, from: forward, to: center)
+            XCTAssertTrue(release.pending)
+            XCTAssertNil(release.take(in: snapshot, busy: true, needsRefresh: false))
+            release.updateStick(context, from: center, to: reverse)
+            XCTAssertFalse(release.pending)
+            XCTAssertNil(release.take(in: snapshot, busy: false, needsRefresh: false))
+            release.updateStick(context, from: reverse, to: nil)
+            release.updateStick(context, from: nil, to: nil)
+            XCTAssertNil(release.take(in: snapshot, busy: false, needsRefresh: true))
+            XCTAssertEqual(release.take(in: snapshot, busy: false, needsRefresh: false),
+                           context.mode == .walk ? .walk : .drive)
+            XCTAssertNil(release.take(in: snapshot, busy: false, needsRefresh: false))
+        }
+        var release = MovementRelease()
+        release.schedule(MovementContext(player))
+        release.updateStick(MovementContext(car), from: nil, to: forward)
+        XCTAssertEqual(release.take(in: player, busy: false, needsRefresh: false), .walk)
+    }
+
     func testInterruptionStopsOnceAndRequiresFreshStateEvenWithoutBackground() throws {
         let player = try world(walking: true)
         var session = SessionResume.playing
