@@ -1262,6 +1262,10 @@ private struct DiagnosticReport: View {
     @State private var report = ""
     @State private var copied = false
 
+    init(map: LocalMapSession) {
+        self.map = map
+    }
+
     @MainActor private func snapshot() -> String {
         let device = UIDevice.current
         let process = ProcessInfo.processInfo
