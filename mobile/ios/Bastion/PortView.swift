@@ -75,6 +75,15 @@ struct PortView: View {
     let nickname: String
     var rendering = RenderSettings()
     @StateObject private var port = PortScene()
+
+    private func key(_ button: DriveInput.Button, _ title: String, _ label: String, _ id: String) -> some View {
+        DriveButton(title, label: label, side: controlSize == 0 ? 44 : controlSize == 2 ? 56 : 48,
+                    identifier: "port.drive." + id) { held in
+            port.pedals.set(button, pressed: held && port.driving && scenePhase == .active)
+        }
+        .id(scenePhase)
+        .allowsHitTesting(scenePhase == .active)
+    }
     @AppStorage("ios.controls") private var controlSize = 1
     @GestureState private var orbitDrag: CGFloat = 0
     @GestureState private var zoomGesture: CGFloat = 1
@@ -129,19 +138,29 @@ struct PortView: View {
                     .font(.caption2).padding(5).background(.thinMaterial, in: Capsule())
                 Spacer()
                 HStack(alignment: .bottom) {
-                    WalkStick(controlSize: controlSize, identifier: "portStick",
-                              label: port.driving ? "Джойстик вождения" : "Джойстик ходьбы") { x, down in
-                        port.input = scenePhase == .active ? PortPoint(x: Float(x), z: Float(down)) : .zero
+                    if port.driving {
+                        HStack(spacing: 4) {
+                            key(.left, "◀", "Руль влево", "left")
+                            key(.right, "▶", "Руль вправо", "right")
+                        }
+                    } else {
+                        WalkStick(controlSize: controlSize, identifier: "portStick", label: "Джойстик ходьбы") { x, down in
+                            port.input = scenePhase == .active ? PortPoint(x: Float(x), z: Float(down)) : .zero
+                        }
+                        .allowsHitTesting(scenePhase == .active)
+                        .id(scenePhase)
                     }
-                    .allowsHitTesting(scenePhase == .active)
-                    .id(port.driving)
-                    .id(scenePhase)
                     Spacer()
                     VStack(alignment: .trailing, spacing: 8) {
                         if port.driving {
                             Text("\(port.speedKPH) км/ч").font(.headline.monospacedDigit())
                             Button("Выйти") { port.toggleVehicle() }
                                 .buttonStyle(.borderedProminent).accessibilityIdentifier("exitVehicle")
+                                .disabled(!port.canUseVehicle)
+                            HStack(spacing: 4) {
+                                key(.brake, "Тормоз", "Тормоз и задний ход", "brake")
+                                key(.gas, "Газ", "Газ", "gas")
+                            }
                         } else {
                             Button("Прыжок") { port.jump() }
                                 .buttonStyle(.bordered).disabled(!port.canJump)

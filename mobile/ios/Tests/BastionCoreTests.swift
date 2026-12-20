@@ -997,6 +997,37 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertGreaterThan(world.elevation, 0.5)
     }
 
+    func testTrainingPedalsAndSteering() {
+        var world = PortWorld()
+        var buttons = DriveInput()
+        for _ in 0..<16 where !world.canUseVehicle {
+            world.move(input: PortPoint(x: 1, z: 0.73), seconds: 0.05)
+        }
+        XCTAssertTrue(world.toggleVehicle())
+        buttons.set(.right, pressed: true)
+        world.drive(buttons: buttons, seconds: 0.05)
+        XCTAssertEqual(world.vehicleYaw, 0)
+        buttons.set(.gas, pressed: true)
+        let start = world.position
+        for _ in 0..<10 { world.drive(buttons: buttons, seconds: 0.05) }
+        XCTAssertGreaterThan(world.position.x, start.x)
+        XCTAssertLessThan(world.position.z, start.z)
+        XCTAssertFalse(world.toggleVehicle())
+        buttons.set(.gas, pressed: false)
+        buttons.set(.brake, pressed: true)
+        for _ in 0..<4 { world.drive(buttons: buttons, seconds: 0.05) }
+        XCTAssertEqual(world.vehicleSpeed, 0, accuracy: 0.001)
+        let stopped = world.position
+        let yaw = world.vehicleYaw
+        for _ in 0..<10 { world.drive(buttons: buttons, seconds: 0.05) }
+        XCTAssertGreaterThan(world.position.z, stopped.z)
+        XCTAssertGreaterThan(world.vehicleYaw, yaw)
+        XCTAssertFalse(world.toggleVehicle())
+        buttons = DriveInput()
+        for _ in 0..<10 { world.drive(buttons: buttons, seconds: 0.05) }
+        XCTAssertTrue(world.toggleVehicle())
+    }
+
     func testVehicleEntryDrivingBrakingAndExit() {
         var world = PortWorld()
         XCTAssertFalse(world.toggleVehicle())

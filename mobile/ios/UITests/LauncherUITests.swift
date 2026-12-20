@@ -195,6 +195,25 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(stick.isHittable)
         XCTAssertEqual(stick.value as? String, "По центру")
         capture("port-resumed")
+        let board = app.buttons["enterVehicle"]
+        let towardsCar = stick.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.76))
+        for _ in 0..<4 where !board.isEnabled { towardsCar.press(forDuration: 0.45) }
+        guard board.isEnabled else { return XCTFail("Не удалось подойти к машине") }
+        board.tap()
+        let gas = app.descendants(matching: .any)["port.drive.gas"]
+        XCTAssertTrue(gas.waitForExistence(timeout: 6))
+        XCTAssertFalse(stick.exists)
+        for key in ["left", "right", "brake", "gas"] {
+            XCTAssertTrue(app.descendants(matching: .any)["port.drive." + key].isHittable)
+        }
+        capture("port-driving")
+        gas.press(forDuration: 0.5)
+        let exit = app.buttons["exitVehicle"]
+        let stopped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: exit)
+        XCTAssertEqual(XCTWaiter.wait(for: [stopped], timeout: 8), .completed)
+        exit.tap()
+        XCTAssertTrue(stick.waitForExistence(timeout: 6))
+        XCTAssertFalse(gas.exists)
         let reset = app.buttons["resetPortCamera"]
         XCTAssertTrue(reset.waitForExistence(timeout: 5))
         reset.tap()

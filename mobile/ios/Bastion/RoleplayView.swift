@@ -1757,7 +1757,7 @@ private struct GameKeyboard: View {
     }
 }
 
-private struct DriveButton: View {
+struct DriveButton: View {
     let title: String
     let label: String
     let changed: (Bool) -> Void

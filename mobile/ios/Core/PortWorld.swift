@@ -273,7 +273,7 @@ struct PortWorld {
 
     var target: PortPoint { carrying ? map.delivery : map.pickup }
     var canInteract: Bool { !driving && grounded && position.distance(to: target) < 1.65 }
-    var canUseVehicle: Bool { driving || (!carrying && grounded && position.distance(to: vehiclePosition) < 2.6) }
+    var canUseVehicle: Bool { driving ? abs(vehicleSpeed) < 0.3 : (!carrying && grounded && position.distance(to: vehiclePosition) < 2.6) }
 
     mutating func move(input: PortPoint, seconds: Float) {
         guard input.x.isFinite, input.z.isFinite, seconds.isFinite, seconds > 0 else { return }
@@ -337,13 +337,13 @@ struct PortWorld {
     mutating func toggleVehicle() -> Bool {
         guard canUseVehicle else { return false }
         if driving {
-            guard vehicleSpeed < 0.3 else { return false }
             for offset in [PortPoint(x: 1.7,z: 0), PortPoint(x: -1.7,z: 0),
                            PortPoint(x: 0,z: 1.7), PortPoint(x: 0,z: -1.7)] {
                 let x = vehiclePosition.x + offset.x, z = vehiclePosition.z + offset.z
                 if map.isWalkable(x: x, z: z) {
                     position = PortPoint(x: x, z: z)
                     elevation = map.ground(x: x, z: z)
+                    vehicleSpeed = 0
                     driving = false
                     return true
                 }
@@ -362,8 +362,25 @@ struct PortWorld {
         let target = length > 0.07 ? min(1, length) * 6 : 0
         vehicleSpeed += min(3 * dt, max(-7 * dt, target - vehicleSpeed))
         if length > 0.07 { vehicleYaw = atan2(-input.x, -input.z) }
+        advanceVehicle(seconds: dt)
+    }
+
+    mutating func drive(buttons: DriveInput, seconds: Float) {
+        guard driving, seconds.isFinite, seconds > 0 else { return }
+        let dt = min(seconds, 0.08)
+        let throttle = Float(buttons.throttle)
+        let braking = throttle * vehicleSpeed < 0
+        let target: Float = braking ? 0 : (throttle < 0 ? -3 : throttle * 6)
+        let step: Float = (braking ? 9 : throttle == 0 ? 5 : 3) * dt
+        vehicleSpeed += min(step, max(-step, target - vehicleSpeed))
+        // Positive yaw turns towards negative X in the port coordinate system.
+        vehicleYaw -= Float(buttons.steering) * vehicleSpeed * dt * 0.38
+        advanceVehicle(seconds: dt)
+    }
+
+    private mutating func advanceVehicle(seconds dt: Float) {
         let distance = vehicleSpeed * dt
-        let steps = max(1, Int(ceil(distance / 0.08)))
+        let steps = max(1, Int(ceil(abs(distance) / 0.08)))
         for _ in 0..<steps {
             let x = vehiclePosition.x - sin(vehicleYaw) * distance / Float(steps)
             let z = vehiclePosition.z - cos(vehicleYaw) * distance / Float(steps)
