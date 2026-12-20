@@ -590,6 +590,7 @@ private struct LauncherFooter: View {
     let allowPlay: Bool
     let prepare: () -> Bool
     @FocusState private var editingNick: Bool
+    @State private var requestedNickname = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmingInstall = false
     private struct Offer: Equatable {
@@ -665,11 +666,22 @@ private struct LauncherFooter: View {
             .buttonStyle(.plain).foregroundStyle(Brand.orange)
             .accessibilityIdentifier("nickname.correct")
         case .hint(let message):
-            Text(message).font(.caption).foregroundStyle(.secondary)
+            Text(message).font(.caption)
+                .foregroundStyle(requestedNickname ? Brand.orange : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("nickname.hint")
         case nil:
             EmptyView()
         }
+    }
+
+    private func requestEntry() {
+        guard Catalog.validNickname(name) else {
+            requestedNickname = true
+            editingNick = true
+            return
+        }
+        enter()
     }
 
     private func enter() {
@@ -709,6 +721,11 @@ private struct LauncherFooter: View {
                 actions
             }
         }.padding(.vertical, 8)
+        .onChange(of: nickname) { value in
+            if Catalog.validNickname(value.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                requestedNickname = false
+            }
+        }
         .onChange(of: allowPlay) { allowed in
             if !allowed { playAfterInstall = nil }
         }
@@ -799,9 +816,9 @@ private struct LauncherFooter: View {
                             }
                             .accessibilityIdentifier("launcher.downloadGameCache")
                         case .play, .connect:
-                            Button(action: enter) { actionTitle(primary == .play ? "ИГРАТЬ" : "ВОЙТИ") }
+                            Button(action: requestEntry) { actionTitle(primary == .play ? "ИГРАТЬ" : "ВОЙТИ") }
                                 .accessibilityIdentifier("enterOnline")
-                                .disabled(!Catalog.validNickname(name))
+                                .accessibilityHint(Catalog.validNickname(name) ? "" : "Проверь ник перед входом")
                         }
                     }.buttonStyle(OrangeButton())
                 }
@@ -812,7 +829,7 @@ private struct LauncherFooter: View {
                     VStack(alignment: .leading) { cacheSize(package); manualEntry }
                 }
             }
-            if !editingOnly && (editingNick || !name.isEmpty) {
+            if !editingOnly && (requestedNickname || editingNick || !name.isEmpty) {
                 nicknameHelp
             }
         }
@@ -831,11 +848,11 @@ private struct LauncherFooter: View {
     }
 
     private var manualEntry: some View {
-        Button("Ручной вход", action: enter)
+        Button("Ручной вход", action: requestEntry)
             .font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
             .accessibilityIdentifier("enterOnline")
             .frame(minHeight: wide ? 30 : 36)
-            .disabled(!Catalog.validNickname(name))
+            .accessibilityHint(Catalog.validNickname(name) ? "" : "Проверь ник перед входом")
     }
 }
 

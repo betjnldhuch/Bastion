@@ -611,6 +611,37 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(card.isHittable)
     }
 
+    func testEntryWithEmptyNicknameFocusesFieldAndWaitsForConfirmation() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchEnvironment["BASTION_UI_CATALOG"] = "bundled"
+        app.launchEnvironment["BASTION_UI_RUN"] = UUID().uuidString
+        app.launch()
+        let manual = app.buttons["enterOnline"]
+        guard manual.waitForExistence(timeout: 12) else { return XCTFail("Нет ручного входа") }
+        manual.tap()
+        let hint = app.staticTexts["nickname.hint"]
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 10),
+              hint.waitForExistence(timeout: 5) else { return XCTFail("Нет клавиатуры или примера ника") }
+        XCTAssertTrue(hint.label.contains("Ivan_Petrov"))
+        capture("nickname-required")
+        let nick = app.textFields["nickname"]
+        nick.typeText("ivan petrov")
+        let fix = app.buttons["nickname.correct"]
+        guard fix.waitForExistence(timeout: 5) else { return XCTFail("Не предложено исправление") }
+        XCTAssertEqual(nick.value as? String, "ivan petrov")
+        fix.tap()
+        XCTAssertTrue(manual.waitForExistence(timeout: 6))
+        XCTAssertEqual(nick.value as? String, "Ivan_Petrov")
+        XCTAssertFalse(hint.exists)
+        XCTAssertTrue(app.buttons["openSettings"].isHittable)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(nick.waitForExistence(timeout: 12))
+        XCTAssertEqual(nick.value as? String, "Ivan_Petrov")
+    }
+
     func testGraphicsChoicesFitAfterRotation() {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = openLauncherWithNickname()
