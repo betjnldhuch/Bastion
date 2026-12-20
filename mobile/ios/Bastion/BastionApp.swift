@@ -1254,6 +1254,103 @@ private struct ServerDiagnostics: View {
     }
 }
 
+// Only include device and game metrics. Never append raw errors, paths,
+// endpoint URLs, chat, user defaults or player identifiers to shared text.
+private struct DiagnosticReport: View {
+    @ObservedObject var map: LocalMapSession
+    private var rendering = RenderSettings()
+    @State private var report = ""
+    @State private var copied = false
+
+    @MainActor private func snapshot() -> String {
+        let device = UIDevice.current
+        let process = ProcessInfo.processInfo
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        let thermal: String
+        switch process.thermalState {
+        case .nominal: thermal = "нормальный"
+        case .fair: thermal = "умеренный"
+        case .serious: thermal = "сильный"
+        case .critical: thermal = "критический"
+        @unknown default: thermal = "неизвестен"
+        }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let screen = scenes.first { $0.activationState == .foregroundActive }?.screen
+        let quality = ["низкое", "среднее", "высокое"][rendering.quality]
+        var lines = [
+            "Bastion iOS \(version) (\(build))",
+            "\(device.model) · \(device.systemName) \(device.systemVersion)",
+            "ОЗУ устройства — \(process.physicalMemory / 1_048_576) МиБ",
+            "Нагрев — \(thermal)",
+            "Энергосбережение — \(process.isLowPowerModeEnabled ? "вкл." : "выкл.")",
+            "Лимит FPS — \(rendering.frameRate)",
+            "Качество графики — \(quality)"
+        ]
+        if let screen {
+            let size = screen.nativeBounds.size
+            lines.append("Экран — \(Int(size.width)) × \(Int(size.height)), до \(screen.maximumFramesPerSecond) Гц")
+        }
+        let attributes = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
+        if let free = attributes?[.systemFreeSize] as? NSNumber {
+            lines.append("Свободно — \(free.int64Value / 1_000_000) МБ")
+        }
+        if let assets = map.assets {
+            let state = assets.readyWithTextures ? "полный" : (assets.ready ? "базовый" : "неполный")
+            lines.append("Кэш — \(state)")
+            lines.append("Объекты — \(assets.placements), скины — \(assets.skins), транспорт — \(assets.vehicles)")
+            lines.append("Текстуры интерьеров — \(assets.interiorTextures ? "есть" : "нет")")
+            lines.append("Текстуры транспорта — \(assets.vehicleTextures ? "есть" : "нет")")
+        } else {
+            lines.append("Кэш — не подключён")
+        }
+        if map.opening {
+            lines.append(map.downloading ? "Идёт загрузка" : "Проверка или установка файлов")
+        } else if map.hasError {
+            lines.append("Последняя операция с кэшем завершилась ошибкой или отменена")
+        }
+        if let package = map.package, map.offeredDownload != nil || map.opening {
+            let received = map.downloadedBytes(package)
+            lines.append("Загрузка — \(received / 1_000_000) из \(package.bytes / 1_000_000) МБ")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    var body: some View {
+        Section {
+            Button {
+                report = snapshot()
+                copied = false
+            } label: {
+                Label(report.isEmpty ? "Составить отчёт" : "Обновить отчёт", systemImage: "doc.text")
+            }
+            .accessibilityIdentifier("diagnostics.prepare")
+            if !report.isEmpty {
+                Button {
+                    UIPasteboard.general.string = report
+                    copied = true
+                } label: {
+                    Label(copied ? "Скопировано" : "Копировать", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .accessibilityIdentifier("diagnostics.copy")
+                ShareLink(item: report) {
+                    Label("Поделиться", systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("diagnostics.share")
+                Text(report).font(.footnote.monospacedDigit())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("diagnostics.preview")
+            }
+        } header: {
+            Text("Отчёт для поддержки")
+        } footer: {
+            Text("В отчёте только сведения об устройстве, графике и кэше. Ник, переписка и адреса серверов не включены.")
+        }
+    }
+}
+
 private struct LauncherSettings: View {
     let nickname: String
     @ObservedObject var store: LauncherStore
@@ -1293,6 +1390,7 @@ private struct LauncherSettings: View {
         .sheet(isPresented: $diagnostic) {
             NavigationStack {
                 Form {
+                    DiagnosticReport(map: map)
                     if let server = store.current {
                         ServerDiagnostics(store: store, server: server)
                             .id(store.effectiveEndpoint(for: server))

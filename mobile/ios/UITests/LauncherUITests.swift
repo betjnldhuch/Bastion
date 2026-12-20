@@ -754,6 +754,36 @@ final class LauncherUITests: XCTestCase {
         XCTAssertFalse(peace.isSelected)
     }
 
+    func testDiagnosticPreviewOmitsPlayerAndServerDetails() {
+        let app = openLauncherWithNickname()
+        app.buttons["openSettings"].tap()
+        let diagnostics = app.buttons["openDiagnostics"]
+        guard diagnostics.waitForExistence(timeout: 8) else { return XCTFail("Нет диагностики") }
+        for _ in 0..<3 where !diagnostics.isHittable { app.swipeUp() }
+        diagnostics.tap()
+        let prepare = app.buttons["diagnostics.prepare"]
+        guard prepare.waitForExistence(timeout: 8) else { return XCTFail("Нет кнопки отчёта") }
+        XCTAssertFalse(app.buttons["diagnostics.copy"].exists)
+        prepare.tap()
+        let preview = app.staticTexts["diagnostics.preview"]
+        guard preview.waitForExistence(timeout: 8) else { return XCTFail("Нет текста отчёта") }
+        for item in ["Bastion iOS", "Лимит FPS", "ОЗУ устройства", "Кэш —"] {
+            XCTAssertTrue(preview.label.contains(item), item)
+        }
+        for item in ["Ivan_Petrov", "https://", "Bastion Peace", "/var/"] {
+            XCTAssertFalse(preview.label.contains(item), item)
+        }
+        XCTAssertTrue(app.buttons["diagnostics.share"].exists)
+        let copy = app.buttons["diagnostics.copy"]
+        copy.tap()
+        XCTAssertEqual(copy.label, "Скопировано")
+        capture("diagnostics-report")
+        prepare.tap()
+        XCTAssertEqual(copy.label, "Копировать")
+        app.buttons["closeDiagnostics"].tap()
+        XCTAssertTrue(app.buttons["closeSettings"].waitForExistence(timeout: 8))
+    }
+
     func testGraphicsChoicesFitAfterRotation() {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = openLauncherWithNickname()
