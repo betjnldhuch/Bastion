@@ -27,6 +27,13 @@ final class PortScene: NSObject, ObservableObject {
     private var cameraZoom: Double = 14
     var input = PortPoint.zero
     var pedals = DriveInput()
+    @Published private(set) var inputID = UUID()
+
+    func clearInput() {
+        input = .zero
+        pedals = DriveInput()
+        inputID = UUID()
+    }
     @Published private(set) var inRange = false
     @Published private(set) var holding = false
     @Published private(set) var count = 0
@@ -60,8 +67,7 @@ final class PortScene: NSObject, ObservableObject {
     func stop() {
         displayLink?.invalidate()
         displayLink = nil
-        input = .zero
-        pedals = DriveInput()
+        clearInput()
         previous = 0
     }
 
@@ -103,8 +109,7 @@ final class PortScene: NSObject, ObservableObject {
 
     func toggleVehicle() {
         if world.toggleVehicle() {
-            input = .zero
-            pedals = DriveInput()
+            clearInput()
             refreshWorld()
         }
     }

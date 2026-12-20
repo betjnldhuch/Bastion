@@ -41,6 +41,22 @@ final class SessionResumeTests: XCTestCase {
         XCTAssertTrue(cycle.accepts(cycle.id))
     }
 
+    func testRotationDuringDriveWaitsForNeutralAndRejectsOldPedal() throws {
+        let driver = try world(driving: true)
+        var cycle = ControlCycle()
+        let held = cycle.id
+        var release = MovementRelease()
+        cycle.invalidate()
+        release.schedule(MovementContext(driver))
+        XCTAssertFalse(cycle.accepts(held))
+        XCTAssertNil(release.take(in: driver, busy: true, needsRefresh: false))
+        cycle.finishReset()
+        XCTAssertFalse(cycle.accepts(held))
+        XCTAssertTrue(cycle.accepts(cycle.id))
+        XCTAssertEqual(release.take(in: driver, busy: false, needsRefresh: false), .drive)
+        XCTAssertNil(release.take(in: driver, busy: false, needsRefresh: false))
+    }
+
     func testFastRefreshCannotResumeHeldControlsOrAcceptOldRelease() {
         var input = ControlCycle()
         let oldTouch = input.id

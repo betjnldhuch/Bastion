@@ -40,6 +40,7 @@ final class RoleplaySession: ObservableObject {
     }
 
     func finishControlReset() { controls.finishReset() }
+    func invalidateLayoutTouches() { controls.invalidate() }
     @Published private(set) var chatDelivery = ChatDelivery()
     @Published private(set) var sentChat = SentChatHistory()
 
@@ -1197,6 +1198,15 @@ struct RoleplayView: View {
                     including: followCamera ? .all : .subviews)
                 .id(session.viewID)
                 .id(followCamera)
+                .onChange(of: frame.size.width > frame.size.height) { _ in
+                    guard inGame else { return }
+                    // Reject late callbacks immediately. The movement loop sends
+                    // a single neutral packet once any in-flight request finishes.
+                    session.invalidateLayoutTouches()
+                    resetControls(keepFeedback: true)
+                    dragStart = nil
+                    pinchTookOver = false
+                }
         }.ignoresSafeArea()
         .allowsHitTesting(inGame)
         .accessibilityHidden(!inGame)

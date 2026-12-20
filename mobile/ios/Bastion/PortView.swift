@@ -77,11 +77,13 @@ struct PortView: View {
     @StateObject private var port = PortScene()
 
     private func key(_ button: DriveInput.Button, _ title: String, _ label: String, _ id: String) -> some View {
-        DriveButton(title, label: label, side: controlSize == 0 ? 44 : controlSize == 2 ? 56 : 48,
+        let cycle = port.inputID
+        return DriveButton(title, label: label, side: controlSize == 0 ? 44 : controlSize == 2 ? 56 : 48,
                     identifier: "port.drive." + id) { held in
+            guard port.inputID == cycle else { return }
             port.pedals.set(button, pressed: held && port.driving && scenePhase == .active)
         }
-        .id(scenePhase)
+        .id(cycle)
         .allowsHitTesting(scenePhase == .active)
     }
     @AppStorage("ios.controls") private var controlSize = 1
@@ -144,11 +146,13 @@ struct PortView: View {
                             key(.right, "▶", "Руль вправо", "right")
                         }
                     } else {
+                        let cycle = port.inputID
                         WalkStick(controlSize: controlSize, identifier: "portStick", label: "Джойстик ходьбы") { x, down in
+                            guard port.inputID == cycle else { return }
                             port.input = scenePhase == .active ? PortPoint(x: Float(x), z: Float(down)) : .zero
                         }
                         .allowsHitTesting(scenePhase == .active)
-                        .id(scenePhase)
+                        .id(cycle)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 8) {
@@ -177,6 +181,15 @@ struct PortView: View {
             }.padding(.horizontal, 18).padding(.vertical, 10)
         }
         .foregroundStyle(.white)
+        .background {
+            GeometryReader { frame in
+                Color.clear.onChange(of: frame.size.width > frame.size.height) { _ in
+                    port.clearInput()
+                    previousOrbit = 0
+                    previousZoom = 1
+                }
+            }
+        }
         .onAppear { if scenePhase == .active { port.start(fps: rendering.frameRate) } }
         .onChange(of: rendering.frameRate) { fps in
             if scenePhase == .active { port.start(fps: fps) }

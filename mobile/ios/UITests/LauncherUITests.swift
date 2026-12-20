@@ -207,7 +207,16 @@ final class LauncherUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["port.drive." + key].isHittable)
         }
         capture("port-driving")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let steer = app.descendants(matching: .any)["port.drive.left"]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        guard settledFrames(app, [steer, gas], .landscapeLeft) != nil else { return }
+        XCTAssertTrue(steer.isHittable)
+        XCTAssertTrue(gas.isHittable)
+        capture("port-driving-landscape")
         gas.press(forDuration: 0.5)
+        XCUIDevice.shared.orientation = .portrait
+        guard settledFrames(app, [steer, gas], .portrait) != nil else { return }
         let exit = app.buttons["exitVehicle"]
         let stopped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: exit)
         XCTAssertEqual(XCTWaiter.wait(for: [stopped], timeout: 8), .completed)
