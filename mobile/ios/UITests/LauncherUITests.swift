@@ -576,7 +576,22 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(card.isHittable)
         capture("large-server")
         let download = app.buttons["launcher.downloadGameCache"]
-        for _ in 0..<4 where !download.isHittable { page.swipeUp() }
+        // XCUITest cannot calculate a hit point for fully clipped elements.
+        // Scroll in small increments before asking for a tappable coordinate.
+        func reveal(_ element: XCUIElement) -> Bool {
+            for _ in 0..<7 {
+                let box = element.frame
+                let visible = page.frame.intersection(app.frame).insetBy(dx: 0, dy: 8)
+                if !box.isEmpty && visible.contains(CGPoint(x: box.midX, y: box.midY)) { return true }
+                let up = box.isEmpty || box.midY > visible.midY
+                let from = page.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: up ? 0.78 : 0.22))
+                let to = page.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: up ? 0.22 : 0.78))
+                from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.25)
+            }
+            capture("large-scroll-failure")
+            return false
+        }
+        guard reveal(download) else { return XCTFail("Не видна кнопка установки") }
         XCTAssertTrue(download.isHittable)
         XCTAssertTrue(app.buttons["openSettings"].isHittable)
         capture("large-install")
@@ -587,7 +602,7 @@ final class LauncherUITests: XCTestCase {
         app.buttons["openSettings"].tap()
         let quality = app.buttons["Качество графики, Среднее"]
         guard quality.waitForExistence(timeout: 6) else { return XCTFail("Нет настроек качества") }
-        for _ in 0..<3 where !quality.isHittable { page.swipeUp() }
+        guard reveal(quality) else { return XCTFail("Не видны настройки графики") }
         XCTAssertTrue(quality.isHittable)
         XCTAssertTrue(app.buttons["closeSettings"].isHittable)
         capture("large-settings")
