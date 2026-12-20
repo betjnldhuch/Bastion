@@ -767,7 +767,7 @@ final class LauncherUITests: XCTestCase {
         prepare.tap()
         let preview = app.staticTexts["diagnostics.preview"]
         guard preview.waitForExistence(timeout: 8) else { return XCTFail("Нет текста отчёта") }
-        for item in ["Bastion iOS", "Лимит FPS", "ОЗУ устройства", "Кэш —"] {
+        for item in ["Bastion iOS", "Сборка —", "Лимит FPS", "ОЗУ устройства", "Кэш —"] {
             XCTAssertTrue(preview.label.contains(item), item)
         }
         for item in ["Ivan_Petrov", "https://", "Bastion Peace", "/var/"] {

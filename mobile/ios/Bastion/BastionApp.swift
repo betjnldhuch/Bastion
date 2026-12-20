@@ -1272,6 +1272,7 @@ private struct DiagnosticReport: View {
         let bundle = Bundle.main
         let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        let revision = bundle.object(forInfoDictionaryKey: "BastionRevision") as? String ?? "локальная"
         let thermal: String
         switch process.thermalState {
         case .nominal: thermal = "нормальный"
@@ -1285,6 +1286,7 @@ private struct DiagnosticReport: View {
         let quality = ["низкое", "среднее", "высокое"][rendering.quality]
         var lines = [
             "Bastion iOS \(version) (\(build))",
+            "Сборка — \(revision)",
             "\(device.model) · \(device.systemName) \(device.systemVersion)",
             "ОЗУ устройства — \(process.physicalMemory / 1_048_576) МиБ",
             "Нагрев — \(thermal)",

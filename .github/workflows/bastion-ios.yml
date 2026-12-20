@@ -83,6 +83,12 @@ jobs:
       - name: Archive native iPhone application
         working-directory: mobile/ios
         run: |
+          revision=$(jq -r '.pull_request.head.sha // empty' "$GITHUB_EVENT_PATH")
+          if [ -z "$revision" ]; then revision="$GITHUB_SHA"; fi
+          revision=$(printf '%.8s' "$revision")
+          [[ "$revision" =~ ^[0-9a-f]{8}$ ]] || exit 1
+          build_ref="$revision-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          plutil -insert BastionRevision -string "$build_ref" Bastion/Rendering.plist
           xcodebuild archive -project Bastion.xcodeproj -scheme Bastion -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Bastion.xcarchive" \
             CODE_SIGNING_ALLOWED=NO
@@ -96,6 +102,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/BastionIPA/Payload"
           ditto "$RUNNER_TEMP/Bastion.xcarchive/Products/Applications/Bastion.app" "$RUNNER_TEMP/BastionIPA/Payload/Bastion.app"
           (cd "$RUNNER_TEMP/BastionIPA" && zip -qry "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa" Payload)
+          actual=$(plutil -extract BastionRevision raw "$RUNNER_TEMP/BastionIPA/Payload/Bastion.app/Info.plist")
+          test "$actual" = "$build_ref" || exit 1
+          echo "Bastion IPA revision $actual"
           xcrun lipo "$RUNNER_TEMP/BastionIPA/Payload/Bastion.app/Bastion" -verify_arch arm64
           unzip -tq "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa"
           shasum -a 256 "$RUNNER_TEMP/Bastion-iOS-unsigned.ipa"
