@@ -461,9 +461,16 @@ extension WorldSnapshot {
     func configureNameplate(_ plate: SCNNode) {
         let useDepth = nameTagLOS ?? true
         if plate.renderingOrder != 100 { plate.renderingOrder = 100 }
-        guard let material = plate.geometry?.firstMaterial else { return }
-        if material.readsFromDepthBuffer != useDepth { material.readsFromDepthBuffer = useDepth }
-        if material.writesToDepthBuffer { material.writesToDepthBuffer = false }
+        func applyDepth(_ node: SCNNode) {
+            guard let material = node.geometry?.firstMaterial else { return }
+            if material.readsFromDepthBuffer != useDepth { material.readsFromDepthBuffer = useDepth }
+            if material.writesToDepthBuffer { material.writesToDepthBuffer = false }
+        }
+        applyDepth(plate)
+        if let backing = plate.childNode(withName: "nameBackground", recursively: false) {
+            if backing.renderingOrder != 99 { backing.renderingOrder = 99 }
+            applyDepth(backing)
+        }
     }
 }
 

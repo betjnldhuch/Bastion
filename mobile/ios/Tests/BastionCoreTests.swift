@@ -1163,11 +1163,19 @@ final class NameplateTests: XCTestCase {
         let material = SCNMaterial()
         text.materials = [material]
         let plate = SCNNode(geometry: text)
+        let background = SCNNode(geometry: SCNPlane(width: 4, height: 1))
+        let shade = SCNMaterial()
+        background.geometry?.materials = [shade]
+        background.name = "nameBackground"
+        plate.addChildNode(background)
         for flag in [nil, false, true, false, nil] as [Bool?] {
             try snapshot(flag).configureNameplate(plate)
             XCTAssertEqual(material.readsFromDepthBuffer, flag ?? true)
             XCTAssertFalse(material.writesToDepthBuffer)
             XCTAssertGreaterThan(plate.renderingOrder, 0)
+            XCTAssertEqual(shade.readsFromDepthBuffer, flag ?? true)
+            XCTAssertFalse(shade.writesToDepthBuffer)
+            XCTAssertLessThan(background.renderingOrder, plate.renderingOrder)
         }
     }
 }

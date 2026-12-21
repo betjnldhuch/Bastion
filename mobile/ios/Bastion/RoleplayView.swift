@@ -3135,7 +3135,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     let anchor = camera.simdConvertPosition(target + SIMD3<Float>(0, tagHeight, 0), from: nil)
                     let bounds = text.boundingBox
                     if let fit = NameplateFit(x: anchor.x, depth: -anchor.z, aspect: aspect,
-                                              verticalFOV: Float(lens.fieldOfView), width: bounds.max.x - bounds.min.x) {
+                                              verticalFOV: Float(lens.fieldOfView), width: bounds.max.x - bounds.min.x + 0.48) {
                         let offset = node.simdConvertVector(SIMD3<Float>(fit.shift, 0, 0), from: camera)
                         plate.simdPosition = SIMD3<Float>(offset.x, tagHeight, offset.z)
                         plate.simdScale = SIMD3<Float>(repeating: fit.scale)
@@ -3441,6 +3441,21 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let node = SCNNode(geometry: text)
             let bounds = node.boundingBox
             node.pivot = SCNMatrix4MakeTranslation((bounds.min.x + bounds.max.x) / 2, bounds.min.y, 0)
+            // Share the billboard pivot and use the glyph bounds before scaling.
+            let width = CGFloat(bounds.max.x - bounds.min.x) + 0.48
+            let height = CGFloat(bounds.max.y - bounds.min.y) + 0.24
+            let panel = SCNPlane(width: width, height: height)
+            panel.cornerRadius = 0.14
+            let shade = SCNMaterial()
+            shade.lightingModel = .constant
+            shade.diffuse.contents = UIColor.black
+            shade.transparency = 0.62
+            panel.materials = [shade]
+            let backing = SCNNode(geometry: panel)
+            backing.name = "nameBackground"
+            backing.position = SCNVector3((bounds.min.x + bounds.max.x) / 2,
+                                          (bounds.min.y + bounds.max.y) / 2, -0.01)
+            node.addChildNode(backing)
             node.scale = SCNVector3(0.28, 0.28, 0.28)
             node.position = SCNVector3(0, 1.05, 0)
             node.constraints = [SCNBillboardConstraint()]
