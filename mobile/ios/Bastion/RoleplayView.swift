@@ -2881,7 +2881,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
             uiView.isAccessibilityElement = true
-            uiView.accessibilityValue = context.coordinator.skinReport()
+            let waitingForVehicle = world.nearestVehicles.contains { models[.vehicle($0.model)] == nil }
+            uiView.accessibilityValue = waitingForVehicle ? "waiting for vehicle mesh" : context.coordinator.skinReport()
         }
         #endif
     }
@@ -3180,6 +3181,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     let roof = node.boundingBox.max.y
                     let label = tag ?? nameplate("№\(car.id)")
                     label.name = "boardingTarget"
+                    label.renderingOrder = 100
+                    label.childNode(withName: "nameBackground", recursively: false)?.renderingOrder = 99
                     label.position.y = min(4, max(1.05, roof + 0.18))
                     label.scale = SCNVector3(0.19, 0.19, 0.19)
                     label.geometry?.firstMaterial?.diffuse.contents = UIColor.systemGreen
@@ -3450,6 +3453,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             shade.lightingModel = .constant
             shade.diffuse.contents = UIColor.black
             shade.transparency = 0.62
+            shade.writesToDepthBuffer = false
             panel.materials = [shade]
             let backing = SCNNode(geometry: panel)
             backing.name = "nameBackground"

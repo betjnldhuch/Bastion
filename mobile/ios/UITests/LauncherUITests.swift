@@ -165,7 +165,14 @@ final class LauncherUITests: XCTestCase {
 
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
-        // Reuse the same simulator profile without the nickname helper or a new catalog.
+        // Face the station from the road with a textured vehicle in view.
+        app.launchEnvironment["BASTION_UI_WORLD"] = #"""
+        {"nick":"Ivan_Petrov","skin":99,"heading":180,"x":1743,"y":-1873,"z":13.58,
+         "spawned":true,"virtualWorld":0,"interior":0,"sequence":1,"canMove":true,"messages":[],
+         "vehicles":[{"id":46,"model":416,"x":1741,"y":-1878,"z":13.58,"angle":90,"color1":1,"color2":3}],
+         "nearby":[{"id":1,"name":"Left_Player","skin":146,"heading":90,"x":1745,"y":-1876,"z":13.58},
+                   {"id":2,"name":"Right_Player","skin":228,"heading":180,"x":1741,"y":-1876,"z":13.58}]}
+        """#
         app.launch()
         let savedNick = app.textFields["nickname"]
         guard savedNick.waitForExistence(timeout: 20) else { return XCTFail("Не открыт лаунчер после перезапуска") }
@@ -181,8 +188,11 @@ final class LauncherUITests: XCTestCase {
         replay.tap()
         guard scene.waitForExistence(timeout: 90) else { return XCTFail("Не открыт вокзал после перезапуска") }
         originalViewport = nil
+        XCUIDevice.shared.orientation = .landscapeLeft
         check("station-relaunch")
         app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchEnvironment["BASTION_UI_WORLD"] = snapshot
         let profile = app.launchEnvironment["BASTION_UI_RUN"]
         app.launchEnvironment["BASTION_UI_MOVED"] = profile
         app.launch()

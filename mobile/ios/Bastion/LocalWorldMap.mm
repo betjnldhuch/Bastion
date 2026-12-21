@@ -209,7 +209,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     return image;
 }
 
-- (SCNGeometry *)geometry:(const Mesh&)mesh dictionary:(const std::string&)dictionary pedestrian:(BOOL)pedestrian
+- (SCNGeometry *)geometry:(const Mesh&)mesh dictionary:(const std::string&)dictionary
                    missing:(std::set<std::string>&)missing {
     const auto count=mesh.positions.size();
     auto normals=surfaceNormals(mesh,mesh.positions);
@@ -217,12 +217,9 @@ simd_float4x4 frameMatrix(const Axes& axes) {
         source(copied(mesh.positions.data(),count*sizeof(Vec3)),SCNGeometrySourceSemanticVertex,count,3),
         source(copied(normals.data(),count*sizeof(Vec3)),SCNGeometrySourceSemanticNormal,count,3),nil];
     if (mesh.uv.size()==count) {
-        auto uv=mesh.uv;
-        // Pedestrian DFF UVs address the decoded atlas from its top row.
-        // Keep the existing mapping for scenery and vehicles.
-        if (!pedestrian) {
-            for(auto& coord:uv) coord[1]=1.f-coord[1];
-        }
+        // SceneKit samples these UIImage atlases from the same top row as DFF.
+        // Preserve repeated UVs outside the unit interval as well.
+        const auto& uv=mesh.uv;
         [sources addObject:source(copied(uv.data(),count*sizeof(uv[0])),SCNGeometrySourceSemanticTexcoord,count,2)];
     }
     if (mesh.colors.size()==count) {
@@ -270,7 +267,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     return geometry;
 }
 
-- (SCNNode *)prototype:(const Model&)model dictionary:(const std::string&)dictionary pedestrian:(BOOL)pedestrian
+- (SCNNode *)prototype:(const Model&)model dictionary:(const std::string&)dictionary
                 missing:(std::set<std::string>&)missing {
     auto root=[SCNNode node];
     NSMutableArray<SCNNode*> *frames=[NSMutableArray array];
@@ -284,7 +281,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     NSMutableDictionary<NSNumber*,SCNGeometry*> *meshes=[NSMutableDictionary dictionary];
     for(const auto& atomic:model.atomics) {
         NSNumber *key=@(atomic.mesh);
-        if(!meshes[key]) meshes[key]=[self geometry:model.meshes[atomic.mesh] dictionary:dictionary pedestrian:pedestrian missing:missing];
+        if(!meshes[key]) meshes[key]=[self geometry:model.meshes[atomic.mesh] dictionary:dictionary missing:missing];
         auto part=[SCNNode nodeWithGeometry:meshes[key]];
         const auto& mesh=model.meshes[atomic.mesh];
         if (!mesh.walkPoses.empty()) {
@@ -318,7 +315,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
         std::set<std::string> missing;
         if (vehicle) model.prepareVehicle();
         else model.preparePedestrian();
-        auto node = [self prototype:model dictionary:definition->dictionary pedestrian:!vehicle missing:missing];
+        auto node = [self prototype:model dictionary:definition->dictionary missing:missing];
         node.eulerAngles = SCNVector3Make(-M_PI_2,0,0);
         return node;
     } catch (const std::exception&) { return nil; }
@@ -355,7 +352,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
                 std::size_t cost=0;
                 for(auto& mesh:model.meshes) cost+=mesh.positions.size();
                 if(cost>600000-vertices) { skipped.insert(materialKey); continue; }
-                proto=[self prototype:model dictionary:p.dictionary pedestrian:NO missing:missing];
+                proto=[self prototype:model dictionary:p.dictionary missing:missing];
                 prototypes[key]=proto; vertices+=cost;
             } catch(const std::exception&) { skipped.insert(materialKey); continue; }
         }
