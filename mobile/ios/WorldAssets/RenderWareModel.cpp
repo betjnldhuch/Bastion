@@ -1,5 +1,6 @@
 #include "AssetBytes.hpp"
 #include <limits>
+#include <iterator>
 
 namespace bastion::art {
 namespace {
@@ -421,18 +422,38 @@ void restoreStationPavement(Model& model) {
         if (std::abs(p[0]-corner.x)>.001f || std::abs(p[1]-corner.y)>.001f ||
             std::abs(p[2]+13.5603f)>.001f) return;
     }
-    // Duplicate the rim so UV seams and normal smoothing on the original
-    // faces stay untouched. Continue the tile scale at the entrance.
+    // A narrow triangle already covers the strip between the straight
+    // and kinked west edges. Re-triangulate it with the plaza once.
+    auto& indices=material->indices;
+    auto strip=indices.size();
+    for (size_t i=0;i+2<indices.size();i+=3) {
+        if (indices[i]==1657 && indices[i+1]==1517 && indices[i+2]==1503) {
+            strip=i;
+            break;
+        }
+    }
+    if (strip==indices.size()) return;
+    // Each bordering face has its own UV island. Copy its phase at the
+    // shared corner, unwrapping whole tiles across the entrance.
+    struct Tile { unsigned vertex; int u,v; };
+    constexpr Tile tiles[]={
+        {1502,0,0}, {1505,5,7}, {1543,0,6}, {1637,0,6},
+        {1576,-5,9}, {1573,-10,10}, {1518,-7,6}, {1656,0,0}
+    };
+    static_assert(std::size(tiles)==std::size(rim));
+    for (size_t i=0;i<std::size(rim);++i) {
+        auto p=mesh.positions[tiles[i].vertex], q=mesh.positions[rim[i].index];
+        for (int k=0;k<3;++k) if (std::abs(p[k]-q[k])>.001f) return;
+    }
+    indices.erase(indices.begin()+strip,indices.begin()+strip+3);
     auto base=static_cast<unsigned>(mesh.positions.size());
-    auto origin=mesh.positions[rim[0].index];
-    auto uv=mesh.uv[rim[0].index];
-    float scale=(mesh.uv[rim[1].index][1]-uv[1])/(rim[1].x-rim[0].x);
-    for (auto corner:rim) {
-        auto p=mesh.positions[corner.index];
-        auto color=mesh.colors[corner.index];
+    for (size_t i=0;i<std::size(rim);++i) {
+        auto p=mesh.positions[rim[i].index];
+        auto color=mesh.colors[rim[i].index];
+        auto uv=mesh.uv[tiles[i].vertex];
         mesh.positions.push_back(p);
         mesh.colors.push_back(color);
-        mesh.uv.push_back({uv[0]+(p[1]-origin[1])*scale,uv[1]+(p[0]-origin[0])*scale});
+        mesh.uv.push_back({uv[0]+tiles[i].u,uv[1]+tiles[i].v});
     }
     constexpr unsigned floor[]={0,2,1, 0,3,2, 0,7,3, 7,4,3, 7,6,4, 6,5,4};
     for (auto i:floor) material->indices.push_back(base+i);

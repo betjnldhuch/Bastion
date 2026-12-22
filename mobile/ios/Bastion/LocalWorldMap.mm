@@ -31,7 +31,7 @@ SCNGeometrySource *source(NSData *data, SCNGeometrySourceSemantic semantic, NSUI
                                    bytesPerComponent:sizeof(float) dataOffset:0 dataStride:components*sizeof(float)];
 }
 
-UIImage *androidTexture(const Bytes& data) {
+UIImage *androidTexture(const Bytes& data, const std::string& dictionary, const std::string& name) {
     if (data.size()<16 || memcmp(data.data(),"BTX1",4)!=0) return nil;
     uint32_t fields[3];
     memcpy(fields,data.data()+4,sizeof(fields));
@@ -41,6 +41,8 @@ UIImage *androidTexture(const Bytes& data) {
     NSMutableData *rgba=[NSMutableData dataWithLength:length];
     if (uncompress(static_cast<Bytef*>(rgba.mutableBytes),&length,data.data()+16,fields[2])!=Z_OK ||
         length!=rgba.length) return nil;
+    // The full Peace cache supplies BTX overrides ahead of the DXT database.
+    shadeDarkClothing(static_cast<uint8_t*>(rgba.mutableBytes),rgba.length,w,h,dictionary,name);
     CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)rgba);
     CGImageRef image=CGImageCreate(w,h,8,32,size_t(w)*4,space,
@@ -182,7 +184,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     // The operator's installed overrides win over the bundled Bastion street artwork.
     if(auto asset=_catalog->texture(dictionary,name)) {
         auto bytes=asset->read(16*1024*1024);
-        if(bytes.size()>=4 && !memcmp(bytes.data(),"BTX1",4)) image=androidTexture(bytes);
+        if(bytes.size()>=4 && !memcmp(bytes.data(),"BTX1",4)) image=androidTexture(bytes,dictionary,name);
         else if(!bytes.empty()) {
             NSData *data=copied(bytes.data(),bytes.size());
             image=thumbnail(CGImageSourceCreateWithData((__bridge CFDataRef)data,nullptr));
