@@ -743,10 +743,15 @@ struct RoleplayView: View {
                 }
                 if session.recovery == .playing, let dialog = session.state?.dialog, SharedDialogPayload.canPresent(dialog) {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(sharedDialogs && nativeFallback != dialog.revision ? "Вид iOS" : "Вид ПК") {
+                        let showingWeb = sharedDialogs && nativeFallback != dialog.revision
+                        Button(showingWeb ? "Вид iOS" : "Вид ПК") {
+                            // Do not reverse an automatic fallback during the same press.
+                            guard session.state?.dialog?.revision == dialog.revision,
+                                  showingWeb == (sharedDialogs && nativeFallback != dialog.revision) else { return }
                             if nativeFallback == dialog.revision { nativeFallback = nil }
-                            else { sharedDialogs.toggle() }
+                            else { sharedDialogs = !showingWeb }
                         }
+                        .id(showingWeb)
                     }
                 } else if session.recovery == .playing && session.state?.spawned == true && session.state?.dialog == nil && panel != .world {
                     ToolbarItem(placement: .confirmationAction) {

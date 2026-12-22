@@ -8,6 +8,14 @@ final class LauncherUITests: XCTestCase {
         add(image)
     }
 
+    private func waitForTap(_ element: XCUIElement, timeout: TimeInterval = 12) -> Bool {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { object, _ in
+            guard let item = object as? XCUIElement else { return false }
+            return item.exists && item.isEnabled && item.isHittable
+        }, object: element)
+        return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
+    }
+
     private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false, holdBus: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
@@ -23,7 +31,11 @@ final class LauncherUITests: XCTestCase {
         let nickname = app.textFields["nickname"]
         XCTAssertTrue(nickname.waitForExistence(timeout: 12))
         if nickname.value as? String != "Ivan_Petrov" {
-            XCTAssertTrue(nickname.isHittable)
+            guard waitForTap(nickname) else {
+                capture("nickname-unreachable")
+                XCTFail("Поле ника не доступно для ввода")
+                return app
+            }
             nickname.tap()
             // A cold simulator can take several seconds to launch the input service.
             if !app.keyboards.firstMatch.waitForExistence(timeout: 8) {
@@ -62,8 +74,11 @@ final class LauncherUITests: XCTestCase {
             capture("cache-install-failure")
             return XCTFail("После загрузки не открылась сцена вокзала")
         }
+        guard waitForTap(app.buttons["onlineMenu"], timeout: 60) else {
+            capture("station-loading-timeout")
+            return XCTFail("Управление не появилось после загрузки окружения")
+        }
         XCTAssertFalse(app.descendants(matching: .any)["onlineRegionLoading"].exists)
-        XCTAssertTrue(app.buttons["onlineMenu"].waitForExistence(timeout: 5))
         var originalViewport: String?
         func check(_ name: String) {
             // Require a fresh render after each gesture, not a cached accessibility value.
@@ -124,8 +139,16 @@ final class LauncherUITests: XCTestCase {
         XCTAssertEqual(input.value as? String, "/rules")
         send.tap()
         let accept = app.buttons["dialogAccept"]
-        if app.buttons["Вид iOS"].waitForExistence(timeout: 4) { app.buttons["Вид iOS"].tap() }
-        guard accept.waitForExistence(timeout: 8) else { return XCTFail("Нет окна правил") }
+        // WebKit may automatically fall back to the native form after 8 seconds.
+        // Wait for that transition before trying to switch the presentation.
+        if !accept.waitForExistence(timeout: 12) {
+            let native = app.buttons["Вид iOS"]
+            if waitForTap(native, timeout: 4), !accept.exists { native.tap() }
+        }
+        guard waitForTap(accept) else {
+            capture("station-dialog-timeout")
+            return XCTFail("Нет окна правил")
+        }
         XCTAssertFalse(app.buttons["onlineMenu"].exists)
         capture("station-dialog")
         accept.tap()
@@ -890,9 +913,15 @@ final class LauncherUITests: XCTestCase {
         let second = app.buttons["Пассажиром · G · №47"]
         let leave = app.buttons["Выйти из машины"]
         let stick = app.descendants(matching: .any)["onlineStick"]
-        guard first.waitForExistence(timeout: 10) else { return XCTFail("Нет первого автобуса") }
+        guard waitForTap(stick), waitForTap(first) else {
+            capture("bus-controls-unavailable")
+            return XCTFail("Нет управления у первого автобуса")
+        }
         first.tap()
-        guard second.waitForExistence(timeout: 8) else { return XCTFail("Нет нового выбора после отказа") }
+        guard waitForTap(second, timeout: 15) else {
+            capture("bus-reselect-failure")
+            return XCTFail("Нет нового выбора после отказа")
+        }
         XCTAssertFalse(first.exists)
         XCTAssertFalse(leave.exists)
         XCTAssertTrue(stick.isHittable)
