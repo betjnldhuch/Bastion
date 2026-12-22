@@ -140,10 +140,18 @@ final class LauncherUITests: XCTestCase {
         check("station-after-menu")
         app.buttons["openWorldMap"].tap()
         let resume = app.buttons["resumeOnline"]
-        XCTAssertTrue(app.buttons["Весь мир"].waitForExistence(timeout: 6))
+        let overview = app.buttons["Весь мир"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 6))
         XCTAssertTrue(resume.waitForExistence(timeout: 6))
         XCUIDevice.shared.orientation = .landscapeLeft
+        // Reproduce the overview-to-world transition in the phone recording.
+        overview.tap()
+        let span = app.staticTexts["mapSpan"]
+        XCTAssertTrue(span.waitForExistence(timeout: 6))
+        XCTAssertEqual(span.label, "6 км")
+        capture("station-map-overview")
         resume.tap()
+        XCTAssertFalse(span.exists)
         XCTAssertTrue(reset.waitForExistence(timeout: 6))
         check("station-skins-after-map")
         reset.tap()

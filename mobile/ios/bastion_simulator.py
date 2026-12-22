@@ -22,7 +22,7 @@ def eligible(report):
     return result
 
 
-def candidates(devices, requested=None):
+def candidates(devices, requested=None, *, booted_only=False):
     choices = []
     for runtime, entries in devices.items():
         match = re.search(r"SimRuntime\.iOS-(\d+(?:-\d+)*)$", runtime)
@@ -31,6 +31,8 @@ def candidates(devices, requested=None):
         version = tuple(map(int, match[1].split("-")))
         for item in entries:
             if version < (16,) or not item.get("isAvailable"):
+                continue
+            if booted_only and item.get("state") != "Booted":
                 continue
             model = item.get("deviceTypeIdentifier", "")
             if not (".iPhone-" in model if model else item["name"].startswith("iPhone")):
@@ -64,17 +66,32 @@ def select(requested=None, devices=inventory, report=destinations, start=boot, s
     # Share a single retry across discovery and post-boot verification.
     retry_available = True
 
-    def discover():
+    def discover(booted=None, previous=""):
+        def probe():
+            try:
+                listing = report()
+            except subprocess.TimeoutExpired:
+                # A successful bootstatus and a fresh simctl inventory can
+                # corroborate an exact scheme destination from the last probe.
+                # Never infer scheme support from the generic placeholder.
+                if booted is not None and booted in eligible(previous):
+                    live = candidates(devices(), requested, booted_only=True)
+                    if booted in live:
+                        print("Xcode refresh timed out, confirmed booted destination", booted, flush=True)
+                        return previous, live
+                raise
+            return listing, candidates(devices(), requested)
+
         nonlocal retry_available
         try:
-            return report(), candidates(devices(), requested)
+            return probe()
         except subprocess.TimeoutExpired as exc:
             if not retry_available:
                 raise
             retry_available = False
             print("Simulator discovery timed out, retrying:", exc, flush=True)
             sleep(5)
-            return report(), candidates(devices(), requested)
+            return probe()
 
     tried = set()
     started = set()
@@ -100,7 +117,7 @@ def select(requested=None, devices=inventory, report=destinations, start=boot, s
                 for delay in (0, 5, 10):
                     if delay:
                         sleep(delay)
-                    listing, current = discover()
+                    listing, current = discover(uid, listing)
                     if uid in eligible(listing) and uid in current:
                         return uid
         if attempt < 2:
