@@ -1,9 +1,9 @@
 """Run with python3 -m unittest test_bastion_simulator in mobile/ios."""
 import subprocess
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
-from bastion_simulator import select
+from bastion_simulator import boot, select
 
 UID = "FC92AAC6-F6AE-49E3-AB82-1D3B204CA720"
 OTHER = "F192AAC6-F6AE-49E3-AB82-1D3B204CA720"
@@ -61,3 +61,32 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(select(devices=devices, report=report, start=Mock(), sleep=Mock()), UID)
         self.assertEqual(report.call_count, 3)
 
+
+class BootTests(unittest.TestCase):
+    @patch("bastion_simulator.inventory", return_value=inventory())
+    @patch("bastion_simulator.subprocess.run")
+    def test_slow_migration_waits_on_same_device(self, run, devices):
+        run.side_effect = [timeout(), None]
+        boot(UID)
+        command = ["xcrun", "simctl", "bootstatus", UID]
+        self.assertEqual(run.call_args_list, [
+            call(command + ["-b"], check=True, timeout=420),
+            call(command, check=True, timeout=90)])
+        devices.assert_called_once_with()
+
+    @patch("bastion_simulator.inventory")
+    @patch("bastion_simulator.subprocess.run", side_effect=timeout())
+    def test_missing_or_shutdown_phone_is_not_restarted(self, run, devices):
+        for state in (inventory(OTHER), inventory(state="Shutdown"), inventory(available=False)):
+            run.reset_mock()
+            devices.return_value = state
+            with self.assertRaises(subprocess.TimeoutExpired):
+                boot(UID)
+            self.assertEqual(run.call_count, 1)
+
+    @patch("bastion_simulator.inventory", return_value=inventory())
+    @patch("bastion_simulator.subprocess.run", side_effect=timeout())
+    def test_migration_must_finish(self, run, devices):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            boot(UID)
+        self.assertEqual(run.call_count, 2)

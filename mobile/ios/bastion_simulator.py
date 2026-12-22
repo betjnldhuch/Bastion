@@ -56,7 +56,16 @@ def destinations():
 
 
 def boot(uid):
-    subprocess.run(["xcrun", "simctl", "bootstatus", uid, "-b"], check=True, timeout=420)
+    command = ["xcrun", "simctl", "bootstatus", uid]
+    try:
+        subprocess.run(command + ["-b"], check=True, timeout=420)
+    except subprocess.TimeoutExpired:
+        # The bootstatus client timed out. CoreSimulator can still be migrating
+        # data on the same phone. Never accept Booted alone as readiness.
+        if uid not in candidates(inventory(), uid, booted_only=True):
+            raise
+        print("Still waiting for the same iPhone to finish migration", uid, flush=True)
+        subprocess.run(command, check=True, timeout=90)
 
 
 def select(requested=None, devices=inventory, report=destinations, start=boot, sleep=time.sleep):
