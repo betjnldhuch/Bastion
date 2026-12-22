@@ -89,6 +89,52 @@ private struct OrangeButton: ButtonStyle {
     }
 }
 
+struct LauncherBackdrop: View {
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color(red: 11/255, green: 12/255, blue: 15/255)
+                if let image = Brand.pier {
+                    Image(uiImage: image).renderingMode(.original).resizable().scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
+                        .clipped().opacity(0.50)
+                }
+                LinearGradient(stops: [.init(color: .black.opacity(0.18), location: 0),
+                                       .init(color: .black.opacity(0.20), location: 0.44),
+                                       .init(color: Color(red: 0.043, green: 0.047, blue: 0.06), location: 0.79)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }.ignoresSafeArea()
+    }
+}
+
+struct RegionLoadingView: View {
+    let openMenu: () -> Void
+
+    var body: some View {
+        ZStack {
+            LauncherBackdrop().accessibilityHidden(true)
+            VStack(spacing: 16) {
+                if let banner = Brand.banner {
+                    Image(uiImage: banner).resizable().scaledToFit()
+                        .frame(maxWidth: 260, maxHeight: 90).accessibilityHidden(true)
+                }
+                ProgressView("Загрузка окружения…")
+                    .foregroundStyle(.white).tint(Brand.orange)
+                    .accessibilityIdentifier("onlineRegionLoading")
+            }.padding()
+        }
+        .overlay(alignment: .topTrailing) {
+            Button(action: openMenu) {
+                Label("Меню", systemImage: "line.3.horizontal")
+                    .frame(minHeight: 44).padding(.horizontal, 12)
+            }
+            .foregroundStyle(.white).background(Brand.panel, in: RoundedRectangle(cornerRadius: 10))
+            .accessibilityIdentifier("onlineMenu").padding(12)
+        }
+    }
+}
+
 struct LauncherView: View {
     @ObservedObject var store: LauncherStore
     @AppStorage("nickname") private var nickname = ""
@@ -148,7 +194,7 @@ struct LauncherView: View {
             .frame(width: width)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .background { backdrop }
+        .background { LauncherBackdrop() }
         .task(id: monitoring) {
             guard monitoring else { return }
             await store.refresh()
@@ -168,23 +214,6 @@ struct LauncherView: View {
         .alert("Проверь адреса серверов", isPresented: $addressError) {
             Button("Закрыть", role: .cancel) {}
         } message: { Text(verbatim: addressMessage) }
-    }
-
-    private var backdrop: some View {
-        GeometryReader { proxy in
-            ZStack {
-                Color(red: 11/255, green: 12/255, blue: 15/255)
-                if let image = Brand.pier {
-                    Image(uiImage: image).renderingMode(.original).resizable().scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
-                        .clipped().opacity(0.50)
-                }
-                LinearGradient(stops: [.init(color: .black.opacity(0.18), location: 0),
-                                       .init(color: .black.opacity(0.20), location: 0.44),
-                                       .init(color: Color(red: 0.043, green: 0.047, blue: 0.06), location: 0.79)],
-                               startPoint: .top, endPoint: .bottom)
-            }
-        }.ignoresSafeArea()
     }
 
     private func footer(wide: Bool, compact: Bool) -> some View {

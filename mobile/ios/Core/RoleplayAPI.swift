@@ -772,6 +772,13 @@ struct MapRegionKey: Hashable {
         interior = layer
     }
 
+    // No installed map or no usable coordinates means schematic mode.
+    // Neighbouring cells can continue displaying the previous region.
+    static func needsLoading(_ requested: Self?, installed: Bool, loaded: Self?) -> Bool {
+        guard installed, let requested else { return false }
+        return loaded.map { !requested.overlaps($0) } ?? true
+    }
+
     func overlaps(_ other: Self) -> Bool {
         virtualWorld == other.virtualWorld && interior == other.interior &&
         abs(x - other.x) <= 1 && abs(y - other.y) <= 1 && abs(z - other.z) <= 1

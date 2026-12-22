@@ -524,6 +524,11 @@ struct RoleplayView: View {
             session.state?.dialog == nil && panel == .world
     }
 
+    private var loadingRegion: Bool {
+        MapRegionKey.needsLoading(MapRegionKey(session.state), installed: localMap.assets != nil,
+                                  loaded: localMap.region == nil ? nil : localMap.regionKey)
+    }
+
     private var modelRequest: ModelRequest {
         ModelRequest(version: localMap.version, models: session.state?.visibleModels ?? [])
     }
@@ -693,7 +698,18 @@ struct RoleplayView: View {
                     serverDialog(dialog).id(dialog.revision)
                 } else if let world = session.state, world.spawned {
                     switch panel {
-                    case .world: playfield(world)
+                    case .world:
+                        if loadingRegion {
+                            RegionLoadingView { panel = .menu }
+                                .onAppear {
+                                    session.invalidateLayoutTouches()
+                                    resetControls(keepFeedback: true)
+                                    dragStart = nil
+                                    pinchTookOver = false
+                                }
+                        } else {
+                            playfield(world)
+                        }
                     case .menu: menu
                     case .settings:
                         ScrollView {
@@ -1225,8 +1241,8 @@ struct RoleplayView: View {
                     pinchTookOver = false
                 }
         }.ignoresSafeArea()
-        .allowsHitTesting(inGame)
-        .accessibilityHidden(!inGame)
+        .allowsHitTesting(inGame && !loadingRegion)
+        .accessibilityHidden(!inGame || loadingRegion)
     }
 
     private func playfield(_ world: WorldSnapshot) -> some View {
@@ -1327,8 +1343,6 @@ struct RoleplayView: View {
                 Text("Режим схемы · подключи карту в меню").foregroundStyle(.orange)
             } else if localMap.visibleRegion(for: world)?.drawn == 0 {
                 Text("В папке нет объектов для этой области").foregroundStyle(.orange)
-            } else if localMap.visibleRegion(for: world) == nil {
-                Text("Загрузка окружения…")
             }
             if let line = latestLine {
                 ChatMessageText(line: line).equatable().lineLimit(1).accessibilityIdentifier("lastMessage")

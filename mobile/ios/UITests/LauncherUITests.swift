@@ -62,6 +62,8 @@ final class LauncherUITests: XCTestCase {
             capture("cache-install-failure")
             return XCTFail("После загрузки не открылась сцена вокзала")
         }
+        XCTAssertFalse(app.descendants(matching: .any)["onlineRegionLoading"].exists)
+        XCTAssertTrue(app.buttons["onlineMenu"].waitForExistence(timeout: 5))
         var originalViewport: String?
         func check(_ name: String) {
             // Require a fresh render after each gesture, not a cached accessibility value.
