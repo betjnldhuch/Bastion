@@ -397,6 +397,47 @@ Mesh decodeGeometry(View obj, bool walking) {
     }
     return m;
 }
+// The mobile station plaza has an open boundary directly under the spawn.
+// Match this export's rim before extending its pavement. Other revisions,
+// including ones that already have a floor, must retain their own topology.
+void restoreStationPavement(Model& model) {
+    if (model.frames.empty() || model.frames.front().name!="btoland2_las" ||
+        model.meshes.size()!=1) return;
+    auto& mesh=model.meshes.front();
+    if (mesh.positions.size()!=1665 || mesh.colors.size()!=1665 || mesh.uv.size()!=1665 ||
+        !mesh.normals.empty() || !mesh.walkPoses.empty()) return;
+    auto material=std::find_if(mesh.materials.begin(),mesh.materials.end(),
+        [](const Material& m){return m.texture=="lasunion994" && m.indices.size()==273;});
+    if (material==mesh.materials.end()) return;
+    struct Corner { unsigned index; float x,y; };
+    constexpr Corner rim[]={
+        {1500,-10.3515f,18.9216f}, {1505,-5.3700f,18.9216f},
+        {1543,-5.3700f,18.0192f}, {1637,5.7922f,1.2445f},
+        {1576,5.6354f,-24.4984f}, {1573,5.6354f,-27.3695f},
+        {1517,-9.9522f,-27.3695f}, {1657,-10.3515f,-5.2035f}
+    };
+    for (auto corner:rim) {
+        auto p=mesh.positions[corner.index];
+        if (std::abs(p[0]-corner.x)>.001f || std::abs(p[1]-corner.y)>.001f ||
+            std::abs(p[2]+13.5603f)>.001f) return;
+    }
+    // Duplicate the rim so UV seams and normal smoothing on the original
+    // faces stay untouched. Continue the tile scale at the entrance.
+    auto base=static_cast<unsigned>(mesh.positions.size());
+    auto origin=mesh.positions[rim[0].index];
+    auto uv=mesh.uv[rim[0].index];
+    float scale=(mesh.uv[rim[1].index][1]-uv[1])/(rim[1].x-rim[0].x);
+    for (auto corner:rim) {
+        auto p=mesh.positions[corner.index];
+        auto color=mesh.colors[corner.index];
+        mesh.positions.push_back(p);
+        mesh.colors.push_back(color);
+        mesh.uv.push_back({uv[0]+(p[1]-origin[1])*scale,uv[1]+(p[0]-origin[0])*scale});
+    }
+    constexpr unsigned floor[]={0,2,1, 0,3,2, 0,7,3, 7,4,3, 7,6,4, 6,5,4};
+    for (auto i:floor) material->indices.push_back(base+i);
+}
+
 Model decodeModel(const Bytes& data, bool walking) {
     View all{data.data(),data.size()};
     require(all.size>=12,"empty DFF");
@@ -456,6 +497,7 @@ Model decodeModel(const Bytes& data, bool walking) {
         if(info.u32(8)&4) m.atomics.push_back({frame,geom});
     }
     require(!m.atomics.empty(),"no renderable atomics");
+    restoreStationPavement(m);
     return m;
 }
 } // namespace
