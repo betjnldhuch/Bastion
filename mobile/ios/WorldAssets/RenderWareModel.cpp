@@ -523,6 +523,33 @@ Model decodeModel(const Bytes& data, bool walking) {
 }
 } // namespace
 
+// The stock wmyro shorts and hair share black texels. The unused top
+// margin contains the same opaque black, already shaded by shadeDarkClothing.
+// Move only complete shorts triangles. Leave other atlas layouts untouched.
+static void separateShortsUV(Mesh& mesh) {
+    if (mesh.materials.size()!=1 || mesh.materials[0].texture!="wmyro" ||
+        mesh.materials[0].indices.size()!=3543 || mesh.uv.size()!=mesh.positions.size()) return;
+    auto shorts = [&](size_t i) {
+        const auto& uv=mesh.uv[i];
+        return mesh.positions[i][0]<0.1f && uv[0]>=8.f/128 && uv[0]<=18.f/128 &&
+               uv[1]>=206.f/256 && uv[1]<=216.f/256;
+    };
+    const auto& indices=mesh.materials[0].indices;
+    size_t triangles=0;
+    for (size_t j=0;j<indices.size();j+=3) {
+        int count=0;
+        for (size_t k=j;k<j+3;++k) {
+            const size_t i=indices[k];
+            if (i>=mesh.uv.size() || mesh.uv[i][1]<25.f/256) return;
+            count+=shorts(i);
+        }
+        if (count==3) ++triangles;
+        else if (count) return;
+    }
+    if (triangles!=81) return;
+    for (auto i:indices) if (shorts(i)) mesh.uv[i][1]-=200.f/256;
+}
+
 void Model::preparePedestrian() {
     // Measure the largest visible mesh in clump space. The same skin geometry
     // can be attached at the root or at a rotated pelvis in mobile exports.
@@ -530,6 +557,7 @@ void Model::preparePedestrian() {
     const auto& body = *std::max_element(atomics.begin(), atomics.end(), [&](const Atomic& a, const Atomic& b) {
         return meshes[a.mesh].positions.size() < meshes[b.mesh].positions.size();
     });
+    separateShortsUV(meshes[body.mesh]);
     const auto& points = meshes[body.mesh].positions;
     if (points.empty()) return;
     Vec3 lo = points.front(), hi = lo;
