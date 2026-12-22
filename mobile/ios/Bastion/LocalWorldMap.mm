@@ -194,6 +194,7 @@ simd_float4x4 frameMatrix(const Axes& axes) {
         if (auto asset=_catalog->databaseTexture(dictionary,name); asset && asset->file.extension()==".dat") {
             try {
                 auto pixels=databaseImage(asset->read(32*1024*1024));
+                shadeDarkClothing(pixels,dictionary,name);
                 NSData *rgba=copied(pixels.pixels.data(),pixels.pixels.size()*sizeof(Color));
                 CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)rgba);
                 CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);

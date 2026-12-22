@@ -80,4 +80,24 @@ inline DatabaseImage databaseImage(const Bytes& bytes) {
     }
     return image;
 }
+
+// In the stock mobile atlases, large regions of clothing are encoded as
+// RGB zero. Lambert lighting cannot shade zero reflectance. Ease the darkest
+// values toward charcoal only in the garment tiles, before UIImage caching.
+inline void shadeDarkClothing(DatabaseImage& image, const std::string& dictionary,
+                              const std::string& name) {
+    if (dictionary!=name || image.width!=128 || image.height!=256 ||
+        image.pixels.size()!=128*256) return;
+    const bool suit=name=="somori";
+    if (!suit && name!="wmyro") return;
+    const unsigned width=suit ? 64 : 128, height=suit ? 176 : 128;
+    for (unsigned y=0;y<height;++y) for (unsigned x=0;x<width;++x) {
+        auto& p=image.pixels[y*image.width+x];
+        unsigned value=std::max({p[0],p[1],p[2]});
+        if (p[3]!=255 || value>=64) continue;
+        // A common offset preserves channel differences. Fade to zero at 64.
+        unsigned lift=(64-value)*3/8;
+        for (unsigned i=0;i<3;++i) p[i]=uint8_t(p[i]+lift);
+    }
+}
 } // namespace bastion::art
