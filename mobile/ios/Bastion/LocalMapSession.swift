@@ -274,6 +274,40 @@ final class LocalMapSession: ObservableObject {
         }
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    // Only the isolated upgrade test reads this stored ZIP member. No other
+    // entry (in particular the historical application) is ever extracted.
+    private nonisolated static func legacyPeace(in storage: GameCacheStorage, progress: Progress) async throws -> Opened? {
+        let map = GameCachePackage(
+            url: URL(string: "https://github.com/betjnldhuch/Bastion/releases/download/ios-peace-test-55efd01f/Bastion-Peace-iPhone-Test.zip")!,
+            bytes: 371_286_462, unpackedBytes: 612_666_049,
+            sha256: "29974f9a6b3c295b0cee11975c00736e3e23c37408285f5226343ad6e3dd3271")
+        let start: Int64 = 81_151_520
+        var request = URLRequest(url: map.url)
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        request.setValue("bytes=\(start)-\(start + map.bytes - 1)", forHTTPHeaderField: "Range")
+        let (file, response) = try await URLSession.shared.download(for: request)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let http = response as? HTTPURLResponse else { throw CacheTransferError.response }
+        let zip: URL
+        if http.statusCode == 206 {
+            zip = file
+        } else if http.statusCode == 200 {
+            // A redirect may drop Range. Map the response from disk, never into RAM as a whole.
+            let outer = try Data(contentsOf: file, options: .alwaysMapped)
+            guard outer.count == 452_438_185 else { throw CacheTransferError.response }
+            zip = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try outer[Int(start)..<Int(start + map.bytes)].write(to: zip, options: .withoutOverwriting)
+        } else {
+            throw CacheTransferError.response
+        }
+        defer { if zip != file { try? FileManager.default.removeItem(at: zip) } }
+        try map.verify(zip, progress: progress)
+        return try await index(.zip(zip), storage: storage, progress: progress,
+                               preserveCompleteMap: false)
+    }
+    #endif
+
     private nonisolated static func index(_ input: Input, storage: GameCacheStorage, progress: Progress,
                                           preserveCompleteMap: Bool, reusePeace: Bool = false, requireTextures: Bool = false,
                                           verifiedDigest: String? = nil) async throws -> Opened? {
@@ -292,6 +326,14 @@ final class LocalMapSession: ObservableObject {
         case .saved(let legacy):
             let existing = try storage.restore() ?? legacy.map(GameCacheStorage.Source.folder)
             guard let source = existing else {
+                #if DEBUG && targetEnvironment(simulator)
+                if reusePeace, let run = ProcessInfo.processInfo.environment["BASTION_UI_LEGACY_PEACE"],
+                   UUID(uuidString: run) != nil,
+                   run == ProcessInfo.processInfo.environment["BASTION_UI_RUN"],
+                   run == storage.root.deletingLastPathComponent().lastPathComponent {
+                    return try await legacyPeace(in: storage, progress: progress)
+                }
+                #endif
                 guard reusePeace else { return nil }
                 return try await storage.stageInstalledPeace { (id: UUID, folder: URL) -> Opened? in
                     if progress.isCancelled { throw CancellationError() }

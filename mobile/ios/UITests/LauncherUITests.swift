@@ -74,6 +74,60 @@ final class LauncherUITests: XCTestCase {
     }
 
     #if BASTION_FULL_CACHE
+    func testBasePeaceUpgradesInPlaceAndKeepsProfile() {
+        let world = #"""
+        {"nick":"Ivan_Petrov","skin":99,"heading":0,"x":1743,"y":-1862,"z":13.58,
+         "spawned":true,"virtualWorld":0,"interior":0,"sequence":1,"canMove":true,"messages":[],"nearby":[]}
+        """#
+        let app = openLauncherWithNickname(world: world)
+        let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "server.")).firstMatch
+        XCTAssertTrue(selected.isSelected)
+        let server = selected.identifier
+        let play = app.buttons["enterOnline"]
+        let update = app.buttons["launcher.downloadGameCache"]
+        let playable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND label == %@", "ИГРАТЬ"), object: play)
+        app.terminate()
+        app.launchEnvironment["BASTION_UI_LEGACY_PEACE"] = app.launchEnvironment["BASTION_UI_RUN"]
+        app.launch()
+        guard XCTWaiter.wait(for: [playable], timeout: 600) == .completed else {
+            capture("legacy-install-failure")
+            return XCTFail("Не установлена базовая карта")
+        }
+        XCTAssertTrue(update.waitForExistence(timeout: 10))
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "BASTION_UI_LEGACY_PEACE")
+        app.launch()
+        guard play.waitForExistence(timeout: 120), waitForTap(update) else {
+            capture("legacy-restore-failure")
+            return XCTFail("Не восстановлена карта с предложением обновить текстуры")
+        }
+        XCTAssertEqual(play.label, "ИГРАТЬ")
+        XCTAssertTrue(update.label.contains("Полные текстуры"))
+        XCTAssertTrue(app.buttons[server].isSelected)
+        XCTAssertEqual(app.textFields["nickname"].value as? String, "Ivan_Petrov")
+        capture("legacy-before-update")
+        update.tap()
+        let upgrade = app.alerts.firstMatch.buttons["Обновить и играть"]
+        guard waitForTap(upgrade) else { return XCTFail("Нет действия обновления с входом") }
+        upgrade.tap()
+        let scene = app.descendants(matching: .any)["onlineWorld3D"]
+        guard scene.waitForExistence(timeout: 600),
+              waitForTap(app.descendants(matching: .any)["onlineStick"], timeout: 60) else {
+            capture("legacy-upgrade-failure")
+            return XCTFail("Не открылась игра после обновления")
+        }
+        capture("legacy-upgraded")
+        app.terminate()
+        app.launch()
+        guard play.waitForExistence(timeout: 120) else { return XCTFail("Нет входа после перезапуска") }
+        XCTAssertEqual(play.label, "ИГРАТЬ")
+        XCTAssertFalse(update.exists)
+        XCTAssertTrue(app.buttons[server].isSelected)
+        XCTAssertEqual(app.textFields["nickname"].value as? String, "Ivan_Petrov")
+        capture("legacy-relaunch")
+    }
+
     func testStationWithDownloadedSkins() {
         defer { XCUIDevice.shared.orientation = .portrait }
         let snapshot = #"""
