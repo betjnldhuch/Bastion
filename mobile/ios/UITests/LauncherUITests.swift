@@ -74,12 +74,16 @@ final class LauncherUITests: XCTestCase {
     }
 
     #if BASTION_FULL_CACHE
-    func testBasePeaceUpgradesInPlaceAndKeepsProfile() {
-        let world = #"""
+    private var stationSnapshot: String { #"""
         {"nick":"Ivan_Petrov","skin":99,"heading":0,"x":1743,"y":-1862,"z":13.58,
-         "spawned":true,"virtualWorld":0,"interior":0,"sequence":1,"canMove":true,"messages":[],"nearby":[]}
+         "spawned":true,"virtualWorld":0,"interior":0,"sequence":1,"canMove":true,"messages":[],
+         "nearby":[{"id":1,"name":"Left_Player","skin":146,"heading":90,"x":1741,"y":-1859,"z":13.58},
+                   {"id":2,"name":"Right_Player","skin":228,"heading":180,"x":1745,"y":-1859,"z":13.58}]}
         """#
-        let app = openLauncherWithNickname(world: world)
+    }
+
+    func testBasePeaceUpgradesInPlaceAndKeepsProfile() {
+        let app = openLauncherWithNickname(world: stationSnapshot, checkSkins: true)
         let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "server.")).firstMatch
         XCTAssertTrue(selected.isSelected)
         let server = selected.identifier
@@ -117,7 +121,12 @@ final class LauncherUITests: XCTestCase {
             capture("legacy-upgrade-failure")
             return XCTFail("Не открылась игра после обновления")
         }
+        let rendered = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value BEGINSWITH %@", "station: 3 upright, level camera frames="),
+            object: scene)
+        let result = XCTWaiter.wait(for: [rendered], timeout: 60)
         capture("legacy-upgraded")
+        XCTAssertEqual(result, .completed, scene.value as? String ?? "Нет кадра с моделями")
         app.terminate()
         app.launch()
         guard play.waitForExistence(timeout: 120) else { return XCTFail("Нет входа после перезапуска") }
@@ -130,12 +139,7 @@ final class LauncherUITests: XCTestCase {
 
     func testStationWithDownloadedSkins() {
         defer { XCUIDevice.shared.orientation = .portrait }
-        let snapshot = #"""
-        {"nick":"Ivan_Petrov","skin":99,"heading":0,"x":1743,"y":-1862,"z":13.58,
-         "spawned":true,"virtualWorld":0,"interior":0,"sequence":1,"canMove":true,"messages":[],
-         "nearby":[{"id":1,"name":"Left_Player","skin":146,"heading":90,"x":1741,"y":-1859,"z":13.58},
-                   {"id":2,"name":"Right_Player","skin":228,"heading":180,"x":1745,"y":-1859,"z":13.58}]}
-        """#
+        let snapshot = stationSnapshot
         let app = openLauncherWithNickname(world: snapshot, checkSkins: true)
         let install = app.buttons["launcher.downloadGameCache"]
         guard install.waitForExistence(timeout: 12) else { return XCTFail("Нет загрузки Peace") }

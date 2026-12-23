@@ -54,7 +54,7 @@ jobs:
 
   build:
     runs-on: ${{ inputs.macos_runner || 'macos-26' }}
-    timeout-minutes: 65
+    timeout-minutes: ${{ inputs.full_cache && endsWith(inputs.macos_runner, '-intel') && 90 || 65 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -126,7 +126,7 @@ jobs:
         run: python3 bastion_simulator.py
 
       - name: Run launcher and enter the port
-        timeout-minutes: 46
+        timeout-minutes: ${{ inputs.full_cache && endsWith(inputs.macos_runner, '-intel') && 65 || 46 }}
         env:
           FULL_CACHE: ${{ inputs.full_cache }}
         working-directory: mobile/ios
