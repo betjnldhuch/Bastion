@@ -197,10 +197,10 @@ struct LauncherView: View {
         .background { LauncherBackdrop() }
         .task(id: monitoring) {
             guard monitoring else { return }
-            await store.refresh()
+            await store.refreshAndProbe()
             while !Task.isCancelled {
-                await store.probe()
                 do { try await Task.sleep(nanoseconds: ServerProbe.interval) } catch { return }
+                await store.probe()
             }
         }
         .task(id: store.selection) { await store.map.restore() }
@@ -373,8 +373,7 @@ struct LauncherView: View {
     }
 
     private func reload() async {
-        await store.refresh()
-        await store.probe()
+        await store.refreshAndProbe()
     }
 
     private func loadAddresses() {
@@ -845,9 +844,11 @@ private struct LauncherFooter: View {
                                 let received = map.downloadedBytes(package)
                                 actionTitle(received > 0 && received < package.bytes ? "ПРОДОЛЖИТЬ" : "УСТАНОВИТЬ")
                             }
-                            .accessibilityIdentifier("launcher.downloadGameCache")
+                            .accessibilityValue(Text(verbatim: destination))
+                                .accessibilityIdentifier("launcher.downloadGameCache")
                         case .play, .connect:
                             Button(action: requestEntry) { actionTitle(primary == .play ? "ИГРАТЬ" : "ВОЙТИ") }
+                                .accessibilityValue(Text(verbatim: destination))
                                 .accessibilityIdentifier("enterOnline")
                                 .accessibilityHint(Catalog.validNickname(name) ? "" : "Проверь ник перед входом")
                         }
@@ -867,9 +868,23 @@ private struct LauncherFooter: View {
         .padding(.horizontal, wide ? 14 : 0)
     }
 
+    private var destination: String {
+        store.current.map { server in
+            let endpoint = store.effectiveEndpoint(for: server)
+            return endpoint != server.endpoint || !store.servers.contains(server) ? endpoint.address : server.name
+        } ?? ""
+    }
+
     private func actionTitle(_ title: String) -> some View {
-        Text(title).font(Brand.title(wide ? 22 : 17)).foregroundStyle(.black)
-            .padding(.horizontal, 6).frame(width: wide ? 218 : 136, height: wide ? 60 : 52)
+        return VStack(spacing: 1) {
+            Text(title).font(Brand.title(wide ? 22 : 17))
+            Text(verbatim: destination).font(.system(size: wide ? 13 : 11, weight: .semibold))
+                .lineLimit(1).truncationMode(.middle)
+        }
+        .foregroundStyle(.black)
+        .padding(.horizontal, 6).frame(width: wide ? 218 : 136, height: wide ? 60 : 52)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
     }
 
     private func cacheSize(_ package: GameCachePackage) -> some View {

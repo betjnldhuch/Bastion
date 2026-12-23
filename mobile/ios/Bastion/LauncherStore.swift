@@ -246,13 +246,22 @@ final class LauncherStore: ObservableObject {
         #endif
     }
 
-    func refresh() async {
-        guard !useTestCatalog, !updating else { return }
+    func refreshAndProbe() async {
+        guard !useTestCatalog else { return }
+        results = results.mapValues { sample in
+            var current = sample
+            current.expireSample()
+            return current
+        }
+        guard !updating else { await probe(); return }
         updating = true
         defer { updating = false }
-        async let serverResult = refreshServers()
         async let newsResult = refreshNews()
-        let (fetchedServers, fetchedNews) = await (serverResult, newsResult)
+        let fetchedServers = await refreshServers()
+        guard !Task.isCancelled else { return }
+        // Probe the reconciled addresses without waiting for the news feed.
+        await probe()
+        let fetchedNews = await newsResult
         guard !Task.isCancelled else { return }
         catalogNotice = fetchedServers && fetchedNews ? nil : "Часть данных показана из сохранённой копии."
     }

@@ -173,7 +173,21 @@ struct ServerQueryStatus {
 
     private var lastSuccess: TimeInterval?
 
-    mutating func begin() {
+    private func recent(_ now: TimeInterval) -> Bool {
+        guard let lastSuccess else { return false }
+        return (0...25).contains(now - lastSuccess)
+    }
+
+    mutating func expireSample(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard !recent(now) else { return }
+        switch state {
+        case .received, .previous: state = .checking
+        default: break
+        }
+    }
+
+    mutating func begin(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        expireSample(now: now)
         if state == .idle || state == .noReply { state = .checking }
     }
 
@@ -183,8 +197,7 @@ struct ServerQueryStatus {
             requiresPassword = info.hasPassword
             lastSuccess = now
             state = .received(info)
-        } else if case let .received(old) = state, let lastSuccess,
-                  (0...25).contains(now - lastSuccess) {
+        } else if case let .received(old) = state, recent(now) {
             state = .previous(old)
         } else {
             state = .noReply
