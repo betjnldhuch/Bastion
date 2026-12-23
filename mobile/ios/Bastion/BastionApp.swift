@@ -130,7 +130,7 @@ struct RegionLoadingView: View {
                     .frame(minHeight: 44).padding(.horizontal, 12)
             }
             .foregroundStyle(.white).background(Brand.panel, in: RoundedRectangle(cornerRadius: 10))
-            .accessibilityIdentifier("onlineMenu").padding(12)
+            .accessibilityIdentifier("loadingRegionMenu").padding(12)
         }
     }
 }

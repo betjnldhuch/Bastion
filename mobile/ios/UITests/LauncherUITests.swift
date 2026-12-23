@@ -165,10 +165,12 @@ final class LauncherUITests: XCTestCase {
             capture("cache-install-failure")
             return XCTFail("После загрузки не открылась сцена вокзала")
         }
-        // Both the loading overlay and the playable HUD offer Menu.
-        // Wait for the in-world joystick before checking the overlay.
-        guard waitForTap(app.buttons["onlineMenu"], timeout: 60),
-              waitForTap(app.descendants(matching: .any)["onlineStick"], timeout: 60) else {
+        // A menu exists during loading too. Do not query its hit point while
+        // SwiftUI is replacing the overlay with the playable controls.
+        let playableStick = app.descendants(matching: .any)["onlineStick"]
+        guard playableStick.waitForExistence(timeout: 60),
+              waitForTap(playableStick, timeout: 60),
+              waitForTap(app.buttons["onlineMenu"], timeout: 60) else {
             capture("station-loading-timeout")
             return XCTFail("Управление не появилось после загрузки окружения")
         }
