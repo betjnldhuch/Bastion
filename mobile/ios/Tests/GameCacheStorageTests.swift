@@ -3,6 +3,38 @@ import XCTest
 @testable import BastionCore
 
 final class GameCacheStorageTests: XCTestCase {
+    #if canImport(CryptoKit)
+    func testIntegrityChecksContentsMissingFilesAndCancellation() throws {
+        let root = try store().root
+        let folder = root.appendingPathComponent("texdb")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let first = folder.appendingPathComponent("body.txd")
+        let second = root.appendingPathComponent("city.img")
+        try Data([1, 2]).write(to: first)
+        try Data([3]).write(to: second)
+        let progress = Progress(totalUnitCount: -1)
+        XCTAssertNil(try CacheIntegrity.check(in: root, progress: progress))
+        try CacheIntegrity.record(in: root, progress: progress)
+        XCTAssertEqual(try CacheIntegrity.check(in: root, progress: progress), 2)
+        try Data([2, 1]).write(to: first)
+        try FileManager.default.removeItem(at: second)
+        XCTAssertThrowsError(try CacheIntegrity.check(in: root, progress: progress)) { error in
+            XCTAssertEqual((error as? CacheIntegrity.Damage)?.names, ["city.img", "texdb/body.txd"])
+        }
+        XCTAssertThrowsError(try CacheIntegrity.record(in: root, progress: progress))
+        progress.cancel()
+        XCTAssertThrowsError(try CacheIntegrity.check(in: root, progress: progress)) { error in
+            XCTAssertTrue(error is CancellationError)
+        }
+    }
+
+    func testIntegrityRejectsLinkedContent() throws {
+        let root = try store().root
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("loop"), withDestinationURL: root)
+        XCTAssertThrowsError(try CacheIntegrity.record(in: root, progress: Progress(totalUnitCount: -1)))
+    }
+    #endif
+
     private func store() throws -> GameCacheStorage {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }

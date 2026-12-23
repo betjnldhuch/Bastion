@@ -169,3 +169,79 @@ struct GameCacheStorage {
         }
     }
 }
+
+#if canImport(CryptoKit)
+import CryptoKit
+
+/// Local installation baseline. Only generated in a newly extracted private directory.
+/// Never follow a path supplied by a manifest or write to a user-selected folder.
+enum CacheIntegrity {
+    private static let marker = ".bastion-sha256-v1.json"
+
+    struct Damage: LocalizedError {
+        let names: [String]
+        var errorDescription: String? {
+            let sample = names.prefix(3).joined(separator: ", ")
+            return "Изменены или отсутствуют файлы: \(names.count). \(sample). Переустанови кэш из каталога или исходного ZIP."
+        }
+    }
+
+    static func record(in root: URL, progress: Progress) throws {
+        let target = root.appendingPathComponent(marker)
+        let hashes = try scan(root, progress: progress)
+        guard !hashes.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        try JSONEncoder().encode(hashes).write(to: target, options: .withoutOverwriting)
+    }
+
+    static func check(in root: URL, progress: Progress) throws -> Int? {
+        let target = root.appendingPathComponent(marker)
+        guard FileManager.default.fileExists(atPath: target.path) else { return nil }
+        let values = try target.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isSymbolicLink == false, values.isRegularFile == true,
+              let size = values.fileSize, size <= 32 * 1024 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
+        let expected = try JSONDecoder().decode([String: Data].self, from: Data(contentsOf: target))
+        guard !expected.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        let current = try scan(root, progress: progress)
+        let bad = expected.keys.filter { current[$0] != expected[$0] }.sorted()
+        if !bad.isEmpty { throw Damage(names: bad) }
+        return expected.count
+    }
+
+    private static func scan(_ root: URL, progress: Progress) throws -> [String: Data] {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+        var result = [String: Data]()
+        func walk(_ folder: URL, prefix: String) throws {
+            if progress.isCancelled { throw CancellationError() }
+            guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) {
+                if progress.isCancelled { throw CancellationError() }
+                let name = prefix + file.lastPathComponent
+                let values = try file.resourceValues(forKeys: keys)
+                guard values.isSymbolicLink == false else { throw CocoaError(.fileReadCorruptFile) }
+                if name == marker { continue }
+                if values.isDirectory == true {
+                    try walk(file, prefix: name + "/")
+                } else {
+                    guard values.isRegularFile == true else { throw CocoaError(.fileReadCorruptFile) }
+                    result[name] = try digest(file, progress: progress)
+                }
+            }
+        }
+        try walk(root, prefix: "")
+        return result
+    }
+
+    private static func digest(_ url: URL, progress: Progress) throws -> Data {
+        let input = try FileHandle(forReadingFrom: url)
+        defer { try? input.close() }
+        var hash = SHA256()
+        while let data = try input.read(upToCount: 1024 * 1024), !data.isEmpty {
+            if progress.isCancelled { throw CancellationError() }
+            hash.update(data: data)
+        }
+        return Data(hash.finalize())
+    }
+}
+#endif

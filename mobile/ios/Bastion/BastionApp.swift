@@ -604,6 +604,7 @@ private struct RecheckButton: View {
     @ObservedObject var map: LocalMapSession
     var body: some View {
         Button("Проверить файлы заново") { Task { await map.restore(recheck: true) } }
+            .accessibilityIdentifier("verifyInstalledCache")
             .disabled(map.opening || map.assets == nil)
     }
 }
@@ -678,7 +679,10 @@ private struct LauncherFooter: View {
     }
 
     private var name: String { nickname.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var primary: LauncherAction { .primary(assets: map.assets, package: map.package) }
+    private var primary: LauncherAction {
+        if map.damaged, let package = map.package { return .install(package) }
+        return .primary(assets: map.assets, package: map.package)
+    }
     private var editingOnly: Bool { compact && editingNick }
 
     @ViewBuilder private var nicknameHelp: some View {
@@ -842,7 +846,7 @@ private struct LauncherFooter: View {
                                 confirm(candidate)
                             } label: {
                                 let received = map.downloadedBytes(package)
-                                actionTitle(received > 0 && received < package.bytes ? "ПРОДОЛЖИТЬ" : "УСТАНОВИТЬ")
+                                actionTitle(received > 0 && received < package.bytes ? "ПРОДОЛЖИТЬ" : (map.damaged ? "ВОССТАНОВИТЬ" : "УСТАНОВИТЬ"))
                             }
                             .accessibilityValue(Text(verbatim: destination))
                                 .accessibilityIdentifier("launcher.downloadGameCache")
@@ -1123,14 +1127,17 @@ struct MapFilesButton: View {
             if map.opening {
                 if details { MapInstallStatus(map: map, cancelID: identifier("cancelGameInstall")) }
             } else {
-                if map.assets?.ready == true {
+                if map.damaged {
+                    Label("Повреждены файлы кэша", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                } else if map.assets?.ready == true {
                     Label("Карта подключена", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     if map.assets?.readyWithTextures == true {
                         Text("Текстуры интерьеров и транспорта подключены.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                if details, let package = map.offeredDownload {
+                if details, !map.damaged, let package = map.offeredDownload {
                     let received = map.downloadedBytes(package)
                     Button {
                         errorText = ""
@@ -1152,9 +1159,9 @@ struct MapFilesButton: View {
                 }
                 if let package = map.package {
                     let received = map.downloadedBytes(package)
-                    if map.offeredDownload == nil && (location == .settings || received > 0) {
+                    if (map.offeredDownload == nil || map.damaged) && (location == .settings || received > 0) {
                         Button(received > 0 ? "Продолжить переустановку · \(package.sizeLabel(received: received))"
-                                            : "Переустановить кэш из каталога") { reinstall = package }
+                                            : (map.damaged ? "Восстановить кэш из каталога" : "Переустановить кэш из каталога")) { reinstall = package }
                             .accessibilityIdentifier(identifier("reinstallCache"))
                     }
                     if location == .settings && received > 0 {

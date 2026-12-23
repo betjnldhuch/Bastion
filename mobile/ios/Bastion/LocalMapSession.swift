@@ -76,6 +76,7 @@ final class LocalMapSession: ObservableObject {
     @Published private(set) var message = ""
     @Published private(set) var opening = false
     @Published private(set) var hasError = false
+    @Published private(set) var damaged = false
     @Published private(set) var models: [StreamedModel: SCNNode] = [:]
     private var reader: LocalMapReader?
     private var selection = UUID()
@@ -113,7 +114,7 @@ final class LocalMapSession: ObservableObject {
 
     func restore(recheck: Bool = false) async {
         guard !opening, !restored || recheck else { return }
-        await load(.saved(LauncherProfile.defaults.data(forKey: bookmarkKey)))
+        await load(.saved(LauncherProfile.defaults.data(forKey: bookmarkKey), recheck))
         if reader == nil, let folder = Bundle.main.url(forResource: "BastionGameCache", withExtension: nil) {
             await load(.bundled(folder))
         }
@@ -125,7 +126,7 @@ final class LocalMapSession: ObservableObject {
     }
 
     var offeredDownload: GameCachePackage? {
-        guard let package, package.shouldOffer(assets: assets, installedDigest: installedDigest) else { return nil }
+        guard let package, damaged || package.shouldOffer(assets: assets, installedDigest: installedDigest) else { return nil }
         return package
     }
 
@@ -155,7 +156,7 @@ final class LocalMapSession: ObservableObject {
     }
 
     private enum Input: Sendable {
-        case saved(Data?), bundled(URL), folder(URL), zip(URL), remote(GameCachePackage)
+        case saved(Data?, Bool), bundled(URL), folder(URL), zip(URL), remote(GameCachePackage)
     }
 
     private struct Opened {
@@ -246,6 +247,7 @@ final class LocalMapSession: ObservableObject {
             releaseScene()
             reader = opened.reader
             outcome = .installed
+            damaged = false
             installedDigest = opened.digest
             assets = opened.assets
             version += 1
@@ -269,7 +271,8 @@ final class LocalMapSession: ObservableObject {
             if case .remote(let package) = input, downloadedBytes(package) == package.bytes {
                 message += " ZIP сохранён. Повтори установку без скачивания."
             }
-            if reader != nil { message += " Осталась прежняя карта." }
+            if error is CacheIntegrity.Damage { damaged = true }
+            else if reader != nil { message += " Осталась прежняя карта." }
             outcome = installControl.stopped || progress.isCancelled || error is CancellationError ? .cancelled : .failed(message)
         }
     }
@@ -323,7 +326,7 @@ final class LocalMapSession: ObservableObject {
         switch input {
         case .remote:
             throw CacheTransferError.response
-        case .saved(let legacy):
+        case .saved(let legacy, let recheck):
             let existing = try storage.restore() ?? legacy.map(GameCacheStorage.Source.folder)
             guard let source = existing else {
                 #if DEBUG && targetEnvironment(simulator)
@@ -337,6 +340,9 @@ final class LocalMapSession: ObservableObject {
                 guard reusePeace else { return nil }
                 return try await storage.stageInstalledPeace { (id: UUID, folder: URL) -> Opened? in
                     if progress.isCancelled { throw CancellationError() }
+                    do { _ = try CacheIntegrity.check(in: folder, progress: progress) }
+                    catch is CancellationError { throw CancellationError() }
+                    catch { return nil }
                     guard let reader = try? LocalMapReader(folder) else { return nil }
                     let assets = await reader.assets
                     if progress.isCancelled { throw CancellationError() }
@@ -350,13 +356,21 @@ final class LocalMapSession: ObservableObject {
             case .archive(let id, let savedDigest):
                 digest = savedDigest
                 url = storage.directory(id)
-                label = "Установленная карта"
+                if recheck {
+                    if let count = try CacheIntegrity.check(in: url, progress: progress) {
+                        label = "Сверка SHA-256 пройдена · файлов: \(count)"
+                    } else {
+                        label = "Проверена структура карты. Для сверки содержимого установи кэш заново из ZIP или каталога"
+                    }
+                } else {
+                    label = "Установленная карта"
+                }
             case .folder(let bookmark):
                 var stale = false
                 url = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil,
                               bookmarkDataIsStale: &stale)
                 saveBookmark = stale || legacy != nil
-                label = "Карта из папки"
+                label = recheck ? "Проверена только структура карты из папки" : "Карта из папки"
             }
         case .bundled(let folder):
             url = folder
@@ -387,6 +401,10 @@ final class LocalMapSession: ObservableObject {
             throw NSError(domain: "Bastion.Cache", code: 3, userInfo: [
                 NSLocalizedDescriptionKey: "Не удалось подключить текстуры интерьеров и транспорта."
             ])
+        }
+        if staged != nil {
+            try CacheIntegrity.record(in: url, progress: progress)
+            if progress.isCancelled { throw CancellationError() }
         }
         if saveBookmark {
             record = .folder(try url.bookmarkData(options: [.minimalBookmark],

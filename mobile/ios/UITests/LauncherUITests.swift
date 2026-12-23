@@ -135,6 +135,19 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(app.buttons[server].isSelected)
         XCTAssertEqual(app.textFields["nickname"].value as? String, "Ivan_Petrov")
         capture("legacy-relaunch")
+        app.buttons["openSettings"].tap()
+        let files = app.buttons["settings.files"]
+        for _ in 0..<4 where !files.isHittable { app.swipeUp() }
+        guard waitForTap(files) else { return XCTFail("Нет управления файлами") }
+        files.tap()
+        let verify = app.buttons["verifyInstalledCache"]
+        XCTAssertTrue(verify.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !verify.isHittable { app.swipeUp() }
+        guard waitForTap(verify) else { return XCTFail("Нет проверки установленной карты") }
+        verify.tap()
+        let report = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Сверка SHA-256 пройдена")).firstMatch
+        XCTAssertTrue(report.waitForExistence(timeout: 180))
+        capture("legacy-integrity")
     }
 
     func testStationWithDownloadedSkins() {
