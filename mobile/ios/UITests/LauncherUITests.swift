@@ -1281,7 +1281,14 @@ final class LauncherUITests: XCTestCase {
         app.buttons["Отдалить"].tap()
         XCTAssertEqual(span.label, "160 м")
         XCTAssertTrue(app.buttons["Показать гоночную точку"].isSelected)
-        app.buttons["resumeOnline"].tap()
+        let closeMap = app.buttons["resumeOnline"]
+        XCTAssertGreaterThanOrEqual(closeMap.frame.height, 44)
+        closeMap.tap()
+        guard menu.waitForExistence(timeout: 6) else {
+            capture("map-return-missed")
+            return XCTFail("Карта не закрылась с первого нажатия")
+        }
+        XCTAssertFalse(canvas.exists)
         let destination = app.descendants(matching: .any)["radarDestination"]
         XCTAssertTrue(destination.waitForExistence(timeout: 6))
         XCTAssertEqual(destination.label, "Гоночная точка · В зоне")

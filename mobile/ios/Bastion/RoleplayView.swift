@@ -525,6 +525,11 @@ struct RoleplayView: View {
             session.state?.dialog == nil && panel == .world
     }
 
+    private var mapVisible: Bool {
+        panel == .map && session.recovery == .playing &&
+            session.state?.spawned == true && session.state?.dialog == nil
+    }
+
     private var loadingRegion: Bool {
         MapRegionKey.needsLoading(MapRegionKey(session.state), installed: localMap.assets != nil,
                                   loaded: localMap.region == nil ? nil : localMap.regionKey)
@@ -720,7 +725,7 @@ struct RoleplayView: View {
                         }.font(.subheadline).padding().frame(maxWidth: 600)
                             .frame(maxWidth: .infinity)
                     }
-                case .map: WorldMapView(world: world, guidance: $guidance)
+                case .map: WorldMapView(world: world, guidance: $guidance) { panel = .world }
                 case .chat:
                     GameChat(session: session, composition: $chat) {
                         if panel == .chat { panel = .world }
@@ -739,7 +744,7 @@ struct RoleplayView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar(inGame ? .hidden : .visible, for: .navigationBar)
+            .toolbar((inGame || mapVisible) ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if session.state == nil {
@@ -764,7 +769,7 @@ struct RoleplayView: View {
                         }
                         .id(showingWeb)
                     }
-                } else if session.recovery == .playing && session.state?.spawned == true && session.state?.dialog == nil && panel != .world {
+                } else if session.recovery == .playing && session.state?.spawned == true && session.state?.dialog == nil && panel != .world && panel != .map {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("К игре") { panel = .world }.accessibilityIdentifier("resumeOnline")
                     }
@@ -2360,11 +2365,37 @@ private struct WorldMapView: View {
     let world: WorldSnapshot
     @Binding var guidance: MapGuidance?
 
+    let resume: () -> Void
+
     var body: some View {
-        // Interior coordinates and outdoor coordinates are different spaces.
-        // Discard both the camera and any active gesture when switching spaces.
-        InteractiveWorldMap(world: world, guidance: $guidance)
-            .id(world.usesOutdoorMap).id(world.virtualWorld)
+        VStack(spacing: 0) {
+            // Reserve a stable tap target even as the route title changes.
+            HStack(spacing: 8) {
+                if let target = guidance?.active(in: world),
+                   let distance = target.waypoint(in: world)?.distance(from: world) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(target.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(target.checkpointData(in: world)?.inside == true ? "В зоне" : String(format: "%.0f м", distance))
+                            .font(.caption.monospacedDigit()).foregroundStyle(target.color)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("mapTargetInfo")
+                } else {
+                    Text("Карта").font(.headline)
+                }
+                Spacer(minLength: 0)
+                Button(action: resume) {
+                    Text("К игре").font(.headline).lineLimit(1)
+                        .frame(minWidth: 96, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(Brand.orange)
+                .fixedSize().accessibilityIdentifier("resumeOnline")
+            }
+            .padding(.horizontal, 12).background(Color(uiColor: .systemBackground))
+            // Interior and outdoor coordinates require separate gesture state.
+            InteractiveWorldMap(world: world, guidance: $guidance)
+                .id(world.usesOutdoorMap).id(world.virtualWorld)
+        }
     }
 }
 
@@ -2447,19 +2478,6 @@ private struct InteractiveWorldMap: View {
             if let target = guidance?.active(in: world) { focus = .route(target) }
         }
         .onChange(of: targets) { _ in focus.removeMissingTarget(in: world) }
-        .toolbar {
-            if let target = guidance?.active(in: world), let distance = target.waypoint(in: world)?.distance(from: world) {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text(target.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                        Text(target.checkpointData(in: world)?.inside == true ? "В зоне" : String(format: "%.0f м", distance))
-                            .font(.caption.monospacedDigit()).foregroundStyle(target.color)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("mapTargetInfo")
-                }
-            }
-        }
         .onDisappear { detail = nil }
     }
 
