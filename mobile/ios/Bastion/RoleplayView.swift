@@ -829,7 +829,14 @@ struct RoleplayView: View {
             }
             .task(id: modelRequest) { [modelRequest] in await localMap.showModels(modelRequest.models) }
             .task(id: MapRequest(version: localMap.version, region: MapRegionKey(session.state))) {
-                await localMap.show(MapRegionKey(session.state))
+                await localMap.show(MapRegionKey(session.state)) { node in
+                    guard let view = freeCamera.view else { return }
+                    // The renderer prepares textures and geometry asynchronously.
+                    // A failed prewarm still allows SceneKit's normal lazy upload.
+                    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                        view.prepare([node], withCompletionHandler: { _ in done.resume() })
+                    }
+                }
             }
             .onChange(of: guidance?.active(in: session.state)) { target in
                 if target == nil { guidance = nil }
@@ -2895,7 +2902,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         view.backgroundColor = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
         rendering.apply(to: view)
         view.allowsCameraControl = !followCamera
-        if !followCamera { freeCamera.view = view }
+        freeCamera.view = view
         view.defaultCameraController.interactionMode = .orbitTurntable
         view.defaultCameraController.target = SCNVector3(0, 0, 0)
         view.accessibilityLabel = "Игроки, транспорт и цели на трёхмерной схеме"

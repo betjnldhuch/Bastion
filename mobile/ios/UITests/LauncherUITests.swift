@@ -810,7 +810,18 @@ final class LauncherUITests: XCTestCase {
         guard page.waitForExistence(timeout: 12) else { return XCTFail("Не включён крупный шрифт") }
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "server.")).firstMatch
         guard card.waitForExistence(timeout: 8) else { return XCTFail("Нет карточки сервера") }
-        XCTAssertTrue(card.isHittable)
+        // After a rotation the accessibility hit-point query can return (-1,-1)
+        // for every element. Exercise real taps and assert their effects.
+        func tapVisible(_ element: XCUIElement) {
+            let frame = element.frame
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            XCTAssertTrue(app.frame.contains(center))
+            XCTAssertTrue(element.isEnabled)
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(page.frame.contains(CGPoint(x: card.frame.midX, y: card.frame.midY)))
+        tapVisible(card)
+        XCTAssertTrue(card.isSelected)
         capture("large-server")
         let download = app.buttons["launcher.downloadGameCache"]
         // XCUITest cannot calculate a hit point for fully clipped elements.
@@ -829,23 +840,27 @@ final class LauncherUITests: XCTestCase {
             return false
         }
         guard reveal(download) else { return XCTFail("Не видна кнопка установки") }
-        XCTAssertTrue(download.isHittable)
-        XCTAssertTrue(app.buttons["openSettings"].isHittable)
+        XCTAssertGreaterThanOrEqual(download.frame.height, 68)
         capture("large-install")
-        download.tap()
+        tapVisible(download)
         let cancel = app.alerts.firstMatch.buttons["Отменить"]
         guard cancel.waitForExistence(timeout: 6) else { return XCTFail("Нет подтверждения установки") }
         cancel.tap()
-        app.buttons["openSettings"].tap()
+        tapVisible(app.buttons["openSettings"])
         let quality = app.buttons["Качество графики, Среднее"]
         guard quality.waitForExistence(timeout: 6) else { return XCTFail("Нет настроек качества") }
         guard reveal(quality) else { return XCTFail("Не видны настройки графики") }
-        XCTAssertTrue(quality.isHittable)
-        XCTAssertTrue(app.buttons["closeSettings"].isHittable)
+        let low = app.buttons["Качество графики, Низкое"]
+        tapVisible(low)
+        XCTAssertTrue(low.isSelected)
+        tapVisible(quality)
+        XCTAssertTrue(quality.isSelected)
         capture("large-settings")
-        app.buttons["closeSettings"].tap()
+        tapVisible(app.buttons["closeSettings"])
         XCTAssertTrue(card.waitForExistence(timeout: 6))
-        XCTAssertTrue(card.isHittable)
+        XCTAssertTrue(page.frame.contains(CGPoint(x: card.frame.midX, y: card.frame.midY)))
+        tapVisible(card)
+        XCTAssertTrue(card.isSelected)
     }
 
     func testEntryWithEmptyNicknameFocusesFieldAndWaitsForConfirmation() {

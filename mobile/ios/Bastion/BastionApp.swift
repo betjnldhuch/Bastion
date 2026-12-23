@@ -166,7 +166,7 @@ struct LauncherView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             if settings { options }
-                            else { banner(height: 76) }
+                            else if bounds.size.height >= 500 { banner(height: 76) }
                             servers(compact: false)
                             footer(wide: false, compact: false)
                             if !settings { news }
@@ -886,7 +886,11 @@ private struct LauncherFooter: View {
                 .lineLimit(1).truncationMode(.middle)
         }
         .foregroundStyle(.black)
-        .padding(.horizontal, 6).frame(width: wide ? 218 : 136, height: wide ? 60 : 52)
+        .padding(.horizontal, 6)
+        .frame(width: typeSize.isAccessibilitySize ? nil : (wide ? 218 : 136))
+        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+               minHeight: typeSize.isAccessibilitySize ? 68 : (wide ? 60 : 52))
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
     }

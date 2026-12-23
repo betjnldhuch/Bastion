@@ -446,7 +446,7 @@ final class LocalMapSession: ObservableObject {
         regionKey = nil
     }
 
-    func show(_ key: MapRegionKey?) async {
+    func show(_ key: MapRegionKey?, prepare: @MainActor (SCNNode) async -> Void) async {
         guard let key, let reader else { region = nil; regionKey = nil; return }
         if regionKey == key { return }
         let current = selection
@@ -454,6 +454,13 @@ final class LocalMapSession: ObservableObject {
             let built = try await reader.region(key)
             try Task.checkCancellation()
             guard current == selection else { return }
+            // Keep the previous overlapping cell interactive while streaming.
+            // On spawn or teleport hold the loading overlay until prewarming ends.
+            if built.drawn > 0 && (regionKey.map { !key.overlaps($0) } ?? true) {
+                await prepare(built.node)
+                try Task.checkCancellation()
+                guard current == selection else { return }
+            }
             region = built
             regionKey = key
         } catch { return }
