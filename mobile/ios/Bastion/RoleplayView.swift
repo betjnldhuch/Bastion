@@ -1248,7 +1248,7 @@ struct RoleplayView: View {
             // The renderer prepares textures and geometry asynchronously.
             // A failed prewarm still allows SceneKit's normal lazy upload.
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-                view.prepare([node], withCompletionHandler: { _ in done.resume() })
+                view.prepare([node], completionHandler: { _ in done.resume() })
             }
         }
     }
