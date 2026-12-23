@@ -738,13 +738,14 @@ struct RoleplayView: View {
             .toolbar(inGame ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if panel == .settings {
+                    if session.state == nil {
+                        Button("Выйти") { dismiss() }
+                    } else if session.recovery != .playing || session.state?.spawned != true ||
+                                (panel == .menu && session.state?.dialog == nil) {
+                        Button("Отключиться", role: .destructive) { confirmLeave = true }
+                            .accessibilityIdentifier("disconnectOnline")
+                    } else if panel == .settings && session.state?.dialog == nil {
                         Button("Меню") { panel = .menu }.accessibilityIdentifier("settingsToMenu")
-                    } else {
-                        Button("Выйти") {
-                            if session.state == nil { dismiss() }
-                            else { confirmLeave = true }
-                        }
                     }
                 }
                 if session.recovery == .playing, let dialog = session.state?.dialog, SharedDialogPayload.canPresent(dialog) {

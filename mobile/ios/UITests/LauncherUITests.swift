@@ -1144,11 +1144,11 @@ final class LauncherUITests: XCTestCase {
         app.buttons["chatKey_ж"].tap()
         XCTAssertEqual(input.value as? String, "Ёж")
         XCTAssertEqual(app.staticTexts["chatCount"].label, "2/128")
-        app.buttons["Выйти"].tap()
-        let leavePrompt = app.alerts["Выйти в лаунчер?"]
-        XCTAssertTrue(leavePrompt.waitForExistence(timeout: 4))
-        XCTAssertTrue(leavePrompt.buttons["Отключиться"].exists)
-        leavePrompt.buttons["Остаться"].tap()
+        XCTAssertFalse(app.buttons["Выйти"].exists)
+        XCTAssertFalse(app.buttons["disconnectOnline"].exists)
+        app.buttons["resumeOnline"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 6))
+        app.buttons["onlineChat"].tap()
         XCTAssertTrue(input.waitForExistence(timeout: 4))
         XCTAssertEqual(input.value as? String, "Ёж")
         capture("chat-russian")
@@ -1280,6 +1280,12 @@ final class LauncherUITests: XCTestCase {
             return XCTFail("Меню после возврата с карты не открылось")
         }
         XCTAssertTrue(app.buttons["rpShortcut_gps"].exists)
+        app.buttons["disconnectOnline"].tap()
+        let leavePrompt = app.alerts["Выйти в лаунчер?"]
+        XCTAssertTrue(leavePrompt.waitForExistence(timeout: 4))
+        XCTAssertTrue(leavePrompt.buttons["Отключиться"].exists)
+        leavePrompt.buttons["Остаться"].tap()
+        XCTAssertTrue(app.buttons["resumeOnline"].waitForExistence(timeout: 5))
         capture("world-menu")
         let settings = app.buttons["onlineSettings"]
         guard settings.waitForExistence(timeout: 5), settings.isHittable else {
