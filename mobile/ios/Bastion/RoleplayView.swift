@@ -679,58 +679,62 @@ struct RoleplayView: View {
         }.accessibilityIdentifier(target == .checkpoint ? "onlineCheckpoint" : "onlineRaceCheckpoint")
     }
 
+    private var sessionContent: some View {
+        ZStack {
+            // Keep the viewport mounted for server dialogs as well as local
+            // panels. Login, recovery and leaving the world release it.
+            if let world = session.state, world.spawned, !session.recovery.pending {
+                viewport(world)
+                if !inGame { Color(uiColor: .systemBackground).ignoresSafeArea() }
+            }
+            if session.recovery.pending {
+                VStack(spacing: 12) {
+                    ProgressView("Проверяем соединение с сервером…")
+                    if !session.message.isEmpty {
+                        Text(session.message).font(.footnote).foregroundStyle(.orange)
+                    }
+                }.padding().accessibilityIdentifier("resumingOnline")
+            } else if let dialog = session.state?.dialog {
+                serverDialog(dialog).id(dialog.revision)
+            } else if let world = session.state, world.spawned {
+                switch panel {
+                case .world:
+                    if loadingRegion {
+                        RegionLoadingView { panel = .menu }
+                            .onAppear {
+                                session.invalidateLayoutTouches()
+                                resetControls(keepFeedback: true)
+                                dragStart = nil
+                                pinchTookOver = false
+                            }
+                    } else {
+                        playfield(world)
+                    }
+                case .menu: menu
+                case .settings:
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            GamePreferences()
+                            Toggle("Камера за персонажем", isOn: $followCamera)
+                            Toggle("Окна Android / ПК", isOn: $sharedDialogs)
+                        }.font(.subheadline).padding().frame(maxWidth: 600)
+                            .frame(maxWidth: .infinity)
+                    }
+                case .map: WorldMapView(world: world, guidance: $guidance)
+                case .chat:
+                    GameChat(session: session, composition: $chat) {
+                        if panel == .chat { panel = .world }
+                    }
+                }
+            } else {
+                menu
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            ZStack {
-                // Keep the viewport mounted for server dialogs as well as local
-                // panels. Login, recovery and leaving the world release it.
-                if let world = session.state, world.spawned, !session.recovery.pending {
-                    viewport(world)
-                    if !inGame { Color(uiColor: .systemBackground).ignoresSafeArea() }
-                }
-                if session.recovery.pending {
-                    VStack(spacing: 12) {
-                        ProgressView("Проверяем соединение с сервером…")
-                        if !session.message.isEmpty {
-                            Text(session.message).font(.footnote).foregroundStyle(.orange)
-                        }
-                    }.padding().accessibilityIdentifier("resumingOnline")
-                } else if let dialog = session.state?.dialog {
-                    serverDialog(dialog).id(dialog.revision)
-                } else if let world = session.state, world.spawned {
-                    switch panel {
-                    case .world:
-                        if loadingRegion {
-                            RegionLoadingView { panel = .menu }
-                                .onAppear {
-                                    session.invalidateLayoutTouches()
-                                    resetControls(keepFeedback: true)
-                                    dragStart = nil
-                                    pinchTookOver = false
-                                }
-                        } else {
-                            playfield(world)
-                        }
-                    case .menu: menu
-                    case .settings:
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 12) {
-                                GamePreferences()
-                                Toggle("Камера за персонажем", isOn: $followCamera)
-                                Toggle("Окна Android / ПК", isOn: $sharedDialogs)
-                            }.font(.subheadline).padding().frame(maxWidth: 600)
-                                .frame(maxWidth: .infinity)
-                        }
-                    case .map: WorldMapView(world: world, guidance: $guidance)
-                    case .chat:
-                        GameChat(session: session, composition: $chat) {
-                            if panel == .chat { panel = .world }
-                        }
-                    }
-                } else {
-                    menu
-                }
-            }
+            sessionContent
             .navigationTitle(panel == .map ? "Карта" : panel == .chat ? "Чат" : panel == .settings ? "Настройки" : "Bastion RP")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
@@ -829,14 +833,7 @@ struct RoleplayView: View {
             }
             .task(id: modelRequest) { [modelRequest] in await localMap.showModels(modelRequest.models) }
             .task(id: MapRequest(version: localMap.version, region: MapRegionKey(session.state))) {
-                await localMap.show(MapRegionKey(session.state)) { node in
-                    guard let view = freeCamera.view else { return }
-                    // The renderer prepares textures and geometry asynchronously.
-                    // A failed prewarm still allows SceneKit's normal lazy upload.
-                    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-                        view.prepare([node], withCompletionHandler: { _ in done.resume() })
-                    }
-                }
+                await loadVisibleRegion()
             }
             .onChange(of: guidance?.active(in: session.state)) { target in
                 if target == nil { guidance = nil }
@@ -1245,6 +1242,17 @@ struct RoleplayView: View {
 
     // Keep SceneKit's layer and loaded region alive across local panels.
     // The control overlay still unmounts immediately, cancelling held touches.
+    @MainActor private func loadVisibleRegion() async {
+        await localMap.show(MapRegionKey(session.state)) { node in
+            guard let view = freeCamera.view else { return }
+            // The renderer prepares textures and geometry asynchronously.
+            // A failed prewarm still allows SceneKit's normal lazy upload.
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                view.prepare([node], withCompletionHandler: { _ in done.resume() })
+            }
+        }
+    }
+
     private func viewport(_ world: WorldSnapshot) -> some View {
         GeometryReader { frame in
             OnlineWorldViewport(world: world, visible: inGame, aspect: Float(frame.size.width / max(1, frame.size.height)),
