@@ -16,6 +16,26 @@ final class LauncherUITests: XCTestCase {
         return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
     }
 
+    // A rotation notification can precede the final SwiftUI hit regions.
+    // Require two independent snapshots of the same visible control.
+    private func settled(_ element: XCUIElement, in app: XCUIApplication, landscape: Bool) -> Bool {
+        let until = ProcessInfo.processInfo.systemUptime + 12
+        var previous: CGRect?
+        while ProcessInfo.processInfo.systemUptime < until {
+            let screen = app.frame
+            if !screen.isEmpty, (screen.width > screen.height) == landscape,
+               element.exists, element.isEnabled, element.isHittable {
+                let box = element.frame
+                if !box.isEmpty, screen.contains(box), previous == box { return true }
+                previous = box
+            } else {
+                previous = nil
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        }
+        return false
+    }
+
     private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false, holdBus: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
@@ -158,9 +178,18 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(reset.waitForExistence(timeout: 8))
         check("station-after-dialog")
         XCUIDevice.shared.orientation = .portrait
-        app.buttons["onlineMenu"].tap()
+        let portraitMenu = app.buttons["onlineMenu"]
+        guard settled(portraitMenu, in: app, landscape: false) else {
+            capture("station-menu-layout")
+            return XCTFail("Меню недоступно после поворота")
+        }
+        check("station-before-menu")
+        portraitMenu.tap()
         let back = app.buttons["resumeOnline"]
-        guard back.waitForExistence(timeout: 5) else { return XCTFail("Не открылось меню") }
+        guard waitForTap(back) else {
+            capture("station-menu-failure")
+            return XCTFail("Не открылось меню")
+        }
         back.tap()
         XCTAssertTrue(reset.waitForExistence(timeout: 6))
         check("station-after-menu")
@@ -171,6 +200,10 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout: 6))
         XCUIDevice.shared.orientation = .landscapeLeft
         // Reproduce the overview-to-world transition in the phone recording.
+        guard settled(overview, in: app, landscape: true) else {
+            capture("station-overview-layout")
+            return XCTFail("Кнопка обзора недоступна после поворота")
+        }
         overview.tap()
         let span = app.staticTexts["mapSpan"]
         XCTAssertTrue(span.waitForExistence(timeout: 6))
@@ -392,6 +425,10 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(enter.waitForExistence(timeout: 6))
         XCTAssertEqual(enter.label, "ВОЙТИ")
         XCTAssertFalse(app.buttons["launcher.downloadGameCache"].exists)
+        guard settled(enter, in: app, landscape: false) else {
+            capture("custom-entry-layout")
+            return XCTFail("Вход недоступен после перезапуска")
+        }
         enter.tap()
         let api = app.textFields["onlineAddress"]
         XCTAssertTrue(api.waitForExistence(timeout: 6))
@@ -916,7 +953,7 @@ final class LauncherUITests: XCTestCase {
         let second = app.buttons["Пассажиром · G · №47"]
         let leave = app.buttons["Выйти из машины"]
         let stick = app.descendants(matching: .any)["onlineStick"]
-        guard waitForTap(stick), waitForTap(first) else {
+        guard waitForTap(stick), settled(first, in: app, landscape: true) else {
             capture("bus-controls-unavailable")
             return XCTFail("Нет управления у первого автобуса")
         }
