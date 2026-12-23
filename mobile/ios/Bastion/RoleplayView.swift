@@ -1506,7 +1506,6 @@ private struct ChatTranscript: View {
     let history: [ChatLine]
     let limit: Int
     @State private var window = ChatWindow()
-    @GestureState private var dragging = false
     @Namespace private var space
 
     var body: some View {
@@ -1526,11 +1525,8 @@ private struct ChatTranscript: View {
                             let frame = content.frame(in: .named(space))
                             let gap = frame.maxY - viewport.size.height
                             Color.clear.onChange(of: gap) { remaining in
-                                if remaining <= 2 {
-                                    if window.readingHistory { window.follow() }
-                                } else if dragging && remaining > 16 && frame.height > viewport.size.height {
-                                    window.pin(lines)
-                                }
+                                window.scrolled(gap: Double(remaining),
+                                                scrollable: frame.height > viewport.size.height, rows: lines)
                             }
                         }
                     }
@@ -1538,15 +1534,17 @@ private struct ChatTranscript: View {
                 .clipped()
                 .coordinateSpace(name: space)
                 .accessibilityIdentifier("chatTranscript")
-                .simultaneousGesture(DragGesture(minimumDistance: 4).updating($dragging) { _, active, _ in
-                    active = true
+                .simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { value in
+                    window.drag(vertical: Double(value.translation.height), horizontal: Double(value.translation.width))
                 })
                 .scrollDismissesKeyboard(.interactively)
                 .onAppear { reader.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: lines) { _ in
+                    window.layoutChanged()
                     if !window.readingHistory { reader.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: viewport.size) { _ in
+                    window.layoutChanged()
                     if !window.readingHistory { reader.scrollTo("bottom", anchor: .bottom) }
                 }
                 .overlay(alignment: .bottomTrailing) {

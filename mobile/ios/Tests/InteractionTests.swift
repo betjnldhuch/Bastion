@@ -3,6 +3,28 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testFastChatFlickWaitsForScrollButIgnoresKeyboardResize() {
+        var window = ChatWindow()
+        let rows = [ChatLine("Первая"), ChatLine("Последняя")]
+        window.drag(vertical: 34, horizontal: 5)
+        window.scrolled(gap: 9, scrollable: true, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+        window.scrolled(gap: 70, scrollable: true, rows: rows)
+        XCTAssertTrue(window.readingHistory)
+        window.scrolled(gap: 1, scrollable: true, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+        window.drag(vertical: 34, horizontal: 5)
+        window.layoutChanged()
+        window.scrolled(gap: 90, scrollable: true, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+        window.drag(vertical: 5, horizontal: 34)
+        window.scrolled(gap: 70, scrollable: true, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+        window.drag(vertical: 34, horizontal: 5)
+        window.scrolled(gap: 70, scrollable: false, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+    }
+
     func testReadingChatSurvivesRollingHistoryAndReturnsToLatest() {
         let initial = (1...24).map { ChatLine("Строка \($0)") }
         let updated = Array(initial.dropFirst(2)) + [ChatLine("Повтор"), ChatLine("Повтор")]

@@ -972,7 +972,29 @@ struct ChatWindow {
         pinned = visible
     }
 
-    mutating func follow() { pinned = nil }
+    // A short flick can finish before SwiftUI delivers its first layout change.
+    // Retain the user's direction until the transcript moves or is relaid out.
+    private var seekingOlder = false
+    mutating func drag(vertical: Double, horizontal: Double) {
+        if vertical > 4 && vertical > abs(horizontal) { seekingOlder = true }
+        else if vertical < -4 { seekingOlder = false }
+    }
+
+    mutating func layoutChanged() { seekingOlder = false }
+
+    mutating func scrolled(gap: Double, scrollable: Bool, rows: [ChatLine]) {
+        if gap <= 2 || !scrollable {
+            follow()
+        } else if gap > 16 && seekingOlder {
+            seekingOlder = false
+            pin(rows)
+        }
+    }
+
+    mutating func follow() {
+        seekingOlder = false
+        pinned = nil
+    }
 }
 
 // A state poll can resynchronise the action counter but cannot prove delivery.
