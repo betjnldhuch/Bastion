@@ -1144,6 +1144,13 @@ final class LauncherUITests: XCTestCase {
         app.buttons["chatKey_ж"].tap()
         XCTAssertEqual(input.value as? String, "Ёж")
         XCTAssertEqual(app.staticTexts["chatCount"].label, "2/128")
+        app.buttons["Выйти"].tap()
+        let leavePrompt = app.alerts["Выйти в лаунчер?"]
+        XCTAssertTrue(leavePrompt.waitForExistence(timeout: 4))
+        XCTAssertTrue(leavePrompt.buttons["Отключиться"].exists)
+        leavePrompt.buttons["Остаться"].tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 4))
+        XCTAssertEqual(input.value as? String, "Ёж")
         capture("chat-russian")
         app.buttons["chatKey_123"].tap()
         for symbol in ["<", "$", "5", ">"] { app.buttons["chatKey_" + symbol].tap() }

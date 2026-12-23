@@ -477,6 +477,7 @@ struct RoleplayView: View {
     @State private var panel = Panel.world
     @State private var guidance: MapGuidance?
     @State private var chat = ChatComposition()
+    @State private var confirmLeave = false
     @State private var retryCommand: QuickCommand?
     @State private var queuedEngine: QuickCommand?
     @State private var engineConfirmation: UUID?
@@ -732,13 +733,18 @@ struct RoleplayView: View {
             }
             .navigationTitle(panel == .map ? "Карта" : panel == .chat ? "Чат" : panel == .settings ? "Настройки" : "Bastion RP")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar(inGame ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if panel == .settings {
                         Button("Меню") { panel = .menu }.accessibilityIdentifier("settingsToMenu")
                     } else {
-                        Button("Выйти") { dismiss() }
+                        Button("Выйти") {
+                            if session.state == nil { dismiss() }
+                            else { confirmLeave = true }
+                        }
                     }
                 }
                 if session.recovery == .playing, let dialog = session.state?.dialog, SharedDialogPayload.canPresent(dialog) {
@@ -758,6 +764,12 @@ struct RoleplayView: View {
                         Button("К игре") { panel = .world }.accessibilityIdentifier("resumeOnline")
                     }
                 }
+            }
+            .alert("Выйти в лаунчер?", isPresented: $confirmLeave) {
+                Button("Остаться", role: .cancel) {}
+                Button("Отключиться", role: .destructive) { dismiss() }
+            } message: {
+                Text("Соединение с сервером будет закрыто.")
             }
             .alert(item: $retryCommand) { command in
                 Alert(title: Text("Повторить \(command.text)?"),
@@ -1138,7 +1150,7 @@ struct RoleplayView: View {
                     .disabled(session.state == nil && session.busy)
                 if session.state != nil && !session.message.isEmpty { Text(session.message).font(.callout).foregroundStyle(.orange) }
             }.frame(maxWidth: 640, alignment: .leading).padding().frame(maxWidth: .infinity)
-        }.scrollDismissesKeyboard(.interactively)
+        }.clipped().scrollDismissesKeyboard(.interactively)
     }
 
     private var connection: some View {
@@ -1502,6 +1514,7 @@ private struct ChatTranscript: View {
                         }
                     }
                 }
+                .clipped()
                 .coordinateSpace(name: space)
                 .accessibilityIdentifier("chatTranscript")
                 .simultaneousGesture(DragGesture(minimumDistance: 4).updating($dragging) { _, active, _ in
@@ -2036,6 +2049,7 @@ private struct ServerDialogForm: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
             }
+            .clipped()
             .scrollDismissesKeyboard(.interactively)
             Divider()
             HStack {
