@@ -2388,7 +2388,7 @@ private struct WorldMapView: View {
                     Text("К игре").font(.headline).lineLimit(1)
                         .frame(minWidth: 96, minHeight: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(Brand.orange)
+                .buttonStyle(.plain).foregroundStyle(Color.orange)
                 .fixedSize().accessibilityIdentifier("resumeOnline")
             }
             .padding(.horizontal, 12).background(Color(uiColor: .systemBackground))
