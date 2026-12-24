@@ -1637,6 +1637,8 @@ struct WalkingPhase {
     private(set) var settleDelay = 0.32
     private(set) var runBlend = 0.0
     private(set) var advance = 0.0
+    private var playback = 0.0
+    private var startsAtRest = true
     private(set) var duration = 0.10
 
     // Sample absolute coordinates. Camera drags and movement of the observer
@@ -1662,7 +1664,13 @@ struct WalkingPhase {
         let elapsed = now - (lastMotion ?? now)
         lastMotion = now
         // Ignore camera-only refreshes and avoid classifying a delayed snapshot as a sprint.
-        previousBlend = runBlend
+        // An early snapshot replaces the active SceneKit action. Resume
+        // from the displayed phase and blend, retaining the distance owed.
+        let interrupted = elapsed >= 0 && elapsed < duration && playback > 0
+        let progress = interrupted ? elapsed / duration : 1
+        let remaining = playback * (1 - progress)
+        startsAtRest = playback == 0 || elapsed >= settleDelay + 0.16
+        previousBlend = sample(fraction: progress).blend
         if elapsed >= 0.035 && elapsed <= 0.55 {
             settleDelay = min(0.55, max(0.32, elapsed + 0.08))
             let target = min(1, max(0, (distance / elapsed - 1.65) / 0.85))
@@ -1680,6 +1688,7 @@ struct WalkingPhase {
         }
         // The walking ankle covers 62 cm in half a cycle. Running has a shorter contact phase.
         advance = distance / (1.24 + 0.76 * runBlend)
+        playback = min(1, advance) + remaining
         phase = (phase + advance).truncatingRemainder(dividingBy: 1)
         return .step(phase)
     }
@@ -1688,8 +1697,21 @@ struct WalkingPhase {
         let t = min(1, max(0, fraction))
         // Preserve the full step at low update rates. For a large network
         // correction animate at most one cycle, ending at the observed phase.
-        let start = phase - min(1, advance) * (1 - t)
-        return (start < 0 ? start + 1 : start, previousBlend + (runBlend - previousBlend) * t)
+        let start = phase - playback * (1 - t)
+        return (start - floor(start), previousBlend + (runBlend - previousBlend) * t)
+    }
+
+    func amplitude(at seconds: TimeInterval) -> Double {
+        guard startsAtRest else { return 1 }
+        let t = min(1, max(0, seconds / min(duration, 0.075)))
+        return t * t * (3 - 2 * t)
+    }
+
+    // Only the two neighbouring poses in each active gait can contribute.
+    static func poseMask(phase: Double, blend: Double) -> Int {
+        let i = Int(phase * 8) & 7
+        let pair = (1 << i) | (1 << ((i + 1) & 7))
+        return (blend < 1 ? pair : 0) | (blend > 0 ? pair << 8 : 0)
     }
 
     static func weight(_ index: Int, phase: Double, runBlend: Double = 0) -> Double {

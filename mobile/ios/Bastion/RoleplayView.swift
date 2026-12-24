@@ -3371,43 +3371,61 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             let gait: WalkingPhase?
             if case .step = change { gait = strides[key] } else { gait = nil }
-            for part in PlayerRig.parts(in: node) {
-                animateStride(part, gait: gait)
-            }
-        }
-
-        private func animateStride(_ part: SCNNode, gait: WalkingPhase?) {
-            guard let morph = part.morpher else { return }
-            part.removeAction(forKey: "settle")
-            let count = morph.targets.count
+            guard let body = node.childNode(withName: "body", recursively: false) else { return }
+            body.removeAction(forKey: "settle")
+            let rigs = PlayerRig.parts(in: body).compactMap { $0.morpher }
+            guard !rigs.isEmpty else { return }
             guard let gait else {
                 SCNTransaction.begin()
                 SCNTransaction.disableActions = true
-                for i in 0..<count { morph.setWeight(0, forTargetAt: i) }
+                for rig in rigs {
+                    for i in rig.targets.indices { rig.setWeight(0, forTargetAt: i) }
+                }
                 SCNTransaction.commit()
                 return
             }
-            // Traverse intermediate poses even when a remote snapshot spans half a stride.
-            let step = SCNAction.customAction(duration: gait.duration) { target, elapsed in
-                guard let rig = target.morpher else { return }
+            // One clock and transaction for every mesh on this character.
+            // Keep the seat bend (index 16) separate from locomotion.
+            let groups = Dictionary(grouping: rigs) { min(16, $0.targets.count) }
+            let cursor = PoseCursor()
+            let step = SCNAction.customAction(duration: gait.duration) { _, elapsed in
                 let sample = gait.sample(fraction: Double(elapsed) / gait.duration)
-                let blend = count >= 16 ? sample.blend : 0
+                let strength = gait.amplitude(at: Double(elapsed))
                 SCNTransaction.begin()
                 SCNTransaction.disableActions = true
-                for i in 0..<count {
-                    let weight = WalkingPhase.weight(i, phase: sample.phase, runBlend: blend)
-                    if rig.weight(forTargetAt: i) != CGFloat(weight) {
-                        rig.setWeight(CGFloat(weight), forTargetAt: i)
+                for (count, parts) in groups {
+                    let blend = count == 16 ? sample.blend : 0
+                    let mask = WalkingPhase.poseMask(phase: sample.phase, blend: blend)
+                    var dirty = (cursor.previous[count] ?? 0xffff) | mask
+                    cursor.previous[count] = mask
+                    while dirty != 0 {
+                        let i = dirty.trailingZeroBitCount
+                        dirty &= dirty - 1
+                        guard i < count else { continue }
+                        let w = CGFloat(strength * WalkingPhase.weight(i, phase: sample.phase, runBlend: blend))
+                        for part in parts where part.weight(forTargetAt: i) != w {
+                            part.setWeight(w, forTargetAt: i)
+                        }
                     }
                 }
                 SCNTransaction.commit()
             }
-            part.runAction(.sequence([step, .wait(duration: gait.settleDelay - gait.duration), .run { target in
+            body.runAction(.sequence([step, .wait(duration: gait.settleDelay - gait.duration), .run { _ in
                 SCNTransaction.begin()
                 SCNTransaction.animationDuration = 0.16
-                for i in 0..<count { target.morpher?.setWeight(0, forTargetAt: i) }
+                for (count, parts) in groups {
+                    for i in 0..<count where ((cursor.previous[count] ?? 0xffff) & (1 << i)) != 0 {
+                        for part in parts { part.setWeight(0, forTargetAt: i) }
+                    }
+                }
                 SCNTransaction.commit()
             }]), forKey: "settle")
+        }
+
+        // Private to a single sequential action. The first frame also
+        // clears any pose left by an interrupted action on the same body.
+        private final class PoseCursor {
+            var previous: [Int: Int] = [:]
         }
 
         private func setBody(_ node: SCNNode, prototype: SCNNode?, local: Bool) {

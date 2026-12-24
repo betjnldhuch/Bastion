@@ -302,7 +302,14 @@ std::vector<std::vector<Vec3>> walkCycle(const std::vector<Vec3>& points, View s
             float a=length(hip),b=length(knee);
             float down=joint[hip][0]+pose[1].x-joint[foot][0]-(running ? .255f : .115f)*lift;
             require(down>.25f,"invalid leg axis");
-            float forward=boarding ? .095f : (running ? .425f : .31f)*sign*swing;
+            // During ground contact move the ankle back at the speed of
+            // the actor. Return through the air on a curved path. The run
+            // covers 2 m per cycle, with flight at the two extreme poses.
+            const unsigned tick=(frame+4*side)%8;
+            const float contact=(2.f-float(tick))*(running ? .25f : .155f);
+            const float reach=running ? .425f : .31f;
+            float forward=boarding ? .095f : tick<=4
+                ? std::clamp(contact,-reach,reach) : reach*sign*swing;
             float d=std::clamp(std::hypot(down,forward),std::abs(a-b)+.001f,a+b);
             float theta=std::atan2(forward,down);
             auto bend=[&](float l,float r) {

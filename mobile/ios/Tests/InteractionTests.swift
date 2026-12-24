@@ -476,6 +476,39 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(gait.sample(fraction: 1).phase, 0.2, accuracy: 1e-8)
     }
 
+    func testInterruptedRunResumesFromDisplayedPose() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, now: 0)
+        _ = gait.update(x: 0.6, y: 0, reset: false, travelTime: 0.25, now: 0.2)
+        XCTAssertEqual(gait.amplitude(at: 0), 0)
+        XCTAssertEqual(gait.amplitude(at: 0.09), 1)
+        let visible = gait.sample(fraction: 0.4)
+        _ = gait.update(x: 0.7, y: 0, reset: false, travelTime: 0.2, now: 0.3)
+        XCTAssertEqual(gait.sample(fraction: 0).phase, visible.phase, accuracy: 1e-8)
+        XCTAssertEqual(gait.sample(fraction: 0).blend, visible.blend, accuracy: 1e-8)
+        XCTAssertEqual(gait.amplitude(at: 0), 1)
+        XCTAssertEqual(gait.sample(fraction: 1).phase, 0.3 + gait.advance, accuracy: 1e-8)
+        _ = gait.update(x: 0.8, y: 0, reset: false, now: 1.4)
+        XCTAssertEqual(gait.amplitude(at: 0), 0)
+    }
+
+    func testPoseMaskClearsStaleTargetsAcrossWrapAndGaitChange() {
+        var old = 0xffff
+        var weights = Array(repeating: 0.0, count: 16)
+        for i in 0..<256 {
+            let phase = Double((i * 13) % 128) / 128
+            let blend = [0.0, 0.33, 1.0, 0.0][i % 4]
+            let mask = WalkingPhase.poseMask(phase: phase, blend: blend)
+            XCTAssertLessThanOrEqual(mask.nonzeroBitCount, 4)
+            for index in 0..<16 {
+                let w = WalkingPhase.weight(index, phase: phase, runBlend: blend)
+                if (old | mask) & (1 << index) != 0 { weights[index] = w }
+                XCTAssertEqual(weights[index], w, accuracy: 1e-8)
+            }
+            old = mask
+        }
+    }
+
     func testMixedGaitConservesWeight() {
         for phase in stride(from: 0.0, to: 1.0, by: 1.0 / 128) {
             for mix in [0.0, 0.25, 0.75, 1.0] {
