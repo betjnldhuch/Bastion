@@ -657,6 +657,10 @@ struct RoleplayView: View {
         let intent = WalkIntent(x: x, down: down, cameraHeading: heading)
         release.updateStick(source, from: walkingIntent, to: intent)
         gestureHeading = intent == nil || source.mode == .stick ? nil : heading
+        // Preserve the camera basis after a strafe or a backwards step.
+        if source.mode == .walk, followCamera, intent != nil, orbit == nil {
+            orbit = CameraOrbit(heading: heading)
+        }
         walkingIntent = intent
     }
 
@@ -1271,6 +1275,7 @@ struct RoleplayView: View {
         GeometryReader { frame in
             OnlineWorldViewport(world: world, stream: session.stream, visible: inGame, aspect: Float(frame.size.width / max(1, frame.size.height)),
                                 freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
+                                facing: followCamera && world.vehicleControl?.vehicleID == nil ? walkingIntent?.facingDegrees : nil,
                                 orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
                                 region: localMap.visibleRegion(for: world), models: localMap.models)
                 .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
@@ -1457,23 +1462,23 @@ struct RoleplayView: View {
                         .accessibilityLabel(shortcut.title)
                         .accessibilityIdentifier("quickKey." + shortcut.rawValue)
                     }
-                    Menu {
-                        if WorldAction.engine.available(in: world) {
-                            Button("Двигатель") { runQuick(QuickCommand(.engine, world: world, cycle: cycle)) }
+                    if WorldAction.engine.available(in: world) {
+                        Button { runQuick(QuickCommand(.engine, world: world, cycle: cycle)) } label: {
+                            Image(systemName: "power")
                         }
-                        ForEach(InteractionKey.allCases, id: \.self) { key in
-                            if key != shortcut && WorldAction.key(key).available(in: world) {
-                                Button(key.title) { request(.key(key), cycle: cycle) }
-                            }
-                        }
-                    } label: {
-                        ViewThatFits(in: .horizontal) {
-                            Text("Действия").fixedSize()
-                            Image(systemName: "ellipsis")
-                        }.frame(minWidth: 32, minHeight: 30)
+                        .buttonStyle(WorldButtonStyle(side: buttonSide))
+                        .accessibilityLabel("Двигатель")
                     }
-                    .accessibilityLabel("Действия")
-                    .accessibilityIdentifier("worldActions")
+                    ForEach(InteractionKey.allCases, id: \.self) { key in
+                        if key != shortcut && WorldAction.key(key).available(in: world) {
+                            Button { request(.key(key), cycle: cycle) } label: {
+                                Text(key.rawValue).font(.headline)
+                            }
+                            .buttonStyle(WorldButtonStyle(side: buttonSide))
+                            .accessibilityLabel(key.title)
+                            .accessibilityIdentifier("quickKey." + key.rawValue)
+                        }
+                    }
                 }
                 .disabled(actions.pending || actionInFlight)
             }
@@ -2915,6 +2920,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     let freeCamera: FreeCameraView
     let followCamera: Bool
     let gestureHeading: Double?
+    let facing: Double?
     let orbit: CameraOrbit?
     let zoom: FollowZoom
     let region: BastionMapRegion?
@@ -2955,7 +2961,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         #endif
         guard visible else { return }
         rendering.apply(to: uiView)
-        context.coordinator.update(world, stream: stream, aspect: aspect, gestureHeading: gestureHeading, orbit: orbit, zoom: zoom, region: region, models: models)
+        context.coordinator.update(world, stream: stream, aspect: aspect, gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom, region: region, models: models)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
             uiView.isAccessibilityElement = true
@@ -3102,7 +3108,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
         }
 
-        func update(_ world: WorldSnapshot, stream: WorldStream, aspect: Float, gestureHeading: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
+        func update(_ world: WorldSnapshot, stream: WorldStream, aspect: Float, gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
             let origin = -SceneMotion.position(x: world.x, y: world.y, z: world.z)
             SCNTransaction.begin()
@@ -3150,7 +3156,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             grid.isHidden = placedModels != nil || !map.isHidden
             if !map.isHidden { map.position = SCNVector3(Float(-world.x), -0.97, Float(world.y)) }
             let ownYaw = PlayerOrientation.radians(world.heading) ?? PlayerOrientation.yaw(of: own)
-            PlayerOrientation.turn(own, to: ownYaw)
+            // Rotate the visual only. Keep the camera and position independent.
+            if facing != nil { SCNTransaction.animationDuration = 0.075 }
+            PlayerOrientation.turn(own, to: PlayerOrientation.radians(facing) ?? ownYaw)
             SCNTransaction.commit()
             let streamedIDs = stream.carIDs
             let driving = world.vehicleControl?.vehicleID.map { streamedIDs.contains($0) } ?? false

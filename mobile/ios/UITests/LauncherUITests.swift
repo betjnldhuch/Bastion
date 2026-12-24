@@ -1160,6 +1160,10 @@ final class LauncherUITests: XCTestCase {
         let interaction = app.buttons["quickKey.Alt"]
         XCTAssertTrue(interaction.isHittable)
         XCTAssertFalse(app.buttons["quickKey.H"].exists)
+        XCTAssertFalse(app.buttons["worldActions"].exists)
+        for key in ["F", "Y", "N"] {
+            XCTAssertTrue(app.buttons["quickKey." + key].isHittable)
+        }
         let line = app.staticTexts["lastMessage"]
         guard line.waitForExistence(timeout: 10) else {
             return XCTFail("Сообщение из тестового мира не появилось на экране")

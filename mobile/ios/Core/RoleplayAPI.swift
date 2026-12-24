@@ -1702,6 +1702,9 @@ struct WalkingPhase {
 
 // Screen stick uses x right / z down; open.mp uses x east / y north.
 struct WalkIntent: Equatable {
+    // open.mp faces north at zero and turns counterclockwise.
+    var facingDegrees: Double { atan2(-dx, dy) * 180 / .pi }
+
     let dx, dy: Double
     init?(x: Double, down: Double, cameraHeading: Double = 0) {
         let magnitude = hypot(x,down)
@@ -1906,7 +1909,7 @@ struct CameraOrbit: Equatable {
     }
 
     func dragged(right: Double, down: Double) -> Self {
-        Self(heading: heading + right * 0.28, elevation: elevation + down * 0.18)
+        Self(heading: heading - right * 0.28, elevation: elevation + down * 0.18)
     }
 }
 

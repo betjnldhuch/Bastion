@@ -660,8 +660,20 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertNil(ChatRequest.message(limit + "я"))
     }
 
+    func testSwipeRightLooksEastAndStickFollowsView() throws {
+        for sign in [-1.0, 1.0] {
+            let camera = CameraOrbit(heading: 0).dragged(right: sign * 90 / 0.28, down: 0)
+            let forward = try XCTUnwrap(WalkIntent(x: 0, down: -1, cameraHeading: camera.heading))
+            XCTAssertEqual(forward.dx, sign, accuracy: 0.001)
+            XCTAssertEqual(forward.dy, 0, accuracy: 0.001)
+            XCTAssertEqual(forward.facingDegrees, -sign * 90, accuracy: 0.001)
+            let right = try XCTUnwrap(WalkIntent(x: 1, down: 0, cameraHeading: camera.heading))
+            XCTAssertEqual(right.dy, -sign, accuracy: 0.001)
+        }
+    }
+
     func testOrbitAndStickShareAnOrientation() throws {
-        let camera = CameraOrbit(heading: 62).dragged(right: 100, down: 1000)
+        let camera = CameraOrbit(heading: 118).dragged(right: 100, down: 1000)
         XCTAssertEqual(camera.heading, 90, accuracy: 0.001)
         XCTAssertEqual(camera.elevation, 65)
         let forward = try XCTUnwrap(WalkIntent(x: 0, down: -1, cameraHeading: camera.heading))
