@@ -1895,7 +1895,13 @@ struct FollowZoom: Equatable {
     }
 
     func radius(driving: Bool) -> Float {
-        Float((driving ? 10.5 : 4.7) / factor)
+        if driving { return Float(10.5 / factor) }
+        // Frame the pedestrian closer while retaining the old near/far limits.
+        let distance = 3.8
+        let inverse = 1 / factor
+        let limit = factor > 1 ? 1.75 : 0.6
+        let fraction = (inverse - 1) / (1 / limit - 1)
+        return Float(distance + (4.7 / limit - distance) * fraction)
     }
 }
 

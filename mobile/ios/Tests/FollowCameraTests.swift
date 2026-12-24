@@ -7,7 +7,9 @@ final class FollowCameraTests: XCTestCase {
 
     func testPinchKeepsSeparateFootAndVehicleDistancesAndRespectsWalls() {
         let start = FollowZoom()
-        XCTAssertEqual(start.radius(driving: false), 4.7, accuracy: 0.001)
+        XCTAssertEqual(start.radius(driving: false), 3.8, accuracy: 0.001)
+        XCTAssertEqual(start.pinched(2).radius(driving: false), 4.7 / 1.75, accuracy: 0.001)
+        XCTAssertEqual(start.pinched(0.5).radius(driving: false), 4.7 / 0.6, accuracy: 0.001)
         XCTAssertEqual(start.radius(driving: true), 10.5, accuracy: 0.001)
         XCTAssertEqual(start.pinched(1.5).pinched(1 / 1.5).factor, 1, accuracy: 0.0001)
         XCTAssertEqual(start.pinched(.nan), start)
