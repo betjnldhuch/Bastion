@@ -2985,6 +2985,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var previousWorld: Int?
         private var previousInterior: Int?
         private var previousDriver: Int?
+        private var cadence = SceneCadence()
+        private var renderedModels: [StreamedModel: SCNNode] = [:]
+        private let linearMotion = CAMediaTimingFunction(name: .linear)
         private var previousPosition: (Double, Double, Double)?
 
         private let followCamera: Bool
@@ -3127,12 +3130,16 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10
             } ?? true)
             let moved = previousPosition.map { world.x != $0.0 || world.y != $0.1 || world.z != $0.2 } ?? true
-            let motion = SceneMotion(originMoved: moved, reset: teleported || regionChanged)
+            let refresh = cadence.last != stream.sampledAt || teleported || regionChanged ||
+                renderedModels.count != models.count || models.contains { renderedModels[$0.key] !== $0.value }
+            cadence.observe(stream.sampledAt, reset: teleported)
+            let motion = SceneMotion(originMoved: moved, reset: teleported || regionChanged, interval: cadence.interval)
             previousWorld = world.virtualWorld
             previousInterior = world.interior
             previousDriver = world.vehicleControl?.vehicleID
             previousPosition = (world.x, world.y, world.z)
             SCNTransaction.begin()
+            SCNTransaction.animationTimingFunction = linearMotion
             SCNTransaction.animationDuration = motion.mapDuration
             if moved || motion.reset {
                 placedModels?.simdPosition = origin
@@ -3162,8 +3169,34 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
                 LevelCameraFrame(yaw: yaw, arm: resolved).place(camera, at: position(resolved))
             }
+            func fitPlate(_ plate: SCNNode?, on node: SCNNode, at target: SIMD3<Float>, height tagHeight: Float) {
+                if followCamera, let plate, let lens = camera.camera, let text = plate.geometry {
+                    let anchor = camera.simdConvertPosition(target + SIMD3<Float>(0, tagHeight, 0), from: nil)
+                    let bounds = text.boundingBox
+                    if let fit = NameplateFit(x: anchor.x, depth: -anchor.z, aspect: aspect,
+                                              verticalFOV: Float(lens.fieldOfView), width: bounds.max.x - bounds.min.x + 0.48) {
+                        let offset = node.simdConvertVector(SIMD3<Float>(fit.shift, 0, 0), from: camera)
+                        plate.simdPosition = SIMD3<Float>(offset.x, tagHeight, offset.z)
+                        plate.simdScale = SIMD3<Float>(repeating: fit.scale)
+                        plate.isHidden = false
+                    } else {
+                        plate.isHidden = true
+                    }
+                }
+            }
+            if !refresh {
+                if followCamera {
+                    for node in others.values {
+                        guard let plate = node.childNode(withName: "plate", recursively: false) else { continue }
+                        fitPlate(plate, on: node, at: node.simdPosition, height: plate.position.y)
+                    }
+                }
+                return
+            }
+            renderedModels = models
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
-            walk(own, x: world.x, y: world.y, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil)
+            walk(own, x: world.x, y: world.y, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil,
+                 travelTime: motion.mapDuration, now: stream.sampledAt)
             updateBody(own, x: world.x, y: world.y, z: world.z, vehicle: world.vehicleControl?.vehicleID,
                        inside: driving, reset: sceneChanged, yaw: ownYaw)
             for peer in stream.peers {
@@ -3196,31 +3229,21 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
                 let insideCar = player.vehicleID.map { streamedIDs.contains($0) } ?? false
                 let jumped = SceneMotion.jumped(from: node.simdPosition, to: target)
-                walk(node, x: player.x, y: player.y, reset: teleported || jumped, inVehicle: player.vehicleID != nil)
+                walk(node, x: player.x, y: player.y, reset: teleported || jumped, inVehicle: player.vehicleID != nil,
+                     travelTime: motion.actorDuration(new: existing == nil, jump: jumped), now: stream.sampledAt)
                 let peerYaw = PlayerOrientation.radians(player.heading) ?? PlayerOrientation.yaw(of: node)
                 let crossing = updateBody(node, x: player.x, y: player.y, z: player.z ?? world.z,
                                           vehicle: player.vehicleID, inside: insideCar, reset: sceneChanged,
                                           yaw: peerYaw)
                 SCNTransaction.begin()
+                SCNTransaction.animationTimingFunction = linearMotion
                 SCNTransaction.animationDuration = motion.actorDuration(new: existing == nil, jump: jumped, boarding: crossing)
                 if node.simdPosition != target { node.simdPosition = target }
                 PlayerOrientation.turn(node, to: peerYaw)
                 let tagHeight: Float = insideCar ? 2.2 : 1.05
                 plate?.position.y = tagHeight
                 SCNTransaction.commit()
-                if followCamera, let plate, let lens = camera.camera, let text = plate.geometry {
-                    let anchor = camera.simdConvertPosition(target + SIMD3<Float>(0, tagHeight, 0), from: nil)
-                    let bounds = text.boundingBox
-                    if let fit = NameplateFit(x: anchor.x, depth: -anchor.z, aspect: aspect,
-                                              verticalFOV: Float(lens.fieldOfView), width: bounds.max.x - bounds.min.x + 0.48) {
-                        let offset = node.simdConvertVector(SIMD3<Float>(fit.shift, 0, 0), from: camera)
-                        plate.simdPosition = SIMD3<Float>(offset.x, tagHeight, offset.z)
-                        plate.simdScale = SIMD3<Float>(repeating: fit.scale)
-                        plate.isHidden = false
-                    } else {
-                        plate.isHidden = true
-                    }
-                }
+                fitPlate(plate, on: node, at: target, height: tagHeight)
             }
             for name in Array(others.keys) where !stream.peerKeys.contains(name) {
                 if let node = others.removeValue(forKey: name) {
@@ -3266,6 +3289,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let target = SIMD3<Float>(p.x, p.y, p.z)
                 let jumped = SceneMotion.jumped(from: node.simdPosition, to: target)
                 SCNTransaction.begin()
+                SCNTransaction.animationTimingFunction = linearMotion
                 SCNTransaction.animationDuration = motion.actorDuration(new: existing == nil, jump: jumped)
                 if node.simdPosition != target { node.simdPosition = target }
                 PlayerOrientation.turn(node, to: car.heading)
@@ -3326,9 +3350,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return true
         }
 
-        private func walk(_ node: SCNNode, x: Double, y: Double, reset: Bool, inVehicle: Bool) {
+        private func walk(_ node: SCNNode, x: Double, y: Double, reset: Bool, inVehicle: Bool,
+                          travelTime: TimeInterval, now: TimeInterval) {
             let key = ObjectIdentifier(node)
-            guard let change = strides[key, default: WalkingPhase()].update(x: x, y: y, reset: reset, inVehicle: inVehicle) else { return }
+            guard let change = strides[key, default: WalkingPhase()].update(
+                x: x, y: y, reset: reset, inVehicle: inVehicle, travelTime: travelTime, now: now) else { return }
             if !inVehicle, let body = node.childNode(withName: "body", recursively: false),
                body.action(forKey: "seatTransition") != nil {
                 body.removeAction(forKey: "seatTransition")

@@ -638,11 +638,30 @@ struct LocalWorldPoint: Equatable {
 
 // World geometry and stationary objects must move together when the local
 // origin shifts. Only remote motion against a fixed origin uses the longer blend.
+// Only accepted snapshots advance this clock. A camera frame or a new
+// model for the same snapshot must not shorten the next stride.
+struct SceneCadence {
+    private(set) var last: TimeInterval?
+    private(set) var interval: TimeInterval = 0.25
+
+    mutating func observe(_ time: TimeInterval, reset: Bool) {
+        guard time.isFinite else { self = Self(); return }
+        defer { last = time }
+        guard !reset, let last else { interval = 0.25; return }
+        let delta = time - last
+        if delta > 0.55 || delta < 0 { interval = 0.25; return }
+        guard delta >= 0.035 else { return }
+        let bounded = min(0.32, max(0.08, delta))
+        interval += (bounded - interval) * 0.5
+    }
+}
+
 struct SceneMotion {
     let originMoved: Bool
     let reset: Bool
 
-    var mapDuration: TimeInterval { reset ? 0 : 0.10 }
+    var interval: TimeInterval? = nil
+    var mapDuration: TimeInterval { reset ? 0 : min(0.16, interval ?? 0.10) }
 
     // Only the parent moves with the street. Its children keep absolute
     // SceneKit coordinates, including when a new checkpoint replaces one.
@@ -656,7 +675,7 @@ struct SceneMotion {
 
     func actorDuration(new: Bool, jump: Bool, boarding: Bool = false) -> TimeInterval {
         if new || jump || boarding || reset { return 0 }
-        return originMoved ? mapDuration : 0.20
+        return originMoved ? mapDuration : (interval ?? 0.20)
     }
 
     static func jumped(from old: SIMD3<Float>, to next: SIMD3<Float>) -> Bool {
@@ -771,6 +790,7 @@ struct WorldPollClock {
 // One immutable list per accepted response. Camera gestures must not re-sort
 // the population, change model priority or expose hidden radar markers.
 struct WorldStream {
+    let sampledAt = ProcessInfo.processInfo.systemUptime
     struct Peer {
         let player: NearbyPlayer
         let key: String
@@ -1623,6 +1643,7 @@ struct WalkingPhase {
     // can refresh the scene without the player taking a step.
     mutating func update(x: Double, y: Double, reset: Bool,
                          inVehicle: Bool = false,
+                         travelTime: TimeInterval? = nil,
                          now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Change? {
         guard x.isFinite, y.isFinite, now.isFinite else { self = Self(); return .stand }
         defer { previous = (x, y) }
@@ -1652,6 +1673,10 @@ struct WalkingPhase {
             runBlend = 0
             duration = 0.10
             settleDelay = 0.32
+        }
+        if let travelTime, travelTime.isFinite, travelTime > 0 {
+            duration = min(0.32, travelTime)
+            settleDelay = max(settleDelay, duration + 0.06)
         }
         // The walking ankle covers 62 cm in half a cycle. Running has a shorter contact phase.
         advance = distance / (1.24 + 0.76 * runBlend)

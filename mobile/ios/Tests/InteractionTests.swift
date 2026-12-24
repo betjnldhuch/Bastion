@@ -3,6 +3,40 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testSceneCadenceIgnoresRedrawsAndRecoversAfterPause() {
+        var clock = SceneCadence()
+        clock.observe(1, reset: true)
+        clock.observe(1.25, reset: false)
+        XCTAssertEqual(clock.interval, 0.25)
+        clock.observe(1.55, reset: false)
+        for _ in 0..<120 { clock.observe(1.55, reset: false) }
+        XCTAssertEqual(clock.interval, 0.275, accuracy: 0.00001)
+        clock.observe(2.05, reset: false)
+        XCTAssertLessThan(clock.interval, 0.32)
+        clock.observe(4, reset: false)
+        XCTAssertEqual(clock.interval, 0.25)
+        clock.observe(4.1, reset: false)
+        XCTAssertLessThan(clock.interval, 0.20)
+        clock.observe(4.2, reset: true)
+        XCTAssertEqual(clock.interval, 0.25)
+    }
+
+    func testStrideTracksTravelAndMovingOriginKeepsVehiclesAligned() {
+        let idle = SceneMotion(originMoved: false, reset: false, interval: 0.28)
+        let travel = idle.actorDuration(new: false, jump: false)
+        XCTAssertEqual(travel, 0.28)
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, now: 1)
+        _ = gait.update(x: 0.45, y: 0, reset: false, travelTime: travel, now: 1.25)
+        XCTAssertEqual(gait.duration, travel)
+        XCTAssertGreaterThan(gait.settleDelay, travel)
+        let moving = SceneMotion(originMoved: true, reset: false, interval: 0.28)
+        XCTAssertEqual(moving.actorDuration(new: false, jump: false), moving.mapDuration)
+        XCTAssertEqual(moving.mapDuration, 0.16)
+        XCTAssertEqual(idle.actorDuration(new: false, jump: true), 0)
+        XCTAssertEqual(idle.actorDuration(new: false, jump: false, boarding: true), 0)
+    }
+
     func testPeerPollingCountsLatencyAndDoesNotBurstAfterSlowReplies() {
         var clock = WorldPollClock()
         XCTAssertTrue(clock.due(interval: 0.25, now: 0))
