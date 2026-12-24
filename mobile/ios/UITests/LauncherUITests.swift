@@ -63,7 +63,15 @@ final class LauncherUITests: XCTestCase {
                 nickname.tap()
             }
             nickname.typeText("ivan petrov")
-            XCTAssertEqual(nickname.value as? String, "ivan petrov")
+            // The input service may publish a prefix before the last keystrokes.
+            // Never tap the correction for a partial nickname.
+            let typed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value == %@", "ivan petrov"), object: nickname)
+            guard XCTWaiter.wait(for: [typed], timeout: 8) == .completed else {
+                capture("nickname-incomplete")
+                XCTFail("Не завершён ввод ника: " + (nickname.value as? String ?? ""))
+                return app
+            }
             let correction = app.buttons["nickname.correct"]
             XCTAssertTrue(correction.waitForExistence(timeout: 6))
             XCTAssertTrue(correction.isHittable)
@@ -113,7 +121,10 @@ final class LauncherUITests: XCTestCase {
         capture("legacy-before-update")
         update.tap()
         let upgrade = app.alerts.firstMatch.buttons["Обновить и играть"]
-        guard waitForTap(upgrade) else { return XCTFail("Нет действия обновления с входом") }
+        guard waitForTap(upgrade, timeout: 30) else {
+            capture("legacy-confirmation-missing")
+            return XCTFail("Нет действия обновления с входом")
+        }
         upgrade.tap()
         let scene = app.descendants(matching: .any)["onlineWorld3D"]
         guard scene.waitForExistence(timeout: 600),
