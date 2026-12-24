@@ -3,6 +3,42 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testPeerPollingCountsLatencyAndDoesNotBurstAfterSlowReplies() {
+        var clock = WorldPollClock()
+        XCTAssertTrue(clock.due(interval: 0.25, now: 0))
+        clock.record(start: 10, end: 10.12, accepted: true)
+        XCTAssertFalse(clock.due(interval: 0.25, now: 10.24))
+        XCTAssertTrue(clock.due(interval: 0.25, now: 10.25))
+        clock.record(start: 11, end: 11.6, accepted: true)
+        XCTAssertFalse(clock.due(interval: 0.25, now: 11.61))
+        XCTAssertTrue(clock.due(interval: 0.25, now: 11.65))
+        clock.record(start: 12, end: 12.2, accepted: false)
+        XCTAssertFalse(clock.due(interval: 0.25, now: 12.3))
+        XCTAssertTrue(clock.due(interval: 0.25, now: 12.46))
+        XCTAssertFalse(clock.due(interval: 1, now: 13.1))
+    }
+
+    func testPeerPrioritySurvivesReorderAndFiltersRadarSeparately() throws {
+        func sample(_ peers: [String]) throws -> WorldStream {
+            let json = """
+            {"nick":"Me_Player","x":0,"y":0,"z":0,"sequence":5,"spawned":true,
+             "skin":99,"messages":[],"nearby":[\(peers.joined(separator: ","))]}
+            """
+            return WorldStream(try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8)))
+        }
+        let rows = (1...10).map { id in
+            "{\"id\":\(id),\"name\":\"Player_\(id)\",\"x\":\(id),\"y\":0,\"skin\":\(id),\"markerVisible\":\(id != 2)}"
+        }
+        let far = #"{"id":11,"name":"Far","x":0,"y":0,"z":90,"skin":11}"#
+        let stream = try sample(Array(rows.reversed()) + [rows[1], far])
+        XCTAssertEqual(stream.peers.compactMap { $0.player.id }, Array(1...10))
+        XCTAssertEqual(stream.peerKeys.count, 10)
+        XCTAssertEqual(stream.markerCount, 9)
+        XCTAssertEqual(stream.models, [1,2,3,4,5,6,7,99].map(StreamedModel.pedestrian))
+        XCTAssertEqual(stream.models, try sample(rows).models)
+        XCTAssertTrue(WorldStream().peers.isEmpty)
+    }
+
     func testFastChatFlickWaitsForScrollButIgnoresKeyboardResize() {
         var window = ChatWindow()
         let rows = [ChatLine("Первая"), ChatLine("Последняя")]

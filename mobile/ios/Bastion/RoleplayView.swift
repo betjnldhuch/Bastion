@@ -7,8 +7,13 @@ import ImageIO
 
 @MainActor
 final class RoleplaySession: ObservableObject {
+    private(set) var stream = WorldStream()
+    private(set) var pollClock = WorldPollClock()
+    private(set) var pollInterval: TimeInterval = 1
     @Published var state: WorldSnapshot? {
         didSet {
+            stream = WorldStream(state)
+            pollInterval = state?.pollInterval ?? 1
             if let state, let oldValue, state.startsNewView(after: oldValue) {
                 controls.invalidate()
                 viewID = UUID()
@@ -146,6 +151,8 @@ final class RoleplaySession: ObservableObject {
     init() {
         if let snapshot = ProcessInfo.processInfo.environment["BASTION_UI_WORLD"] {
             state = try? JSONDecoder().decode(WorldSnapshot.self, from: Data(snapshot.utf8))
+            stream = WorldStream(state)
+            pollInterval = state?.pollInterval ?? 1
             updateChat()
             if ProcessInfo.processInfo.environment["BASTION_UI_RECALL"] == "1" {
                 sentChat.record("На вокзале")
@@ -244,10 +251,17 @@ final class RoleplaySession: ObservableObject {
         guard active, !busy, let api, let token else { return }
         if case .paused = recovery { return }
         let id = generation
+        let started = ProcessInfo.processInfo.systemUptime
+        var accepted = false
+        defer {
+            if id == generation {
+                pollClock.record(start: started, end: ProcessInfo.processInfo.systemUptime, accepted: accepted)
+            }
+        }
         do {
             let result = try await api.post("state", token: token, body: EmptyRequest(), as: WorldSnapshot.self)
             guard id == generation, !busy, active, !Task.isCancelled else { return }
-            acceptRefresh(result)
+            accepted = acceptRefresh(result)
         } catch {
             guard id == generation, !Task.isCancelled else { return }
             await handleFailure(error, operation: "state", id: id)
@@ -536,7 +550,7 @@ struct RoleplayView: View {
     }
 
     private var modelRequest: ModelRequest {
-        ModelRequest(version: localMap.version, models: session.state?.visibleModels ?? [])
+        ModelRequest(version: localMap.version, models: session.stream.models)
     }
 
     private func setDriveButton(_ button: DriveInput.Button, _ pressed: Bool, _ source: MovementContext, _ cycle: UUID) {
@@ -725,7 +739,7 @@ struct RoleplayView: View {
                         }.font(.subheadline).padding().frame(maxWidth: 600)
                             .frame(maxWidth: .infinity)
                     }
-                case .map: WorldMapView(world: world, guidance: $guidance) { panel = .world }
+                case .map: WorldMapView(world: world, stream: session.stream, guidance: $guidance) { panel = .world }
                 case .chat:
                     GameChat(session: session, composition: $chat) {
                         if panel == .chat { panel = .world }
@@ -925,7 +939,6 @@ struct RoleplayView: View {
     }
 
     @MainActor private func runSession() async {
-        var lastPoll = Date.distantPast
         var stoppedForObstacle = false
         while !Task.isCancelled {
             if session.controls.pendingReset {
@@ -951,7 +964,6 @@ struct RoleplayView: View {
                     // This is the only request allowed on wake. Never resend a
                     // chat message, dialog response or a held control.
                     await session.poll()
-                    lastPoll = Date()
                 }
                 let retry = session.recovery == .checking && !session.busy
                 do { try await Task.sleep(nanoseconds: retry ? 1_000_000_000 : 80_000_000) } catch { return }
@@ -960,7 +972,6 @@ struct RoleplayView: View {
                 stoppedForObstacle = false
                 if !session.busy {
                     await session.poll()
-                    lastPoll = Date()
                 }
                 if session.needsRefresh {
                     let delay: UInt64 = session.busy ? 80_000_000 : 1_000_000_000
@@ -997,9 +1008,8 @@ struct RoleplayView: View {
                             if !stoppedForObstacle {
                                 stoppedForObstacle = true
                                 if !(await session.move(dx: 0, dy: 0)) { resetControls() }
-                            } else if Date().timeIntervalSince(lastPoll) >= snapshot.pollInterval {
+                            } else if session.pollClock.due(interval: snapshot.pollInterval, now: ProcessInfo.processInfo.systemUptime) {
                                 await session.poll()
-                                lastPoll = Date()
                             }
                             do { try await Task.sleep(nanoseconds: 90_000_000) } catch { return }
                             continue
@@ -1013,10 +1023,9 @@ struct RoleplayView: View {
                 do { try await Task.sleep(nanoseconds: walking ? 90_000_000 : 300_000_000) } catch { return }
             } else {
                 if walkingIntent != nil { resetControls() }
-                let interval = session.state?.pollInterval ?? 1
-                if Date().timeIntervalSince(lastPoll) >= interval {
+                let interval = session.pollInterval
+                if session.pollClock.due(interval: interval, now: ProcessInfo.processInfo.systemUptime) {
                     await session.poll()
-                    lastPoll = Date()
                 }
                 do { try await Task.sleep(nanoseconds: 40_000_000) } catch { return }
             }
@@ -1101,9 +1110,9 @@ struct RoleplayView: View {
                             }
                             Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
                         }.font(.caption).foregroundStyle(.secondary)
-                        if !world.nearestVehicles.isEmpty {
+                        if !session.stream.cars.isEmpty {
                             DisclosureGroup("Транспорт рядом") {
-                                ForEach(Array(world.boardingPriority.prefix(5)), id: \.id) { car in
+                                ForEach(Array(world.prioritized(session.stream.cars).prefix(5)), id: \.id) { car in
                                     HStack {
                                         Image(systemName: "car.fill").foregroundStyle(.orange)
                                         VStack(alignment: .leading) {
@@ -1260,7 +1269,7 @@ struct RoleplayView: View {
 
     private func viewport(_ world: WorldSnapshot) -> some View {
         GeometryReader { frame in
-            OnlineWorldViewport(world: world, visible: inGame, aspect: Float(frame.size.width / max(1, frame.size.height)),
+            OnlineWorldViewport(world: world, stream: session.stream, visible: inGame, aspect: Float(frame.size.width / max(1, frame.size.height)),
                                 freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
                                 region: localMap.visibleRegion(for: world), models: localMap.models)
@@ -1293,7 +1302,7 @@ struct RoleplayView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
                         Button { panel = .map } label: {
-                            Radar(world: world, span: 160, selected: destination)
+                            Radar(world: world, stream: session.stream, span: 160, selected: destination)
                                 .frame(width: 88, height: 88)
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35)))
                         }.buttonStyle(.plain).accessibilityLabel("Открыть карту").accessibilityIdentifier("openWorldMap")
@@ -2361,6 +2370,7 @@ private struct RoleplayHUD: View {
 
 private struct WorldMapView: View {
     let world: WorldSnapshot
+    let stream: WorldStream
     @Binding var guidance: MapGuidance?
 
     let resume: () -> Void
@@ -2391,7 +2401,7 @@ private struct WorldMapView: View {
             }
             .padding(.horizontal, 12).background(Color(uiColor: .systemBackground))
             // Interior and outdoor coordinates require separate gesture state.
-            InteractiveWorldMap(world: world, guidance: $guidance)
+            InteractiveWorldMap(world: world, stream: stream, guidance: $guidance)
                 .id(world.usesOutdoorMap).id(world.virtualWorld)
         }
     }
@@ -2433,6 +2443,7 @@ private extension MapTarget {
 
 private struct InteractiveWorldMap: View {
     let world: WorldSnapshot
+    let stream: WorldStream
     @Binding var guidance: MapGuidance?
     @State private var focus = MapFocus.player()
     private var targets: [MapTarget] { MapTarget.allCases.filter { $0.waypoint(in: world) != nil } }
@@ -2452,7 +2463,7 @@ private struct InteractiveWorldMap: View {
                         .font(.caption).lineLimit(1).minimumScaleFactor(0.65)
                         .frame(width: size.width, height: note)
                 }
-                Radar(world: world, span: map.span, focus: map.center, selected: guidance?.active(in: world), detail: detail)
+                Radar(world: world, stream: stream, span: map.span, focus: map.center, selected: guidance?.active(in: world), detail: detail)
                     .frame(width: size.width, height: size.height)
                     .clipped()
                     .overlay {
@@ -2644,6 +2655,7 @@ private struct MapGestures: UIViewRepresentable {
 
 private struct Radar: View {
     let world: WorldSnapshot
+    let stream: WorldStream
     let span: Double
     var focus: CGPoint? = nil
     var selected: MapTarget? = nil
@@ -2700,7 +2712,7 @@ private struct Radar: View {
                 layout.reserve(center, radius: 11)
                 layout.reserve(CGPoint(x: screenCenter.x, y: 12), radius: 12)
             }
-            for vehicle in world.nearestVehicles {
+            for vehicle in stream.cars {
                 guard let point = LocalWorldPoint(vehicle: vehicle, relativeTo: world) else { continue }
                 let px = center.x + CGFloat(point.x)*step/20
                 let py = center.y + CGFloat(point.z)*step/20
@@ -2715,8 +2727,8 @@ private struct Radar: View {
                 let icon = Path(roundedRect: CGRect(x:px-4,y:py-3,width:8,height:6),cornerRadius:1)
                 ctx.fill(icon, with: .color(role == nil ? .yellow : .green))
             }
-            for other in world.nearby where other.showsMarker {
-                guard LocalWorldPoint(player: other, relativeTo: world) != nil else { continue }
+            for peer in stream.peers where peer.player.showsMarker {
+                let other = peer.player
                 let px = center.x + CGFloat(other.x - world.x)*step/20
                 let py = center.y - CGFloat(other.y - world.y)*step/20
                 let dot = Path(ellipseIn: CGRect(x:px-3,y:py-3,width:6,height:6))
@@ -2783,7 +2795,7 @@ private struct Radar: View {
                 ctx.fill(Path(ellipseIn: CGRect(x:center.x-5,y:center.y-5,width:10,height:10)),with:.color(.orange))
             }
             if focus == nil {
-                for car in world.nearestVehicles where world.boardingRole(for: car.id) != nil {
+                for car in stream.cars where world.boardingRole(for: car.id) != nil {
                     guard let bearing = MapLabelLayout.boardingBearing(east: car.x - world.x, north: car.y - world.y) else { continue }
                     var arc = Path()
                     arc.addArc(center: center, radius: 15, startAngle: .radians(bearing - 0.22),
@@ -2803,7 +2815,7 @@ private struct Radar: View {
         }
         .background(Color(red:0.10,green:0.15,blue:0.16),in: RoundedRectangle(cornerRadius:12))
         .clipShape(RoundedRectangle(cornerRadius:12))
-        .accessibilityLabel("Рядом игроков: \(world.nearby.filter(\.showsMarker).count), транспорт: \(world.vehicles?.count ?? 0)")
+        .accessibilityLabel("Рядом игроков: \(stream.markerCount), транспорт: \(stream.cars.count)")
     }
 }
 
@@ -2897,6 +2909,7 @@ private final class StationCameraView: SCNView {
 
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
+    let stream: WorldStream
     let visible: Bool
     let aspect: Float
     let freeCamera: FreeCameraView
@@ -2942,11 +2955,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         #endif
         guard visible else { return }
         rendering.apply(to: uiView)
-        context.coordinator.update(world, aspect: aspect, gestureHeading: gestureHeading, orbit: orbit, zoom: zoom, region: region, models: models)
+        context.coordinator.update(world, stream: stream, aspect: aspect, gestureHeading: gestureHeading, orbit: orbit, zoom: zoom, region: region, models: models)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
             uiView.isAccessibilityElement = true
-            let waitingForVehicle = world.nearestVehicles.contains { models[.vehicle($0.model)] == nil }
+            let waitingForVehicle = stream.cars.contains { models[.vehicle($0.model)] == nil }
             uiView.accessibilityValue = waitingForVehicle ? "waiting for vehicle mesh" : context.coordinator.skinReport()
         }
         #endif
@@ -3086,7 +3099,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
         }
 
-        func update(_ world: WorldSnapshot, aspect: Float, gestureHeading: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
+        func update(_ world: WorldSnapshot, stream: WorldStream, aspect: Float, gestureHeading: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
             let origin = -SceneMotion.position(x: world.x, y: world.y, z: world.z)
             SCNTransaction.begin()
@@ -3132,7 +3145,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let ownYaw = PlayerOrientation.radians(world.heading) ?? PlayerOrientation.yaw(of: own)
             PlayerOrientation.turn(own, to: ownYaw)
             SCNTransaction.commit()
-            let streamedIDs = Set(world.nearestVehicles.map(\.id))
+            let streamedIDs = stream.carIDs
             let driving = world.vehicleControl?.vehicleID.map { streamedIDs.contains($0) } ?? false
             if followCamera {
                 let yaw = PlayerOrientation.radians(orbit?.heading ?? gestureHeading)
@@ -3153,16 +3166,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             walk(own, x: world.x, y: world.y, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil)
             updateBody(own, x: world.x, y: world.y, z: world.z, vehicle: world.vehicleControl?.vehicleID,
                        inside: driving, reset: sceneChanged, yaw: ownYaw)
-            var seen = Set<String>()
-            for player in world.nearby {
-                guard let point = LocalWorldPoint(player: player, relativeTo: world),
-                      seen.insert(player.sceneKey).inserted else { continue }
+            for peer in stream.peers {
+                let player = peer.player, point = peer.point
                 let target = SIMD3<Float>(point.x, point.y, point.z)
-                let existing = others[player.sceneKey]
+                let existing = others[peer.key]
                 let node = existing ?? SCNNode()
                 if existing == nil {
                     scene.rootNode.addChildNode(node)
-                    others[player.sceneKey] = node
+                    others[peer.key] = node
                 }
                 var plate = node.childNode(withName: "plate", recursively: false)
                 let title = String(player.displayName.prefix(32))
@@ -3211,7 +3222,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     }
                 }
             }
-            for name in Array(others.keys) where !seen.contains(name) {
+            for name in Array(others.keys) where !stream.peerKeys.contains(name) {
                 if let node = others.removeValue(forKey: name) {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
                     strides.removeValue(forKey: ObjectIdentifier(node))
@@ -3219,10 +3230,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     node.removeFromParentNode()
                 }
             }
-            var visibleCars = Set<Int>()
-            for car in world.nearestVehicles {
-                guard let p = LocalWorldPoint(vehicle: car, relativeTo: world),
-                      visibleCars.insert(car.id).inserted else { continue }
+            for car in stream.cars {
+                guard let p = LocalWorldPoint(vehicle: car, relativeTo: world) else { continue }
                 // Pool IDs can be reused after a vehicle is destroyed.
                 if let old = cars[car.id], old.model != car.model {
                     old.node.removeFromParentNode()
@@ -3262,7 +3271,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 PlayerOrientation.turn(node, to: car.heading)
                 SCNTransaction.commit()
             }
-            for id in Array(cars.keys) where !visibleCars.contains(id) {
+            for id in Array(cars.keys) where !streamedIDs.contains(id) {
                 cars.removeValue(forKey: id)?.node.removeFromParentNode()
             }
         }

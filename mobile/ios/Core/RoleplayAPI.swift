@@ -748,6 +748,81 @@ struct VehicleControlState: Decodable {
     let canControl: Bool
 }
 
+// Read-only state polling uses monotonic time. Never catch up with a burst after
+// a slow reply. Mutation and recovery requests have their own timing rules.
+struct WorldPollClock {
+    private var started: TimeInterval?
+    private var finished: TimeInterval?
+    private var success = false
+
+    mutating func record(start: TimeInterval, end: TimeInterval, accepted: Bool) {
+        started = start
+        finished = end
+        success = accepted
+    }
+
+    func due(interval: TimeInterval, now: TimeInterval) -> Bool {
+        guard let started, let finished else { return true }
+        guard success && interval < 1 else { return now >= finished + interval }
+        return now >= max(started + interval, finished + 0.04)
+    }
+}
+
+// One immutable list per accepted response. Camera gestures must not re-sort
+// the population, change model priority or expose hidden radar markers.
+struct WorldStream {
+    struct Peer {
+        let player: NearbyPlayer
+        let key: String
+        let point: LocalWorldPoint
+        let distanceSquared: Double
+    }
+    let peers: [Peer]
+    let peerKeys: Set<String>
+    let cars: [NearbyVehicle]
+    let carIDs: Set<Int>
+    let models: [StreamedModel]
+    let markerCount: Int
+
+    init(_ snapshot: WorldSnapshot? = nil) {
+        guard let world = snapshot, world.spawned else {
+            peers = []; peerKeys = []; cars = []; carIDs = []; models = []; markerCount = 0
+            return
+        }
+        var seen = Set<String>()
+        var visible = [Peer]()
+        for player in world.nearby {
+            let key = player.sceneKey
+            guard let point = LocalWorldPoint(player: player, relativeTo: world),
+                  seen.insert(key).inserted else { continue }
+            let dx = player.x - world.x, dy = player.y - world.y, dz = (player.z ?? world.z) - world.z
+            visible.append(Peer(player: player, key: key, point: point,
+                                distanceSquared: dx * dx + dy * dy + dz * dz))
+        }
+        visible.sort { a, b in
+            a.distanceSquared == b.distanceSquared ? a.key < b.key : a.distanceSquared < b.distanceSquared
+        }
+        peers = visible
+        peerKeys = seen
+        markerCount = visible.lazy.filter { $0.player.showsMarker }.count
+        let nearest = world.nearestVehicles
+        cars = nearest
+        carIDs = Set(nearest.map(\.id))
+        var skins = Set<Int>()
+        if let skin = world.skin { skins.insert(skin) }
+        for item in visible {
+            if skins.count >= 8 { break }
+            if let skin = item.player.skin { skins.insert(skin) }
+        }
+        var vehicles = Set<Int>()
+        for car in world.prioritized(nearest) {
+            if vehicles.count >= 8 { break }
+            vehicles.insert(car.model)
+        }
+        models = skins.sorted().map(StreamedModel.pedestrian) + vehicles.sorted().map(StreamedModel.vehicle)
+    }
+}
+
 enum StreamedModel: Hashable {
     case vehicle(Int)
     case pedestrian(Int)
@@ -868,28 +943,16 @@ struct WorldSnapshot: Decodable {
 
     // Keep eligible cars in the menu and model budget even across a row of locked cars.
     var boardingPriority: [NearbyVehicle] {
-        let cars = nearestVehicles
+        prioritized(nearestVehicles)
+    }
+
+    func prioritized(_ cars: [NearbyVehicle]) -> [NearbyVehicle] {
         let targets = cars.filter { boardingRole(for: $0.id) != nil }
         if targets.isEmpty { return cars }
         return targets + cars.filter { boardingRole(for: $0.id) == nil }
     }
 
-    var visibleModels: [StreamedModel] {
-        guard spawned else { return [] }
-        var vehicles = Set<Int>()
-        var players = Set<Int>()
-        if let skin { players.insert(skin) }
-        for other in nearby where players.count < 8 {
-            if let skin = other.skin, LocalWorldPoint(player: other, relativeTo: self) != nil {
-                players.insert(skin)
-            }
-        }
-        for car in boardingPriority where vehicles.count < 8 {
-            vehicles.insert(car.model)
-        }
-        // Keep task identity stable when the server changes the order of peers.
-        return players.sorted().map(StreamedModel.pedestrian) + vehicles.sorted().map(StreamedModel.vehicle)
-    }
+    var visibleModels: [StreamedModel] { WorldStream(self).models }
 
     var nearestVehicles: [NearbyVehicle] {
         var seen = Set<Int>()
