@@ -1126,7 +1126,13 @@ final class LauncherUITests: XCTestCase {
                 XCTAssertFalse(keys["drive.right"].frame.intersects(keys["drive.brake"].frame))
                 capture("driver-large")
                 XCUIDevice.shared.orientation = .portrait
-                guard settledFrames(app, controls, .portrait) != nil else { return }
+                let portrait = controls + [keys["drive.speed"], keys["quickKey.N"], app.buttons["Выйти из машины"]]
+                guard let frames = settledFrames(app, portrait, .portrait) else { return }
+                let screen = frames[0].insetBy(dx: -1, dy: -1)
+                for frame in frames.dropFirst() {
+                    XCTAssertTrue(screen.contains(frame), "Кнопка выходит за границы экрана")
+                }
+                XCTAssertFalse(keys["drive.right"].frame.intersects(keys["drive.brake"].frame))
                 XCTAssertTrue(menu.isHittable)
                 XCTAssertTrue(keys["drive.gas"].isHittable)
                 capture("driver-portrait-return")

@@ -1448,20 +1448,28 @@ struct RoleplayView: View {
                 }
                 if verticalSizeClass != .compact { feed(world) }
                 Spacer(minLength: 0)
-                HStack(alignment: .bottom, spacing: 8) {
-                    if source.mode == .walk || source.mode == .stick {
-                        WalkStick(controlSize: controlSize) { x, down in
-                            updateStick(x: x, down: down, source: source, cycle: cycle)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if verticalSizeClass != .compact {
+                        if source.mode == .buttons, let drive = world.vehicleControl {
+                            rideStatus(drive, source: source, cycle: cycle)
                         }
-                    } else if source.mode == .buttons {
-                        HStack(spacing: 4) {
-                            DriveButton("◀", label: "Руль влево", side: buttonSide, identifier: "drive.left") { setDriveButton(.left, $0, source, cycle) }
-                            DriveButton("▶", label: "Руль вправо", side: buttonSide, identifier: "drive.right") { setDriveButton(.right, $0, source, cycle) }
-                        }
+                        worldKeys(world, cycle: cycle)
                     }
-                    Spacer(minLength: 0)
-                    interactions(world, source: source, cycle: cycle)
-                        .controlSize(controlSize == 0 ? .small : controlSize == 2 ? .large : .regular)
+                    HStack(alignment: .bottom, spacing: 8) {
+                        if source.mode == .walk || source.mode == .stick {
+                            WalkStick(controlSize: controlSize) { x, down in
+                                updateStick(x: x, down: down, source: source, cycle: cycle)
+                            }
+                        } else if source.mode == .buttons {
+                            HStack(spacing: 4) {
+                                DriveButton("◀", label: "Руль влево", side: buttonSide, identifier: "drive.left") { setDriveButton(.left, $0, source, cycle) }
+                                DriveButton("▶", label: "Руль вправо", side: buttonSide, identifier: "drive.right") { setDriveButton(.right, $0, source, cycle) }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        interactions(world, source: source, cycle: cycle)
+                            .controlSize(controlSize == 0 ? .small : controlSize == 2 ? .large : .regular)
+                    }
                 }.id(source).id(cycle)
                     // End the old touch even if the server refuses the seat change.
                     .id(session.needsRefresh || changingSeat)
@@ -1497,22 +1505,66 @@ struct RoleplayView: View {
         .allowsHitTesting(false)
     }
 
+    private func rideStatus(_ drive: VehicleControlState, source: MovementContext, cycle: UUID) -> some View {
+        HStack {
+            if let seat = drive.seat, seat > 0 { Text("Место \(seat)") }
+            if source.mode == .buttons {
+                let value = session.roadSpeed.metresPerSecond.map { String(Int(($0 * 3.6).rounded())) } ?? "—"
+                Text("\(value) км/ч").lineLimit(1).minimumScaleFactor(0.8)
+                    .font(.subheadline.bold().monospacedDigit())
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(.black.opacity(0.7), in: Capsule())
+                    .accessibilityIdentifier("drive.speed")
+            }
+            Button("Выйти из машины") { request(.exit, cycle: cycle) }
+                .buttonStyle(SeatButtonStyle(side: buttonSide))
+                .disabled(actions.pending || actionInFlight)
+        }
+    }
+
+    @ViewBuilder private func worldKeys(_ world: WorldSnapshot, cycle: UUID) -> some View {
+        if world.canKey == true || WorldAction.engine.available(in: world) {
+            let shortcut = InteractionKey.shortcut(in: world)
+            HStack(spacing: 6) {
+                if let shortcut {
+                    Button { request(.key(shortcut), cycle: cycle) } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: shortcut == .alt ? "hand.tap.fill" : "megaphone.fill")
+                            Text(shortcut.rawValue)
+                        }.padding(.horizontal, 7)
+                    }
+                    .buttonStyle(WorldButtonStyle(side: buttonSide))
+                    .accessibilityLabel(shortcut.title)
+                    .accessibilityIdentifier("quickKey." + shortcut.rawValue)
+                }
+                if WorldAction.engine.available(in: world) {
+                    Button { runQuick(QuickCommand(.engine, world: world, cycle: cycle)) } label: {
+                        Image(systemName: "power")
+                    }
+                    .buttonStyle(WorldButtonStyle(side: buttonSide))
+                    .accessibilityLabel("Двигатель")
+                }
+                ForEach(InteractionKey.allCases, id: \.self) { key in
+                    if key != shortcut && WorldAction.key(key).available(in: world) {
+                        Button { request(.key(key), cycle: cycle) } label: {
+                            Text(key.rawValue).font(.headline)
+                        }
+                        .buttonStyle(WorldButtonStyle(side: buttonSide))
+                        .accessibilityLabel(key.title)
+                        .accessibilityIdentifier("quickKey." + key.rawValue)
+                    }
+                }
+            }
+            .disabled(actions.pending || actionInFlight)
+        }
+    }
+
     private func interactions(_ world: WorldSnapshot, source: MovementContext, cycle: UUID) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
             if let drive = world.vehicleControl {
                 if drive.vehicleID != nil {
-                    HStack {
-                        if let seat = drive.seat, seat > 0 { Text("Место \(seat)") }
-                        if let speed = session.roadSpeed.metresPerSecond, source.mode == .buttons {
-                            Text("\(Int((speed * 3.6).rounded())) км/ч")
-                                .font(.subheadline.bold().monospacedDigit())
-                                .padding(.horizontal, 8).padding(.vertical, 6)
-                                .background(.black.opacity(0.7), in: Capsule())
-                                .accessibilityIdentifier("drive.speed")
-                        }
-                        Button("Выйти из машины") { request(.exit, cycle: cycle) }
-                            .buttonStyle(SeatButtonStyle(side: buttonSide))
-                            .disabled(actions.pending || actionInFlight)
+                    if source.mode != .buttons || verticalSizeClass == .compact {
+                        rideStatus(drive, source: source, cycle: cycle)
                     }
                     if source.mode == .buttons {
                         HStack(spacing: 4) {
@@ -1545,40 +1597,7 @@ struct RoleplayView: View {
                     }
                 }
             }
-            if world.canKey == true || WorldAction.engine.available(in: world) {
-                let shortcut = InteractionKey.shortcut(in: world)
-                HStack(spacing: 6) {
-                    if let shortcut {
-                        Button { request(.key(shortcut), cycle: cycle) } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: shortcut == .alt ? "hand.tap.fill" : "megaphone.fill")
-                                Text(shortcut.rawValue)
-                            }.padding(.horizontal, 7)
-                        }
-                        .buttonStyle(WorldButtonStyle(side: buttonSide))
-                        .accessibilityLabel(shortcut.title)
-                        .accessibilityIdentifier("quickKey." + shortcut.rawValue)
-                    }
-                    if WorldAction.engine.available(in: world) {
-                        Button { runQuick(QuickCommand(.engine, world: world, cycle: cycle)) } label: {
-                            Image(systemName: "power")
-                        }
-                        .buttonStyle(WorldButtonStyle(side: buttonSide))
-                        .accessibilityLabel("Двигатель")
-                    }
-                    ForEach(InteractionKey.allCases, id: \.self) { key in
-                        if key != shortcut && WorldAction.key(key).available(in: world) {
-                            Button { request(.key(key), cycle: cycle) } label: {
-                                Text(key.rawValue).font(.headline)
-                            }
-                            .buttonStyle(WorldButtonStyle(side: buttonSide))
-                            .accessibilityLabel(key.title)
-                            .accessibilityIdentifier("quickKey." + key.rawValue)
-                        }
-                    }
-                }
-                .disabled(actions.pending || actionInFlight)
-            }
+            if verticalSizeClass == .compact { worldKeys(world, cycle: cycle) }
         }
         .buttonStyle(.borderedProminent)
         .tint(Color(white: 0.18))
