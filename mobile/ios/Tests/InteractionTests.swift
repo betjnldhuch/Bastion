@@ -3,6 +3,75 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testVehicleSweepUsesHeadingAndOneClearance() throws {
+        let east = try XCTUnwrap(WalkIntent(x: 1, down: 0))
+        for angle in [0.0, 90.0, -90.0, 180.0] {
+            let bus = NearbyVehicle(id: 3, model: 431, color1: nil, color2: nil,
+                                    x: 0, y: 0, z: 12, angle: angle, occupied: true, health: nil)
+            let reach = abs(angle) == 90 ? 5.0 : 1.25
+            let hit = try XCTUnwrap(east.vehicleContact(bus, x: -reach - 0.9, y: 0, z: 12))
+            XCTAssertEqual(hit.distance, 0.9, accuracy: 1e-5)
+            let step = try XCTUnwrap(east.constrained { _ in hit })
+            XCTAssertEqual(step.probeLength, 0.9, accuracy: 1e-5)
+            XCTAssertNil(east.vehicleContact(bus, x: -reach - 0.9, y: 0, z: 16))
+            XCTAssertNil(east.vehicleContact(bus, x: reach + 0.1, y: 0, z: 12))
+            XCTAssertNil(east.constrained { $0.vehicleContact(bus, x: -reach - 0.1, y: 0, z: 12) })
+        }
+    }
+
+    func testExitBesideCarSlideAndTightCorner() throws {
+        let car = NearbyVehicle(id: 1, model: 411, color1: nil, color2: nil, x: 0, y: 0, z: 1,
+                                angle: 0, occupied: false, health: nil)
+        let diagonal = try XCTUnwrap(WalkIntent(x: 0.6, down: -0.8))
+        let along = try XCTUnwrap(diagonal.constrained { step in
+            step.vehicleContact(car, x: -1.05, y: 0, z: 1)
+        })
+        XCTAssertEqual(along.dx, 0, accuracy: 1e-6)
+        XCTAssertEqual(along.dy, 0.8, accuracy: 1e-6)
+        XCTAssertNil(diagonal.constrained { step in
+            if step == diagonal { return .init(distance: 0.2, normal: SIMD3(1, 0, 0)) }
+            return step.vehicleContact(car, x: 0, y: -2.05, z: 1)
+        })
+        let away = try XCTUnwrap(WalkIntent(x: -1, down: 0))
+        XCTAssertNil(away.vehicleContact(car, x: -0.8, y: 0, z: 1))
+        XCTAssertNil(away.vehicleContact(car, x: 2, y: 2.2, z: 1))
+        XCTAssertNotNil(away.vehicleContact(car, x: 2, y: 2.1, z: 1))
+    }
+
+    func testRestartDuringRiseAndFadeKeepsStrength() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, now: 0)
+        _ = gait.update(x: 0.4, y: 0, reset: false, now: 0.2)
+        let rise = gait.amplitude(at: 0.035)
+        XCTAssertGreaterThan(rise, 0)
+        XCTAssertLessThan(rise, 1)
+        _ = gait.update(x: 0.5, y: 0, reset: false, now: 0.235)
+        XCTAssertEqual(gait.amplitude(at: 0), rise, accuracy: 1e-7)
+        let resumed = 0.235 + gait.settleDelay + WalkingPhase.fadeDuration / 2
+        _ = gait.update(x: 0.6, y: 0, reset: false, now: resumed)
+        XCTAssertEqual(gait.amplitude(at: 0), 0.5, accuracy: 1e-7)
+        XCTAssertEqual(gait.amplitude(at: 0.1), 1)
+        XCTAssertEqual(gait.amplitude(at: gait.settleDelay + 0.2), 0)
+    }
+
+    func testStationaryPeerKeepsStairHeightWithoutTakingRayBudget() {
+        var track = GroundTrack()
+        var budget = 1
+        XCTAssertEqual(track.peerHeight(x: 1, y: 1, z: 14, budget: &budget) { _, _ in 12.8 }, 13.8)
+        XCTAssertEqual(budget, 0)
+        budget = 3
+        for _ in 0..<20 {
+            XCTAssertEqual(track.peerHeight(x: 1, y: 1, z: 14, budget: &budget) { _, _ in
+                XCTFail("Stationary peer repeated a floor probe")
+                return nil
+            }, 13.8)
+        }
+        XCTAssertEqual(budget, 3)
+        budget = 0
+        XCTAssertEqual(track.peerHeight(x: 1.1, y: 1, z: 14, budget: &budget) { _, _ in nil }, 13.8)
+        XCTAssertEqual(track.peerHeight(x: 4, y: 1, z: 14, budget: &budget) { _, _ in nil }, 14)
+    }
+
     func testStairFlightAndCameraRedraws() {
         var track = GroundTrack()
         var probes = 0

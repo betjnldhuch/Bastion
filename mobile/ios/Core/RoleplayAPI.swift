@@ -1656,6 +1656,25 @@ struct GroundTrack {
         return height ?? z
     }
 
+    // A stationary peer has a valid cached support even when three
+    // other players come closer. Only moving peers consume the ray budget.
+    mutating func peerHeight(x: Double, y: Double, z: Double, budget: inout Int,
+                             probe: (Double, Double) -> Double?) -> Double {
+        if let last {
+            if last == SIMD3(x, y, z) { return height ?? z }
+            if budget == 0 {
+                guard hypot(x - last.x, y - last.y) <= 0.48, abs(z - last.z) <= 0.3 else {
+                    self = Self()
+                    return z
+                }
+                return height ?? z
+            }
+        }
+        guard budget > 0 else { return z }
+        budget -= 1
+        return resolve(x: x, y: y, z: z, probe: probe)
+    }
+
     static func walkable(normal: SIMD3<Float>) -> Bool {
         let squared = normal.x * normal.x + normal.y * normal.y + normal.z * normal.z
         return squared.isFinite && squared > 0 && normal.z * normal.z >= 0.5 * squared
@@ -1673,7 +1692,8 @@ struct WalkingPhase {
     private(set) var runBlend = 0.0
     private(set) var advance = 0.0
     private var playback = 0.0
-    private var startsAtRest = true
+    private var initialStrength = 0.0
+    static let fadeDuration = 0.16
     private(set) var duration = 0.10
 
     // Sample absolute coordinates. Camera drags and movement of the observer
@@ -1708,7 +1728,9 @@ struct WalkingPhase {
         let interrupted = elapsed >= 0 && elapsed < duration && playback > 0
         let progress = interrupted ? elapsed / duration : 1
         let remaining = playback * (1 - progress)
-        startsAtRest = playback == 0 || elapsed >= settleDelay + 0.16
+        // Preserve the actual envelope if another update interrupts the
+        // first few frames or the return to idle.
+        initialStrength = playback == 0 || elapsed < 0 ? 0 : amplitude(at: elapsed)
         previousBlend = sample(fraction: progress).blend
         if elapsed >= 0.035 && elapsed <= 0.55 {
             settleDelay = min(0.55, max(0.32, elapsed + 0.08))
@@ -1742,9 +1764,12 @@ struct WalkingPhase {
     }
 
     func amplitude(at seconds: TimeInterval) -> Double {
-        guard startsAtRest else { return 1 }
+        if seconds >= settleDelay {
+            let t = min(1, (seconds - settleDelay) / Self.fadeDuration)
+            return 1 - t * t * (3 - 2 * t)
+        }
         let t = min(1, max(0, seconds / min(duration, 0.075)))
-        return t * t * (3 - 2 * t)
+        return initialStrength + (1 - initialStrength) * t * t * (3 - 2 * t)
     }
 
     // Only the two neighbouring poses in each active gait can contribute.
@@ -1795,6 +1820,52 @@ struct WalkIntent: Equatable {
     struct Contact {
         let distance: Double
         let normal: SIMD3<Double>
+    }
+
+    // Sweep the pedestrian centre through a vehicle's horizontal footprint.
+    // The local axes match the renderer, with positive heading turning west.
+    func vehicleContact(_ car: NearbyVehicle, x: Double, y: Double, z: Double) -> Contact? {
+        let east = x - car.x, north = y - car.y
+        guard abs(z - car.z) < 1.65, east * east + north * north < 64, car.isValid else { return nil }
+        let half: SIMD2<Double>
+        switch VehicleSilhouette(model: car.model) {
+        case .sedan, .sports: half = SIMD2(0.9, 1.9)
+        case .motorcycle: half = SIMD2(0.23, 1.09)
+        case .truck: half = SIMD2(1.25, 3)
+        case .bus: half = SIMD2(1.25, 5)
+        case .boat, .aircraft: return nil
+        }
+        let extent = half + SIMD2(repeating: Self.clearance)
+        let yaw = Double(car.heading)
+        let c = cos(yaw), s = sin(yaw)
+        let point = SIMD2(east * c + north * s, north * c - east * s)
+        let direction = SIMD2(dx * c + dy * s, dy * c - dx * s) / hypot(dx, dy)
+        let margin = extent - SIMD2(abs(point.x), abs(point.y))
+        let epsilon = 0.000001
+        var enter = -Double.infinity, exit = probeLength - Self.clearance
+        var axis = 0
+        if margin.x >= -epsilon && margin.y >= -epsilon {
+            // A car can move over the player or leave them inside the
+            // clearance after exit. Always allow an escape or a tangent.
+            axis = margin.x <= margin.y ? 0 : 1
+            guard point[axis] * direction[axis] < -epsilon else { return nil }
+            enter = 0
+        } else {
+            for i in 0..<2 {
+                if abs(direction[i]) < epsilon {
+                    if margin[i] <= epsilon { return nil }
+                    continue
+                }
+                let a = (-extent[i] - point[i]) / direction[i]
+                let b = (extent[i] - point[i]) / direction[i]
+                if min(a, b) > enter { enter = min(a, b); axis = i }
+                exit = min(exit, max(a, b))
+            }
+            guard enter >= 0, enter + epsilon < exit else { return nil }
+        }
+        let normal = axis == 0 ? SIMD3(c, s, 0) : SIMD3(-s, c, 0)
+        // approachingWall already subtracts clearance from the contact.
+        return Contact(distance: enter + Self.clearance, normal: normal)
     }
 
     func constrained(by probe: (Self) -> Contact?) -> Self? {

@@ -348,6 +348,15 @@ final class RoleplaySession: ObservableObject {
         do {
             let result = try await request()
             guard generation == id else { return false }
+            // Polls and action replies share a sequence. An old action
+            // must not rewind the world or acknowledge a pending message.
+            guard result.sequence >= (state?.sequence ?? 0) else {
+                if let chatAttempt { chatDelivery.lostReply(for: chatAttempt) }
+                busy = false
+                needsRefresh = true
+                message = "Ждём актуальное состояние сервера…"
+                return false
+            }
             state = result
             if let chatAttempt { chatDelivery.accepted(chatAttempt) }
             busy = false
@@ -906,21 +915,32 @@ struct RoleplayView: View {
     // SceneKit segment endpoints are local to the region (original Z-up coordinates).
     // Don't walk through the first wall while the installed region is loading.
     private func walkStep(_ intent: WalkIntent, in world: WorldSnapshot) -> WalkIntent? {
-        guard localMap.assets != nil, MapRegionKey(world) != nil else { return intent }
-        guard let region = localMap.visibleRegion(for: world) else { return nil }
-        guard region.drawn > 0 else { return intent }
+        let usesMap = localMap.assets != nil && MapRegionKey(world) != nil
+        let region = usesMap ? localMap.visibleRegion(for: world) : nil
+        if usesMap && region == nil { return nil }
+        let height = region != nil && freeCamera.groundRegion === region?.node
+            ? freeCamera.ground.height ?? world.z : world.z
+        let cars = session.stream.cars
         return intent.constrained { step in
-            wallContact(step, in: world, region: region)
+            var nearest: WalkIntent.Contact?
+            for car in cars {
+                if let hit = step.vehicleContact(car, x: world.x, y: world.y, z: height),
+                   hit.distance < (nearest?.distance ?? .infinity) { nearest = hit }
+            }
+            // A second pass along a wall must also check parked vehicles.
+            if let region, region.drawn > 0,
+               let wall = wallContact(step, in: world, region: region, height: height),
+               wall.distance < (nearest?.distance ?? .infinity) { return wall }
+            return nearest
         }
     }
 
     private func wallContact(_ intent: WalkIntent, in world: WorldSnapshot,
-                             region: BastionMapRegion) -> WalkIntent.Contact? {
+                             region: BastionMapRegion, height: Double) -> WalkIntent.Contact? {
         let length = hypot(intent.dx, intent.dy)
         guard length > 0 else { return nil }
         let dx = Float(intent.dx / length), dy = Float(intent.dy / length)
         let reach = Float(intent.probeLength)
-        let probeZ = freeCamera.groundRegion === region.node ? freeCamera.ground.height ?? world.z : world.z
         var nearest = reach
         var contact: WalkIntent.Contact?
         let options: [String: Any] = [
@@ -928,14 +948,15 @@ struct RoleplayView: View {
             SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
         ]
         for side: Float in [0, -0.18, 0.18] {
-            let start = SCNVector3(Float(world.x) - dy * side, Float(world.y) + dx * side, Float(probeZ))
+            let start = SCNVector3(Float(world.x) - dy * side, Float(world.y) + dx * side, Float(height) - (side == 0 ? 0 : 0.18))
             let end = SCNVector3(start.x + dx * reach, start.y + dy * reach, start.z)
             if let hit = region.node.hitTestWithSegment(from: start, to: end, options: options).first {
-                let point = region.node.convertPosition(hit.worldCoordinates, from: nil)
+                let point = region.node.convertPosition(hit.localCoordinates, from: hit.node)
                 let distance = hypot(point.x - start.x, point.y - start.y)
                 guard distance < nearest else { continue }
+                let normal = region.node.convertVector(hit.localNormal, from: hit.node)
+                if GroundTrack.walkable(normal: SIMD3(normal.x, normal.y, normal.z)) { continue }
                 nearest = distance
-                let normal = region.node.convertVector(hit.worldNormal, from: nil)
                 contact = WalkIntent.Contact(distance: Double(distance),
                     normal: SIMD3(Double(normal.x), Double(normal.y), Double(normal.z)))
             }
@@ -2979,27 +3000,33 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var placedModels: SCNNode?
         private var peerGround: [String: GroundTrack] = [:]
 
-        private func groundHeight(_ track: inout GroundTrack, geometry: SCNNode,
-                                  x: Double, y: Double, z: Double) -> Double {
-            track.resolve(x: x, y: y, z: z) { center, reach in
-                // The region has its own rotation and floating origin. Work
-                // in its native Z-up space even during an animated map pan.
-                let start = SCNVector3(Float(x), Float(y), Float(center + reach))
-                let end = SCNVector3(start.x, start.y, Float(center - reach))
-                let options: [String: Any] = [
-                    SCNHitTestOption.backFaceCulling.rawValue: false,
-                    SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
-                ]
-                var best: Double?
-                for hit in geometry.hitTestWithSegment(from: start, to: end, options: options) {
-                    let n = geometry.convertVector(hit.localNormal, from: hit.node)
-                    guard GroundTrack.walkable(normal: SIMD3(n.x, n.y, n.z)) else { continue }
-                    let h = Double(geometry.convertPosition(hit.localCoordinates, from: hit.node).z)
-                    if best.map({ abs(h - center) < abs($0 - center) }) ?? true { best = h }
-                }
-                return best
+        private func surfaceHeight(_ geometry: SCNNode, x: Double, y: Double,
+                                   center: Double, reach: Double) -> Double? {
+            // The region has its own rotation and floating origin. Work
+            // in its native Z-up space even during an animated map pan.
+            let start = SCNVector3(Float(x), Float(y), Float(center + reach))
+            let end = SCNVector3(start.x, start.y, Float(center - reach))
+            let options: [String: Any] = [
+                SCNHitTestOption.backFaceCulling.rawValue: false,
+                SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
+            ]
+            var best: Double?
+            for hit in geometry.hitTestWithSegment(from: start, to: end, options: options) {
+                let n = geometry.convertVector(hit.localNormal, from: hit.node)
+                guard GroundTrack.walkable(normal: SIMD3(n.x, n.y, n.z)) else { continue }
+                let h = Double(geometry.convertPosition(hit.localCoordinates, from: hit.node).z)
+                if best.map({ abs(h - center) < abs($0 - center) }) ?? true { best = h }
             }
+            return best
         }
+
+        private struct CameraQuery: Equatable {
+            let origin: SIMD3<Float>
+            let yaw, angle, radius, aspect: Float
+            let driving: Bool
+        }
+        private var lastCamera: CameraQuery?
+        private var poseGroups: [ObjectIdentifier: [Int: [SCNMorpher]]] = [:]
         let scene = SCNScene()
         let camera = SCNNode()
         private let gridOrigin = SCNNode()
@@ -3171,7 +3198,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             let renderZ: Double
             if let selected, world.vehicleControl?.vehicleID == nil {
-                renderZ = groundHeight(&support.ground, geometry: selected, x: world.x, y: world.y, z: world.z)
+                renderZ = support.ground.resolve(x: world.x, y: world.y, z: world.z) { center, reach in
+                    surfaceHeight(selected, x: world.x, y: world.y, center: center, reach: reach)
+                }
             } else { renderZ = world.z }
             let origin = -SceneMotion.position(x: world.x, y: world.y, z: renderZ)
             let adjustment = Float(world.z - renderZ)
@@ -3206,15 +3235,23 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     ?? ownYaw
                 let angle = Float(orbit?.elevation ?? (driving ? 20 : 16)) * .pi / 180
                 let radius = zoom.radius(driving: driving)
-                let distance = radius * cos(angle)
-                func position(_ offset: FollowCameraOffset) -> SCNVector3 {
-                    SCNVector3(offset.back * sin(yaw), offset.focusHeight + offset.up, offset.back * cos(yaw))
+                let query = CameraQuery(origin: origin, yaw: yaw, angle: angle, radius: radius,
+                                        aspect: aspect, driving: driving)
+                if regionChanged || query != lastCamera {
+                    lastCamera = query
+                    let distance = radius * cos(angle)
+                    func position(_ offset: FollowCameraOffset) -> SCNVector3 {
+                        SCNVector3(offset.back * sin(yaw), offset.focusHeight + offset.up, offset.back * cos(yaw))
+                    }
+                    let desired = FollowCameraOffset(back: distance, up: radius * sin(angle))
+                    let resolved = desired.resolved(driving: driving) { ray in
+                        cameraContact(from: SCNVector3(0, ray.focusHeight, 0), to: position(ray))
+                    }
+                    LevelCameraFrame(yaw: yaw, arm: resolved).place(camera, at: position(resolved))
+                } else if !refresh {
+                    // Stick-only updates already turned the player above.
+                    return
                 }
-                let desired = FollowCameraOffset(back: distance, up: radius * sin(angle))
-                let resolved = desired.resolved(driving: driving) { ray in
-                    cameraContact(from: SCNVector3(0, ray.focusHeight, 0), to: position(ray))
-                }
-                LevelCameraFrame(yaw: yaw, arm: resolved).place(camera, at: position(resolved))
             }
             func fitPlate(_ plate: SCNNode?, on node: SCNNode, at target: SIMD3<Float>, height tagHeight: Float) {
                 if followCamera, let plate, let lens = camera.camera, let text = plate.geometry {
@@ -3246,12 +3283,15 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                  travelTime: motion.mapDuration, now: stream.sampledAt)
             updateBody(own, x: world.x, y: world.y, z: world.z, vehicle: world.vehicleControl?.vehicleID,
                        inside: driving, reset: sceneChanged, yaw: ownYaw)
-            for (index, peer) in stream.peers.enumerated() {
+            var groundBudget = 3
+            for peer in stream.peers {
                 let player = peer.player, point = peer.point
                 var peerZ = player.z ?? world.z
-                if let selected, index < 3, peer.distanceSquared <= 196, player.vehicleID == nil {
+                if let selected, peer.distanceSquared <= 196, player.vehicleID == nil {
                     var track = peerGround[peer.key] ?? GroundTrack()
-                    peerZ = groundHeight(&track, geometry: selected, x: player.x, y: player.y, z: peerZ)
+                    peerZ = track.peerHeight(x: player.x, y: player.y, z: peerZ, budget: &groundBudget) { center, reach in
+                        surfaceHeight(selected, x: player.x, y: player.y, center: center, reach: reach)
+                    }
                     peerGround[peer.key] = track
                 } else {
                     peerGround.removeValue(forKey: peer.key)
@@ -3305,6 +3345,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
                     peerGround.removeValue(forKey: name)
                     strides.removeValue(forKey: ObjectIdentifier(node))
+                    poseGroups.removeValue(forKey: ObjectIdentifier(node))
                     boarding.removeValue(forKey: ObjectIdentifier(node))
                     node.removeFromParentNode()
                 }
@@ -3421,20 +3462,20 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if case .step = change { gait = strides[key] } else { gait = nil }
             guard let body = node.childNode(withName: "body", recursively: false) else { return }
             body.removeAction(forKey: "settle")
-            let rigs = PlayerRig.parts(in: body).compactMap { $0.morpher }
-            guard !rigs.isEmpty else { return }
+            guard let groups = poseGroups[key], !groups.isEmpty else { return }
             guard let gait else {
                 SCNTransaction.begin()
                 SCNTransaction.disableActions = true
-                for rig in rigs {
-                    for i in rig.targets.indices { rig.setWeight(0, forTargetAt: i) }
+                for parts in groups.values {
+                    for rig in parts {
+                        for i in rig.targets.indices { rig.setWeight(0, forTargetAt: i) }
+                    }
                 }
                 SCNTransaction.commit()
                 return
             }
             // One clock and transaction for every mesh on this character.
             // Keep the seat bend (index 16) separate from locomotion.
-            let groups = Dictionary(grouping: rigs) { min(16, $0.targets.count) }
             let cursor = PoseCursor()
             let step = SCNAction.customAction(duration: gait.duration) { _, elapsed in
                 let sample = gait.sample(fraction: Double(elapsed) / gait.duration)
@@ -3458,16 +3499,23 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
                 SCNTransaction.commit()
             }
-            body.runAction(.sequence([step, .wait(duration: gait.settleDelay - gait.duration), .run { _ in
+            let end = gait.sample(fraction: 1)
+            let fade = SCNAction.customAction(duration: WalkingPhase.fadeDuration) { _, elapsed in
+                let strength = gait.amplitude(at: gait.settleDelay + Double(elapsed))
                 SCNTransaction.begin()
-                SCNTransaction.animationDuration = 0.16
+                SCNTransaction.disableActions = true
                 for (count, parts) in groups {
+                    let mix = count == 16 ? end.blend : 0
                     for i in 0..<count where ((cursor.previous[count] ?? 0xffff) & (1 << i)) != 0 {
-                        for part in parts { part.setWeight(0, forTargetAt: i) }
+                        let w = CGFloat(strength * WalkingPhase.weight(i, phase: end.phase, runBlend: mix))
+                        for part in parts where part.weight(forTargetAt: i) != w {
+                            part.setWeight(w, forTargetAt: i)
+                        }
                     }
                 }
                 SCNTransaction.commit()
-            }]), forKey: "settle")
+            }
+            body.runAction(.sequence([step, .wait(duration: gait.settleDelay - gait.duration), fade]), forKey: "settle")
         }
 
         // Private to a single sequential action. The first frame also
@@ -3492,6 +3540,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             old?.removeFromParentNode()
             node.addChildNode(body)
             playerSources[key] = prototype
+            let rigs = PlayerRig.parts(in: body).compactMap { $0.morpher }
+            poseGroups[key] = Dictionary(grouping: rigs) { min(16, $0.targets.count) }
         }
 
         private func updateRing(_ node: SCNNode, _ checkpoint: GameCheckpoint?, world: WorldSnapshot) {
