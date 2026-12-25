@@ -920,6 +920,7 @@ struct RoleplayView: View {
         guard length > 0 else { return nil }
         let dx = Float(intent.dx / length), dy = Float(intent.dy / length)
         let reach = Float(intent.probeLength)
+        let probeZ = freeCamera.groundRegion === region.node ? freeCamera.ground.height ?? world.z : world.z
         var nearest = reach
         var contact: WalkIntent.Contact?
         let options: [String: Any] = [
@@ -927,7 +928,7 @@ struct RoleplayView: View {
             SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
         ]
         for side: Float in [0, -0.18, 0.18] {
-            let start = SCNVector3(Float(world.x) - dy * side, Float(world.y) + dx * side, Float(world.z))
+            let start = SCNVector3(Float(world.x) - dy * side, Float(world.y) + dx * side, Float(probeZ))
             let end = SCNVector3(start.x + dx * reach, start.y + dy * reach, start.z)
             if let hit = region.node.hitTestWithSegment(from: start, to: end, options: options).first {
                 let point = region.node.convertPosition(hit.worldCoordinates, from: nil)
@@ -2835,6 +2836,8 @@ private struct MapRequest: Hashable {
     let region: MapRegionKey?
 }
 private final class FreeCameraView {
+    var ground = GroundTrack()
+    weak var groundRegion: SCNNode?
     weak var view: SCNView?
     #if DEBUG && targetEnvironment(simulator)
     // The SwiftUI state owner survives replacing the viewport with a menu.
@@ -2961,7 +2964,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         #endif
         guard visible else { return }
         rendering.apply(to: uiView)
-        context.coordinator.update(world, stream: stream, aspect: aspect, gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom, region: region, models: models)
+        context.coordinator.update(world, support: freeCamera, stream: stream, aspect: aspect, gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom, region: region, models: models)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
             uiView.isAccessibilityElement = true
@@ -2974,6 +2977,29 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     final class SceneModel {
         private let map = SCNNode()
         private var placedModels: SCNNode?
+        private var peerGround: [String: GroundTrack] = [:]
+
+        private func groundHeight(_ track: inout GroundTrack, geometry: SCNNode,
+                                  x: Double, y: Double, z: Double) -> Double {
+            track.resolve(x: x, y: y, z: z) { center, reach in
+                // The region has its own rotation and floating origin. Work
+                // in its native Z-up space even during an animated map pan.
+                let start = SCNVector3(Float(x), Float(y), Float(center + reach))
+                let end = SCNVector3(start.x, start.y, Float(center - reach))
+                let options: [String: Any] = [
+                    SCNHitTestOption.backFaceCulling.rawValue: false,
+                    SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
+                ]
+                var best: Double?
+                for hit in geometry.hitTestWithSegment(from: start, to: end, options: options) {
+                    let n = geometry.convertVector(hit.localNormal, from: hit.node)
+                    guard GroundTrack.walkable(normal: SIMD3(n.x, n.y, n.z)) else { continue }
+                    let h = Double(geometry.convertPosition(hit.localCoordinates, from: hit.node).z)
+                    if best.map({ abs(h - center) < abs($0 - center) }) ?? true { best = h }
+                }
+                return best
+            }
+        }
         let scene = SCNScene()
         let camera = SCNNode()
         private let gridOrigin = SCNNode()
@@ -3108,22 +3134,24 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
         }
 
-        func update(_ world: WorldSnapshot, stream: WorldStream, aspect: Float, gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
+        func update(_ world: WorldSnapshot, support: FreeCameraView, stream: WorldStream, aspect: Float, gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
-            let origin = -SceneMotion.position(x: world.x, y: world.y, z: world.z)
-            SCNTransaction.begin()
-            SCNTransaction.disableActions = true
-            if let gps = world.visibleGPS, LocalWorldPoint(waypoint: gps, relativeTo: world) != nil {
-                gpsMarker.simdPosition = SceneMotion.position(x: gps.x, y: gps.y, z: gps.z + 0.6)
-                gpsMarker.isHidden = false
-            } else {
-                gpsMarker.isHidden = true
+            let newSnapshot = cadence.last != stream.sampledAt
+            if newSnapshot {
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
+                if let gps = world.visibleGPS, LocalWorldPoint(waypoint: gps, relativeTo: world) != nil {
+                    gpsMarker.simdPosition = SceneMotion.position(x: gps.x, y: gps.y, z: gps.z + 0.6)
+                    gpsMarker.isHidden = false
+                } else {
+                    gpsMarker.isHidden = true
+                }
+                updateRing(checkpointRing, world.checkpoint, world: world)
+                updateRing(raceRing, world.raceCheckpoint, world: world)
+                // Recycle whole cells without animating a five-metre jump backwards.
+                grid.simdPosition = SceneMotion.gridCenter(x: world.x, y: world.y)
+                SCNTransaction.commit()
             }
-            updateRing(checkpointRing, world.checkpoint, world: world)
-            updateRing(raceRing, world.raceCheckpoint, world: world)
-            // Recycle whole cells without animating a five-metre jump backwards.
-            grid.simdPosition = SceneMotion.gridCenter(x: world.x, y: world.y)
-            SCNTransaction.commit()
             let selected = (region?.drawn ?? 0) > 0 ? region?.node : nil
             let regionChanged = placedModels !== selected
             if regionChanged {
@@ -3136,7 +3164,18 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 hypot(hypot(world.x - $0.0, world.y - $0.1), world.z - $0.2) > 10
             } ?? true)
             let moved = previousPosition.map { world.x != $0.0 || world.y != $0.1 || world.z != $0.2 } ?? true
-            let refresh = cadence.last != stream.sampledAt || teleported || regionChanged ||
+            if teleported || support.groundRegion !== selected || world.vehicleControl?.vehicleID != nil {
+                support.ground = GroundTrack()
+                support.groundRegion = selected
+                if teleported || regionChanged { peerGround.removeAll(keepingCapacity: true) }
+            }
+            let renderZ: Double
+            if let selected, world.vehicleControl?.vehicleID == nil {
+                renderZ = groundHeight(&support.ground, geometry: selected, x: world.x, y: world.y, z: world.z)
+            } else { renderZ = world.z }
+            let origin = -SceneMotion.position(x: world.x, y: world.y, z: renderZ)
+            let adjustment = Float(world.z - renderZ)
+            let refresh = newSnapshot || teleported || regionChanged ||
                 renderedModels.count != models.count || models.contains { renderedModels[$0.key] !== $0.value }
             cadence.observe(stream.sampledAt, reset: teleported)
             let motion = SceneMotion(originMoved: moved, reset: teleported || regionChanged, interval: cadence.interval)
@@ -3203,13 +3242,21 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             renderedModels = models
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
-            walk(own, x: world.x, y: world.y, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil,
+            walk(own, x: world.x, y: world.y, elevation: renderZ, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil,
                  travelTime: motion.mapDuration, now: stream.sampledAt)
             updateBody(own, x: world.x, y: world.y, z: world.z, vehicle: world.vehicleControl?.vehicleID,
                        inside: driving, reset: sceneChanged, yaw: ownYaw)
-            for peer in stream.peers {
+            for (index, peer) in stream.peers.enumerated() {
                 let player = peer.player, point = peer.point
-                let target = SIMD3<Float>(point.x, point.y, point.z)
+                var peerZ = player.z ?? world.z
+                if let selected, index < 3, peer.distanceSquared <= 196, player.vehicleID == nil {
+                    var track = peerGround[peer.key] ?? GroundTrack()
+                    peerZ = groundHeight(&track, geometry: selected, x: player.x, y: player.y, z: peerZ)
+                    peerGround[peer.key] = track
+                } else {
+                    peerGround.removeValue(forKey: peer.key)
+                }
+                let target = SIMD3<Float>(point.x, Float(peerZ - renderZ), point.z)
                 let existing = others[peer.key]
                 let node = existing ?? SCNNode()
                 if existing == nil {
@@ -3237,7 +3284,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
                 let insideCar = player.vehicleID.map { streamedIDs.contains($0) } ?? false
                 let jumped = SceneMotion.jumped(from: node.simdPosition, to: target)
-                walk(node, x: player.x, y: player.y, reset: teleported || jumped, inVehicle: player.vehicleID != nil,
+                walk(node, x: player.x, y: player.y, elevation: peerZ, reset: teleported || jumped, inVehicle: player.vehicleID != nil,
                      travelTime: motion.actorDuration(new: existing == nil, jump: jumped), now: stream.sampledAt)
                 let peerYaw = PlayerOrientation.radians(player.heading) ?? PlayerOrientation.yaw(of: node)
                 let crossing = updateBody(node, x: player.x, y: player.y, z: player.z ?? world.z,
@@ -3256,6 +3303,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             for name in Array(others.keys) where !stream.peerKeys.contains(name) {
                 if let node = others.removeValue(forKey: name) {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
+                    peerGround.removeValue(forKey: name)
                     strides.removeValue(forKey: ObjectIdentifier(node))
                     boarding.removeValue(forKey: ObjectIdentifier(node))
                     node.removeFromParentNode()
@@ -3294,7 +3342,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     label.geometry?.firstMaterial?.writesToDepthBuffer = false
                     node.addChildNode(label)
                 }
-                let target = SIMD3<Float>(p.x, p.y, p.z)
+                let target = SIMD3<Float>(p.x, p.y + adjustment, p.z)
                 let jumped = SceneMotion.jumped(from: node.simdPosition, to: target)
                 SCNTransaction.begin()
                 SCNTransaction.animationTimingFunction = linearMotion
@@ -3358,11 +3406,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return true
         }
 
-        private func walk(_ node: SCNNode, x: Double, y: Double, reset: Bool, inVehicle: Bool,
+        private func walk(_ node: SCNNode, x: Double, y: Double, elevation: Double, reset: Bool, inVehicle: Bool,
                           travelTime: TimeInterval, now: TimeInterval) {
             let key = ObjectIdentifier(node)
             guard let change = strides[key, default: WalkingPhase()].update(
-                x: x, y: y, reset: reset, inVehicle: inVehicle, travelTime: travelTime, now: now) else { return }
+                x: x, y: y, reset: reset, inVehicle: inVehicle, elevation: elevation, travelTime: travelTime, now: now) else { return }
             if !inVehicle, let body = node.childNode(withName: "body", recursively: false),
                body.action(forKey: "seatTransition") != nil {
                 body.removeAction(forKey: "seatTransition")

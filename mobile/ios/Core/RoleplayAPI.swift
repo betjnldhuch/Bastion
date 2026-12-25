@@ -1627,9 +1627,44 @@ struct BoardingState {
     }
 }
 
+// RenderWare pedestrians are anchored one metre above the sole. Follow
+// short changes in support, never search the entire column below a bridge.
+struct GroundTrack {
+    private var last: SIMD3<Double>?
+    private var misses = 0.0
+    private(set) var height: Double?
+
+    mutating func resolve(x: Double, y: Double, z: Double,
+                          probe: (Double, Double) -> Double?) -> Double {
+        let point = SIMD3(x, y, z)
+        guard x.isFinite, y.isFinite, z.isFinite else { self = Self(); return z }
+        if point == last { return height ?? z }
+        let travel = last.map { hypot(x - $0.x, y - $0.y) } ?? 0
+        if travel > 1.8 || abs(z - (last?.z ?? z)) > 1.2 { self = Self() }
+        defer { last = point }
+        let base = height ?? z
+        let reach = height == nil ? 0.48 : min(1.05, 0.31 + travel * 0.65)
+        if let floor = probe(base - 1, reach), floor.isFinite,
+           abs(floor + 1 - base) <= reach, abs(floor + 1 - z) <= 4 {
+            height = floor + 1
+            misses = 0
+        } else {
+            // Bridge a narrow mesh seam, but never invent a long invisible floor.
+            misses += travel
+            if misses > 0.48 || abs(base - z) > 4 { height = nil }
+        }
+        return height ?? z
+    }
+
+    static func walkable(normal: SIMD3<Float>) -> Bool {
+        let squared = normal.x * normal.x + normal.y * normal.y + normal.z * normal.z
+        return squared.isFinite && squared > 0 && normal.z * normal.z >= 0.5 * squared
+    }
+}
+
 struct WalkingPhase {
     enum Change: Equatable { case stand, step(Double) }
-    private var previous: (Double, Double)?
+    private var previous: (Double, Double, Double)?
     private var phase = 0.0
     private var lastMotion: TimeInterval?
     private var riding = false
@@ -1645,10 +1680,12 @@ struct WalkingPhase {
     // can refresh the scene without the player taking a step.
     mutating func update(x: Double, y: Double, reset: Bool,
                          inVehicle: Bool = false,
+                         elevation: Double = 0,
                          travelTime: TimeInterval? = nil,
                          now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Change? {
         guard x.isFinite, y.isFinite, now.isFinite else { self = Self(); return .stand }
-        defer { previous = (x, y) }
+        guard elevation.isFinite else { self = Self(); return .stand }
+        defer { previous = (x, y, elevation) }
         // The offset between a seat and the door is not a stride.
         guard !reset, !inVehicle, !riding, let last = previous else {
             let alreadySeated = riding && inVehicle && !reset
@@ -1659,6 +1696,8 @@ struct WalkingPhase {
             return .stand
         }
         let distance = hypot(x - last.0, y - last.1)
+        // Do not turn vertical corrections into a sprint or a step in place.
+        let rise = min(abs(elevation - last.2), distance * 0.8)
         guard distance <= 2.5 else { self = Self(); lastMotion = now; return .stand }
         guard distance > 0.002 else { return nil }
         let elapsed = now - (lastMotion ?? now)
@@ -1687,7 +1726,7 @@ struct WalkingPhase {
             settleDelay = max(settleDelay, duration + 0.06)
         }
         // The walking ankle covers 62 cm in half a cycle. Running has a shorter contact phase.
-        advance = distance / (1.24 + 0.76 * runBlend)
+        advance = hypot(distance, rise) / (1.24 + 0.76 * runBlend)
         playback = min(1, advance) + remaining
         phase = (phase + advance).truncatingRemainder(dividingBy: 1)
         return .step(phase)
@@ -1698,7 +1737,8 @@ struct WalkingPhase {
         // Preserve the full step at low update rates. For a large network
         // correction animate at most one cycle, ending at the observed phase.
         let start = phase - playback * (1 - t)
-        return (start - floor(start), previousBlend + (runBlend - previousBlend) * t)
+        let ease = t * t * (3 - 2 * t)
+        return (start - floor(start), previousBlend + (runBlend - previousBlend) * ease)
     }
 
     func amplitude(at seconds: TimeInterval) -> Double {

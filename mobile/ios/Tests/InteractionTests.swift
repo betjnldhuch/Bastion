@@ -3,6 +3,43 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    func testStairFlightAndCameraRedraws() {
+        var track = GroundTrack()
+        var probes = 0
+        for i in Array(0...12) + Array((0...11).reversed()) {
+            let expected = 14.0 - Double(i) * 0.18
+            for _ in 0..<20 {
+                let height = track.resolve(x: Double(i) * 0.28, y: 1, z: 14) { center, reach in
+                    probes += 1
+                    XCTAssertLessThanOrEqual(abs(expected - 1 - center), reach)
+                    return expected - 1
+                }
+                XCTAssertEqual(height, expected, accuracy: 1e-6)
+            }
+        }
+        XCTAssertEqual(probes, 25)
+    }
+
+    func testGroundRejectsRailsDropsAndResetsAfterTeleport() {
+        var track = GroundTrack()
+        XCTAssertTrue(GroundTrack.walkable(normal: SIMD3(0, 0.2, 0.9)))
+        XCTAssertFalse(GroundTrack.walkable(normal: SIMD3(1, 0, 0.1)))
+        XCTAssertFalse(GroundTrack.walkable(normal: .zero))
+        XCTAssertEqual(track.resolve(x: 0, y: 0, z: 10) { _, _ in 9.2 }, 10.2)
+        XCTAssertEqual(track.resolve(x: 0.1, y: 0, z: 10) { _, _ in 6 }, 10.2)
+        XCTAssertEqual(track.resolve(x: 0.7, y: 0, z: 10) { _, _ in nil }, 10)
+        XCTAssertEqual(track.resolve(x: 30, y: 0, z: 19) { _, _ in 9 }, 19)
+    }
+
+    func testStepFollowsInclineWithoutRunningOnVerticalCorrection() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, elevation: 3, now: 0)
+        _ = gait.update(x: 0.3, y: 0, reset: false, elevation: 3.18, now: 0.2)
+        XCTAssertEqual(gait.advance, hypot(0.3, 0.18) / 1.24, accuracy: 0.00001)
+        XCTAssertEqual(gait.runBlend, 0)
+        XCTAssertNil(gait.update(x: 0.3, y: 0, reset: false, elevation: 3, now: 0.4))
+    }
+
     func testSceneCadenceIgnoresRedrawsAndRecoversAfterPause() {
         var clock = SceneCadence()
         clock.observe(1, reset: true)
