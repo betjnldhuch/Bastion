@@ -3,6 +3,108 @@ import XCTest
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
+    private func roadCar(_ id: Int, _ x: Double, _ y: Double, z: Double = 0, angle: Double = 0,
+                         model: Int = 420) -> NearbyVehicle {
+        NearbyVehicle(id: id, model: model, color1: nil, color2: nil,
+                      x: x, y: y, z: z, angle: angle, occupied: true, health: nil)
+    }
+
+    func testCarSweepAccountsForCrosswiseBusAndReverse() throws {
+        let car = roadCar(1, 0, 0)
+        let path = try XCTUnwrap(RoadPath(car, pedal: 1))
+        let back = try XCTUnwrap(RoadPath(car, pedal: -1))
+        XCTAssertEqual(path.bumper(side: 0).y, 1.9, accuracy: 0.0001)
+        XCTAssertNil(path.gap(to: car))
+        XCTAssertNil(path.gap(to: roadCar(2, 2.1, 6)))
+        XCTAssertNil(path.gap(to: roadCar(2, 0, 6, z: 5)))
+        let bus = roadCar(3, 4, 7, angle: 90, model: 431)
+        XCTAssertEqual(try XCTUnwrap(path.gap(to: bus)), 3.85, accuracy: 0.0001)
+        XCTAssertNil(path.gap(to: roadCar(3, 4, 7, model: 431)))
+        XCTAssertNil(back.gap(to: bus))
+        let rear = roadCar(4, 0, -5)
+        XCTAssertEqual(try XCTUnwrap(back.gap(to: rear)), 1.2, accuracy: 0.0001)
+        XCTAssertNil(path.gap(to: rear))
+        let west = try XCTUnwrap(RoadPath(roadCar(5, 0, 0, angle: 90), pedal: 1))
+        XCTAssertEqual(try XCTUnwrap(west.gap(to: roadCar(6, -6, 0, angle: 90))), 2.2, accuracy: 0.0001)
+        XCTAssertNil(RoadPath(roadCar(7, 0, 0, model: 430), pedal: 1))
+    }
+
+    func testThrottleLimitPreservesDirectionAndStoppingDistance() throws {
+        for pedal in [-1.0, 1.0] {
+            let path = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal))
+            XCTAssertEqual(path.limitedPedal(pedal, gap: 0.15), 0)
+            XCTAssertEqual(path.limitedPedal(pedal, gap: path.horizon), pedal)
+            var previous = 0.0
+            for i in 1...100 {
+                let gap = path.horizon * Double(i) / 100
+                let output = path.limitedPedal(pedal, gap: gap)
+                XCTAssertGreaterThanOrEqual(output * pedal, previous)
+                XCTAssertLessThanOrEqual(abs(output), 1)
+                let speed = abs(output) * (pedal < 0 ? 5.0 : 20.0)
+                XCTAssertLessThanOrEqual(speed * 0.43 + speed * speed / 28, max(0, gap - 0.2) + 1e-7)
+                previous = abs(output)
+            }
+        }
+    }
+
+    func testRoadSpeedIgnoresReusePausesAndJumps() throws {
+        var meter = RoadSpeed()
+        meter.observe(roadCar(7, 0, 0), at: 0)
+        XCTAssertNil(meter.metresPerSecond)
+        meter.observe(roadCar(7, 0, 4), at: 0.2)
+        XCTAssertEqual(try XCTUnwrap(meter.metresPerSecond), 20, accuracy: 0.0001)
+        XCTAssertEqual(RoadPath.steering(-1, speed: meter.metresPerSecond), -0.65, accuracy: 0.0001)
+        XCTAssertEqual(RoadPath.steering(1, speed: 3), 1)
+        meter.observe(roadCar(7, 0, 4), at: 0.4)
+        XCTAssertEqual(meter.metresPerSecond, 0)
+        meter.observe(roadCar(7, 0, 5, model: 431), at: 0.6)
+        XCTAssertNil(meter.metresPerSecond)
+        meter.observe(roadCar(8, 0, 6, model: 431), at: 0.8)
+        XCTAssertNil(meter.metresPerSecond)
+        meter.observe(roadCar(8, 0, 100, model: 431), at: 1)
+        XCTAssertNil(meter.metresPerSecond)
+        meter.observe(roadCar(8, 0, 101, model: 431), at: 3)
+        XCTAssertNil(meter.metresPerSecond)
+    }
+
+    func testPassengerAnchorsShareCarWithoutRevealingFilteredPlayers() throws {
+        let json = #"""
+        {"nick":"Test_Driver","x":0,"y":0,"z":0,"spawned":true,"sequence":3,
+        "drive":{"vehicleID":8,"seat":0,"canControl":true,"canEnter":false},
+        "vehicles":[{"id":8,"model":420,"x":0,"y":0,"z":0,"angle":0},
+                    {"id":12,"model":431,"x":3,"y":8,"z":0.5,"angle":45}],
+        "nearby":[{"id":2,"name":"Two","x":0,"y":4,"seat":1,"vehicleID":12,"markerVisible":false},
+                  {"id":1,"name":"One","x":1,"y":7,"seat":0,"vehicleID":12},
+                  {"id":3,"name":"Far","x":200,"y":0,"vehicleID":12},
+                  {"id":4,"name":"Lost","x":2,"y":0,"vehicleID":13},
+                  {"id":5,"name":"Walk","x":0,"y":5}],"messages":[]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+        let stream = WorldStream(world)
+        XCTAssertEqual(stream.currentCar?.id, 8)
+        XCTAssertEqual(stream.markerCount, 3)
+        let riders = stream.peers.filter { $0.player.vehicleID == 12 }
+        XCTAssertEqual(riders.map { $0.labelRow }, [0, 1])
+        XCTAssertTrue(riders.allSatisfy { $0.point == stream.carPoints[12] })
+        XCTAssertEqual(stream.peers.first { $0.player.id == 4 }?.point.x, 2)
+        let path = try XCTUnwrap(RoadPath(try XCTUnwrap(stream.currentCar), pedal: 1))
+        XCTAssertNil(path.gap(to: riders[0].player))
+        XCTAssertEqual(try XCTUnwrap(path.gap(to: world.nearby[4])), 2.85, accuracy: 0.0001)
+    }
+
+    func testMovingObserverDoesNotSnapRoadTraffic() {
+        let shift = SIMD3<Float>(-12, 0, 0)
+        XCTAssertFalse(SceneMotion.jumped(from: .zero, to: shift, originShift: shift))
+        XCTAssertTrue(SceneMotion.jumped(from: .zero, to: .zero, originShift: shift))
+        XCTAssertFalse(SceneMotion.jumped(from: .zero, to: shift * 2, originShift: shift,
+                                          vehicle: true, elapsed: 0.25))
+        XCTAssertTrue(SceneMotion.jumped(from: .zero, to: shift * 6, vehicle: true, elapsed: 0.25))
+        XCTAssertTrue(SceneMotion.jumped(from: .zero, to: shift, vehicle: true, elapsed: 2))
+        let ride = SceneMotion(originMoved: true, reset: false, interval: 0.25, riding: true)
+        XCTAssertEqual(ride.mapDuration, 0.25)
+        XCTAssertEqual(ride.actorDuration(new: false, jump: false), ride.mapDuration)
+    }
+
     func testVehicleSweepUsesHeadingAndOneClearance() throws {
         let east = try XCTUnwrap(WalkIntent(x: 1, down: 0))
         for angle in [0.0, 90.0, -90.0, 180.0] {

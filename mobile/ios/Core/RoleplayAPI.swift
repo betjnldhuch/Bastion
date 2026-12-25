@@ -661,7 +661,8 @@ struct SceneMotion {
     let reset: Bool
 
     var interval: TimeInterval? = nil
-    var mapDuration: TimeInterval { reset ? 0 : min(0.16, interval ?? 0.10) }
+    var riding = false
+    var mapDuration: TimeInterval { reset ? 0 : min(riding ? 0.28 : 0.16, interval ?? 0.10) }
 
     // Only the parent moves with the street. Its children keep absolute
     // SceneKit coordinates, including when a new checkpoint replaces one.
@@ -678,9 +679,15 @@ struct SceneMotion {
         return originMoved ? mapDuration : (interval ?? 0.20)
     }
 
-    static func jumped(from old: SIMD3<Float>, to next: SIMD3<Float>) -> Bool {
-        let delta = next - old
-        return delta.x * delta.x + delta.y * delta.y + delta.z * delta.z > 100
+    static func jumped(from old: SIMD3<Float>, to next: SIMD3<Float>,
+                       originShift: SIMD3<Float> = .zero, vehicle: Bool = false,
+                       elapsed: TimeInterval = 0) -> Bool {
+        // Compare in the same frame. A moving observer can otherwise
+        // teleport stationary actors or hide a real jump in the same direction.
+        let delta = next - (old + originShift)
+        let travel = vehicle && elapsed > 0 && elapsed <= 0.65 ? Float(elapsed * 55 + 1) : 0
+        let limit = max(10, travel)
+        return delta.x * delta.x + delta.y * delta.y + delta.z * delta.z > limit * limit
     }
 }
 
@@ -796,8 +803,11 @@ struct WorldStream {
         let key: String
         let point: LocalWorldPoint
         let distanceSquared: Double
+        var labelRow = 0
     }
     let peers: [Peer]
+    let carPoints: [Int: LocalWorldPoint]
+    let currentCar: NearbyVehicle?
     let peerKeys: Set<String>
     let cars: [NearbyVehicle]
     let carIDs: Set<Int>
@@ -807,25 +817,40 @@ struct WorldStream {
     init(_ snapshot: WorldSnapshot? = nil) {
         guard let world = snapshot, world.spawned else {
             peers = []; peerKeys = []; cars = []; carIDs = []; models = []; markerCount = 0
+            carPoints = [:]; currentCar = nil
             return
         }
         var seen = Set<String>()
+        let nearest = world.nearestVehicles
+        var points = [Int: LocalWorldPoint](minimumCapacity: nearest.count)
+        for car in nearest { points[car.id] = LocalWorldPoint(vehicle: car, relativeTo: world) }
+        carPoints = points
+        currentCar = world.vehicleControl?.vehicleID.flatMap { id in nearest.first { $0.id == id } }
         var visible = [Peer]()
         for player in world.nearby {
             let key = player.sceneKey
-            guard let point = LocalWorldPoint(player: player, relativeTo: world),
+            guard let raw = LocalWorldPoint(player: player, relativeTo: world),
                   seen.insert(key).inserted else { continue }
-            let dx = player.x - world.x, dy = player.y - world.y, dz = (player.z ?? world.z) - world.z
+            let point = player.vehicleID.flatMap { points[$0] } ?? raw
+            let dx = Double(point.x), dy = Double(point.y), dz = Double(point.z)
             visible.append(Peer(player: player, key: key, point: point,
                                 distanceSquared: dx * dx + dy * dy + dz * dz))
         }
         visible.sort { a, b in
             a.distanceSquared == b.distanceSquared ? a.key < b.key : a.distanceSquared < b.distanceSquared
         }
+        // Passengers share a car anchor. Assign stable name rows once
+        // per snapshot instead of re-sorting on every camera gesture.
+        var rows = [Int: Int]()
+        for i in visible.indices {
+            if let id = visible[i].player.vehicleID, points[id] != nil, !visible[i].player.name.isEmpty {
+                visible[i].labelRow = rows[id, default: 0]
+                rows[id, default: 0] += 1
+            }
+        }
         peers = visible
         peerKeys = seen
         markerCount = visible.lazy.filter { $0.player.showsMarker }.count
-        let nearest = world.nearestVehicles
         cars = nearest
         carIDs = Set(nearest.map(\.id))
         var skins = Set<Int>()
@@ -835,6 +860,7 @@ struct WorldStream {
             if let skin = item.player.skin { skins.insert(skin) }
         }
         var vehicles = Set<Int>()
+        if let currentCar { vehicles.insert(currentCar.model) }
         for car in world.prioritized(nearest) {
             if vehicles.count >= 8 { break }
             vehicles.insert(car.model)
@@ -1580,6 +1606,129 @@ struct MovementRelease {
     }
 }
 
+// Ground vehicles share their footprint with the pedestrian sweep.
+extension VehicleSilhouette {
+    var roadHalfSize: SIMD2<Double>? {
+        switch self {
+        case .sedan, .sports: return SIMD2(0.9, 1.9)
+        case .motorcycle: return SIMD2(0.23, 1.09)
+        case .truck: return SIMD2(1.25, 3)
+        case .bus: return SIMD2(1.25, 5)
+        case .boat, .aircraft: return nil
+        }
+    }
+}
+
+// Derived only from confirmed vehicle positions. Do not carry velocity
+// across a seat change, a long pause or reuse of a vehicle ID.
+struct RoadSpeed {
+    private var previous: NearbyVehicle?
+    private var time: TimeInterval?
+    private(set) var metresPerSecond: Double?
+
+    mutating func observe(_ car: NearbyVehicle?, at now: TimeInterval) {
+        guard let car, car.isValid, now.isFinite else { self = Self(); return }
+        defer { previous = car; time = now }
+        guard let old = previous, old.id == car.id, old.model == car.model,
+              let time, (0.035...0.65).contains(now - time) else {
+            metresPerSecond = nil
+            return
+        }
+        let speed = hypot(car.x - old.x, car.y - old.y) / (now - time)
+        guard speed <= 55, abs(car.z - old.z) < 4 else { metresPerSecond = nil; return }
+        if speed < 0.2 { metresPerSecond = 0; return }
+        let last = metresPerSecond ?? speed
+        metresPerSecond = last + (speed - last) * min(1, (now - time) / 0.22)
+    }
+}
+
+// The server drives the car. Reduce requested thrust before an obstacle,
+// never send invented positions or apply reverse as an automatic brake.
+struct RoadPath {
+    let car: NearbyVehicle
+    let half, right, direction: SIMD2<Double>
+    let reverse: Bool
+    let horizon: Double
+
+    init?(_ car: NearbyVehicle, pedal: Double) {
+        guard pedal.isFinite, pedal != 0, car.isValid,
+              let size = VehicleSilhouette(model: car.model).roadHalfSize else { return nil }
+        self.car = car
+        half = size
+        reverse = pedal < 0
+        let yaw = Double(car.heading)
+        right = SIMD2(cos(yaw), sin(yaw))
+        direction = SIMD2(-right.y, right.x) * (pedal < 0 ? -1.0 : 1.0)
+        horizon = pedal < 0 ? 4 : 24
+    }
+
+    func bumper(side: Double) -> SIMD2<Double> {
+        SIMD2(car.x, car.y) + direction * half.y + right * (half.x * side)
+    }
+
+    private func dot(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double {
+        a.x * b.x + a.y * b.y
+    }
+
+    // Continuous overlap interval on the four separating axes of two
+    // oriented boxes. A box behind us must not prevent backing away.
+    func gap(to other: NearbyVehicle) -> Double? {
+        guard other.id != car.id, abs(other.z - car.z) < 1.8,
+              other.isValid, let size = VehicleSilhouette(model: other.model).roadHalfSize else { return nil }
+        let offset = SIMD2(other.x - car.x, other.y - car.y)
+        let along = dot(offset, direction)
+        guard along > 0.00001, along < horizon + half.y + 6,
+              abs(dot(offset, right)) < half.x + 6 else { return nil }
+        let yaw = Double(other.heading)
+        let across = SIMD2(cos(yaw), sin(yaw))
+        let ahead = SIMD2(-across.y, across.x)
+        var entry = 0.0, exit = horizon
+        for axis in [right, direction, across, ahead] {
+            let extent = half.x * abs(dot(right, axis)) + half.y * abs(dot(direction, axis))
+                + size.x * abs(dot(across, axis)) + size.y * abs(dot(ahead, axis))
+            let center = dot(offset, axis)
+            let rate = dot(direction, axis)
+            if abs(rate) < 0.000001 {
+                if abs(center) >= extent - 0.00001 { return nil }
+            } else {
+                let a = (center - extent) / rate, b = (center + extent) / rate
+                entry = max(entry, min(a, b))
+                exit = min(exit, max(a, b))
+                if entry >= exit { return nil }
+            }
+        }
+        return entry
+    }
+
+    func gap(to player: NearbyPlayer) -> Double? {
+        guard player.vehicleID == nil, abs((player.z ?? car.z) - car.z) < 1.8 else { return nil }
+        let offset = SIMD2(player.x - car.x, player.y - car.y)
+        let along = dot(offset, direction)
+        guard along > 0, along < half.y + horizon + 0.25,
+              abs(dot(offset, right)) < half.x + 0.25 else { return nil }
+        return max(0, along - half.y - 0.25)
+    }
+
+    func limitedPedal(_ pedal: Double, gap: Double) -> Double {
+        guard gap.isFinite else { return pedal }
+        // Peace driveTick decelerates at 14 m/s². Reserve the 380 ms
+        // input timeout, one 50 ms tick and 20 cm at the bumper.
+        let margin = max(0, gap - 0.20)
+        guard margin > 0 else { return 0 }
+        let reaction = 14.0 * 0.43
+        let limit = sqrt(reaction * reaction + 28 * margin) - reaction
+        return reverse ? max(pedal, -limit / 5) : min(pedal, limit / 20)
+    }
+
+    static func steering(_ input: Double, speed: Double?) -> Double {
+        let speed = speed ?? 0
+        // Preserve full lock for parking. Reduce abrupt corrections once
+        // the server reaches the maximum yaw rate at 7.5 m/s.
+        let t = min(1, max(0, (speed - 7.5) / 12.5))
+        return input * (1 - 0.35 * t * t * (3 - 2 * t))
+    }
+}
+
 struct DriveInput {
     enum Button { case left, right, brake, gas }
     private var held: [Button] = []
@@ -1827,14 +1976,7 @@ struct WalkIntent: Equatable {
     func vehicleContact(_ car: NearbyVehicle, x: Double, y: Double, z: Double) -> Contact? {
         let east = x - car.x, north = y - car.y
         guard abs(z - car.z) < 1.65, east * east + north * north < 64, car.isValid else { return nil }
-        let half: SIMD2<Double>
-        switch VehicleSilhouette(model: car.model) {
-        case .sedan, .sports: half = SIMD2(0.9, 1.9)
-        case .motorcycle: half = SIMD2(0.23, 1.09)
-        case .truck: half = SIMD2(1.25, 3)
-        case .bus: half = SIMD2(1.25, 5)
-        case .boat, .aircraft: return nil
-        }
+        guard let half = VehicleSilhouette(model: car.model).roadHalfSize else { return nil }
         let extent = half + SIMD2(repeating: Self.clearance)
         let yaw = Double(car.heading)
         let c = cos(yaw), s = sin(yaw)
