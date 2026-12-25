@@ -983,6 +983,7 @@ struct RoleplayView: View {
 
         mutating func distance(_ path: RoadPath, in geometry: SCNNode) -> Double? {
             if node === geometry, let previous, previous.reverse == path.reverse,
+               previous.horizon >= path.horizon,
                previous.car.id == path.car.id, previous.car.model == path.car.model,
                previous.car.x == path.car.x, previous.car.y == path.car.y,
                previous.car.z == path.car.z, previous.car.angle == path.car.angle { return gap }
@@ -1017,7 +1018,8 @@ struct RoleplayView: View {
         let stream = session.stream
         guard let car = stream.currentCar, VehicleSilhouette(model: car.model).roadHalfSize != nil else { return packet }
         let steer = RoadPath.steering(packet.steer, speed: session.roadSpeed.metresPerSecond)
-        guard let path = RoadPath(car, pedal: packet.pedal) else { return (steer, 0) }
+        guard let path = RoadPath(car, pedal: packet.pedal,
+                                  sampleInterval: session.roadSpeed.sampleInterval) else { return (steer, 0) }
         var gap = path.horizon
         for other in stream.cars {
             if let d = path.gap(to: other) { gap = min(gap, d) }

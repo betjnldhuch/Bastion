@@ -47,6 +47,50 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    func testHeldPedalWithOneCommandInFlightStopsShortOfWall() throws {
+        for pedal in [1.0, -1.0] {
+            let top = pedal > 0 ? 20.0 : 5.0
+            for ticks in [5, 8, 10, 13, 16, 19] {
+                let dt = 0.02
+                let interval = Double(ticks) * dt
+                let path = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal, sampleInterval: interval))
+                XCTAssertEqual(path.limitedPedal(pedal, gap: path.horizon), pedal)
+                for phase in [0.0, 0.5, 0.99] {
+                    var gap = path.horizon + top * interval * phase
+                    var speed = top, pending = top
+                    for _ in 0..<120 {
+                        // This command only reaches Peace on the next reply.
+                        let next = abs(path.limitedPedal(pedal, gap: gap)) * top
+                        for _ in 0..<ticks {
+                            let limit = (pending < speed ? 14.0 : 6.0) * dt
+                            speed += max(-limit, min(limit, pending - speed))
+                            gap -= speed * dt
+                        }
+                        pending = next
+                    }
+                    XCTAssertEqual(gap, 0.2, accuracy: 0.01,
+                                   "pedal \(pedal), interval \(interval), phase \(phase)")
+                    XCTAssertLessThan(speed, 0.01)
+                }
+            }
+        }
+    }
+
+    func testRoadIntervalExpandsImmediatelyAndResetsBetweenVehicles() throws {
+        var meter = RoadSpeed()
+        let car = roadCar(1, 0, 0)
+        meter.observe(car, at: 1)
+        let normal = try XCTUnwrap(RoadPath(car, pedal: 1, sampleInterval: meter.sampleInterval))
+        meter.observe(car, at: 1.36)
+        let delayed = try XCTUnwrap(RoadPath(car, pedal: 1, sampleInterval: meter.sampleInterval))
+        XCTAssertGreaterThan(delayed.horizon, normal.horizon)
+        XCTAssertLessThan(delayed.limitedPedal(1, gap: 9), normal.limitedPedal(1, gap: 9))
+        meter.observe(car, at: 1.46)
+        XCTAssertGreaterThan(meter.sampleInterval, 0.3)
+        meter.observe(roadCar(2, 0, 0), at: 1.56)
+        XCTAssertEqual(meter.sampleInterval, 0.18)
+    }
+
     func testRoadSpeedIgnoresReusePausesAndJumps() throws {
         var meter = RoadSpeed()
         meter.observe(roadCar(7, 0, 0), at: 0)

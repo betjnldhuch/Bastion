@@ -1625,15 +1625,21 @@ struct RoadSpeed {
     private var previous: NearbyVehicle?
     private var time: TimeInterval?
     private(set) var metresPerSecond: Double?
+    // The next drive command is based on the previous reply. Track the
+    // whole interval (including the input loop sleep), not just network RTT.
+    private(set) var sampleInterval: TimeInterval = 0.18
 
     mutating func observe(_ car: NearbyVehicle?, at now: TimeInterval) {
         guard let car, car.isValid, now.isFinite else { self = Self(); return }
         defer { previous = car; time = now }
         guard let old = previous, old.id == car.id, old.model == car.model,
               let time, (0.035...0.65).contains(now - time) else {
+            sampleInterval = 0.18
             metresPerSecond = nil
             return
         }
+        // React immediately to a late reply but ease back after a spike.
+        sampleInterval = min(0.43, max(now - time, sampleInterval * 0.95))
         let speed = hypot(car.x - old.x, car.y - old.y) / (now - time)
         guard speed <= 55, abs(car.z - old.z) < 4 else { metresPerSecond = nil; return }
         if speed < 0.2 { metresPerSecond = 0; return }
@@ -1649,8 +1655,9 @@ struct RoadPath {
     let half, right, direction: SIMD2<Double>
     let reverse: Bool
     let horizon: Double
+    private let reactionTime: TimeInterval
 
-    init?(_ car: NearbyVehicle, pedal: Double) {
+    init?(_ car: NearbyVehicle, pedal: Double, sampleInterval: TimeInterval = 0.18) {
         guard pedal.isFinite, pedal != 0, car.isValid,
               let size = VehicleSilhouette(model: car.model).roadHalfSize else { return nil }
         self.car = car
@@ -1659,7 +1666,13 @@ struct RoadPath {
         let yaw = Double(car.heading)
         right = SIMD2(cos(yaw), sin(yaw))
         direction = SIMD2(-right.y, right.x) * (pedal < 0 ? -1.0 : 1.0)
-        horizon = pedal < 0 ? 4 : 24
+        // Close to a stop, g[n+1] ≈ g[n] - (T/R)*g[n-1] because one
+        // earlier pedal command is still being applied. R >= 4*T keeps
+        // the roots real. Allow jitter, up to Peace's input timeout + tick.
+        let interval = sampleInterval.isFinite ? sampleInterval : 0.18
+        reactionTime = 4 * min(0.43, max(0.16, interval + 0.03))
+        let top = pedal < 0 ? 5.0 : 20.0
+        horizon = ceil(0.20 + top * reactionTime + top * top / 28)
     }
 
     func bumper(side: Double) -> SIMD2<Double> {
@@ -1711,11 +1724,10 @@ struct RoadPath {
 
     func limitedPedal(_ pedal: Double, gap: Double) -> Double {
         guard gap.isFinite else { return pedal }
-        // Peace driveTick decelerates at 14 m/s². Reserve the 380 ms
-        // input timeout, one 50 ms tick and 20 cm at the bumper.
+        // Peace driveTick decelerates at 14 m/s². Leave 20 cm at the bumper.
         let margin = max(0, gap - 0.20)
         guard margin > 0 else { return 0 }
-        let reaction = 14.0 * 0.43
+        let reaction = 14.0 * reactionTime
         let limit = sqrt(reaction * reaction + 28 * margin) - reaction
         return reverse ? max(pedal, -limit / 5) : min(pedal, limit / 20)
     }
