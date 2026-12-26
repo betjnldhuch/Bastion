@@ -1609,31 +1609,32 @@ struct RoleplayView: View {
     }
 
     private func rideStatus(_ drive: VehicleControlState, source: MovementContext, cycle: UUID) -> some View {
-        HStack {
-            if let seat = drive.seat, seat > 0 { Text("Место \(seat)") }
-            if source.mode == .buttons {
-                let value = session.roadSpeed.metresPerSecond.map { String(Int(($0 * 3.6).rounded())) } ?? "—"
-                Text("\(value) км/ч").lineLimit(1).minimumScaleFactor(0.8)
-                    .font(.subheadline.bold().monospacedDigit())
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(.black.opacity(0.7), in: Capsule())
-                    .accessibilityIdentifier("drive.speed")
-            }
-            Button("Выйти из машины") { request(.exit, cycle: cycle) }
-                .buttonStyle(SeatButtonStyle(side: buttonSide))
-                .disabled(actions.pending || actionInFlight)
-        }
-        // Keep the seat and driving buttons fixed as passengers join or leave.
-        .overlay(alignment: .topTrailing) {
+        // A separate row reserves the label's actual height, including
+        // Dynamic Type. The bottom of the controls stays anchored.
+        VStack(alignment: .trailing, spacing: 5) {
             if let names = session.stream.companionSummary {
                 Text("С вами · \(names)")
                     .font(.caption.weight(.semibold))
                     .lineLimit(1).minimumScaleFactor(0.78)
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .background(.black.opacity(0.72), in: Capsule())
-                    .alignmentGuide(.top) { $0[.bottom] + 4 }
+                    .fixedSize(horizontal: false, vertical: true)
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("ride.companions")
+            }
+            HStack {
+                if let seat = drive.seat, seat > 0 { Text("Место \(seat)") }
+                if source.mode == .buttons {
+                    let value = session.roadSpeed.metresPerSecond.map { String(Int(($0 * 3.6).rounded())) } ?? "—"
+                    Text("\(value) км/ч").lineLimit(1).minimumScaleFactor(0.8)
+                        .font(.subheadline.bold().monospacedDigit())
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .background(.black.opacity(0.7), in: Capsule())
+                        .accessibilityIdentifier("drive.speed")
+                }
+                Button("Выйти из машины") { request(.exit, cycle: cycle) }
+                    .buttonStyle(SeatButtonStyle(side: buttonSide))
+                    .disabled(actions.pending || actionInFlight)
             }
         }
     }

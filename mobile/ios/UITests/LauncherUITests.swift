@@ -416,6 +416,8 @@ final class LauncherUITests: XCTestCase {
             XCTAssertTrue(app.frame.contains(companions.frame))
             XCTAssertFalse(companions.frame.intersects(gas.frame))
             XCTAssertFalse(companions.frame.intersects(app.buttons["Выйти из машины"].frame))
+            XCTAssertLessThan(companions.frame.maxY, app.buttons["Выйти из машины"].frame.minY)
+            XCTAssertTrue(app.buttons["Выйти из машины"].isHittable)
             XCTAssertFalse(companions.frame.intersects(app.buttons["onlineMenu"].frame))
         }
         checkCompanions()
@@ -1236,7 +1238,9 @@ final class LauncherUITests: XCTestCase {
          "virtualWorld":0,"interior":0,"sequence":5,"canKey":true,
          "drive":{"canEnter":false,"canControl":true,"vehicleID":12,"seat":0},
          "vehicles":[{"id":12,"model":420,"x":1743,"y":-1862,"z":13.58,"angle":0,"occupied":true}],
-         "messages":[],"nearby":[]}
+         "messages":[],"nearby":[
+           {"id":1,"name":"Rider","x":1743,"y":-1862,"z":13.58,"vehicleID":12,"seat":1},
+           {"id":2,"name":"Other","x":1743,"y":-1862,"z":13.58,"vehicleID":12,"seat":2}]}
         """#
         let app = openLauncherWithNickname(world: snapshot)
         let online = app.buttons["enterOnline"]
@@ -1263,18 +1267,31 @@ final class LauncherUITests: XCTestCase {
                 XCTAssertTrue(key.isHittable)
                 XCTAssertEqual(key.frame.height, CGFloat(side), accuracy: 1)
             }
+            let names = app.staticTexts["ride.companions"]
+            XCTAssertTrue(names.waitForExistence(timeout: 5))
+            XCTAssertEqual(names.label, "С вами · Rider [1]  +1")
+            XCTAssertLessThan(names.frame.maxY, app.buttons["Выйти из машины"].frame.minY)
             if size == "L" {
                 XCUIDevice.shared.orientation = .landscapeLeft
                 let keys = app.descendants(matching: .any)
-                let controls = ["onlineMenu", "drive.left", "drive.right", "drive.brake", "drive.gas"]
-                guard settledFrames(app, controls, .landscapeLeft) != nil else { return }
+                let controls = ["onlineMenu", "drive.left", "drive.right", "drive.brake", "drive.gas",
+                                "ride.companions", "Выйти из машины", "drive.speed"]
+                func checkRows(_ frames: [CGRect]) {
+                    let names = frames[6], exit = frames[7], speed = frames[8]
+                    XCTAssertTrue(frames[0].contains(names))
+                    XCTAssertGreaterThan(names.minY, frames[1].maxY)
+                    XCTAssertLessThan(names.maxY, min(exit.minY, speed.minY))
+                    XCTAssertTrue(app.buttons["Выйти из машины"].isHittable)
+                }
+                guard let wide = settledFrames(app, controls, .landscapeLeft) else { return }
+                checkRows(wide)
                 XCTAssertTrue(keys["drive.left"].isHittable)
                 XCTAssertTrue(keys["drive.gas"].isHittable)
                 XCTAssertFalse(keys["drive.right"].frame.intersects(keys["drive.brake"].frame))
                 capture("driver-large")
                 XCUIDevice.shared.orientation = .portrait
-                let portrait = controls + ["drive.speed", "quickKey.N", "Выйти из машины"]
-                guard let frames = settledFrames(app, portrait, .portrait) else { return }
+                guard let frames = settledFrames(app, controls + ["quickKey.N"], .portrait) else { return }
+                checkRows(frames)
                 let screen = frames[0].insetBy(dx: -1, dy: -1)
                 for frame in frames.dropFirst() {
                     XCTAssertTrue(screen.contains(frame), "Кнопка выходит за границы экрана")
