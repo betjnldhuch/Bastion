@@ -642,17 +642,17 @@ final class InteractionTests: XCTestCase {
         let label = try XCTUnwrap(car.boardingTarget)
         XCTAssertEqual(created, 1)
         XCTAssertTrue(label.parent === car.node)
-        XCTAssertEqual(label.position.y, 1.18, accuracy: 0.01)
+        XCTAssertEqual(label.simdPosition.y, 1.18, accuracy: 0.01)
         let van = SCNNode(geometry: SCNBox(width: 2, height: 3.4, length: 7, chamferRadius: 0))
         car.update(prototype: van, paint: VehiclePaint(nil, nil)) { SCNNode() }
         XCTAssertTrue(car.boardingTarget === label)
-        XCTAssertEqual(label.position.y, 1.88, accuracy: 0.01)
+        XCTAssertEqual(label.simdPosition.y, 1.88, accuracy: 0.01)
         car.updateBoardingTarget(eligible: false, make: make)
         XCTAssertNil(label.parent)
         XCTAssertNil(car.boardingTarget)
         car.updateBoardingTarget(eligible: true, make: make)
         XCTAssertEqual(created, 2)
-        XCTAssertEqual(try XCTUnwrap(car.boardingTarget).position.y, 1.88, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(car.boardingTarget).simdPosition.y, 1.88, accuracy: 0.01)
     }
 
     func testVehicleRoofIgnoresBoardingAndPassengerLabels() throws {

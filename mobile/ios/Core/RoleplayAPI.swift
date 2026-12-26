@@ -549,7 +549,7 @@ final class VehicleVisual {
         guard boardingTarget == nil else { return }
         let label = make()
         label.name = "boardingTarget"
-        label.position.y = boardingHeight
+        label.simdPosition.y = boardingHeight
         node.addChildNode(label)
         boardingTarget = label
     }
@@ -589,7 +589,7 @@ final class VehicleVisual {
                 }
             }
             roof = top.isFinite ? min(4, max(0.75, top)) : 1
-            boardingTarget?.position.y = boardingHeight
+            boardingTarget?.simdPosition.y = boardingHeight
             body = fresh
             source = prototype
         }
