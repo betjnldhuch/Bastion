@@ -3632,7 +3632,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let existing = cars[car.id]
                 let visual = existing ?? VehicleVisual(model: car.model)
                 let node = visual.node
-                let replaced = visual.update(prototype: models[.vehicle(car.model)], paint: car.paint) {
+                visual.update(prototype: models[.vehicle(car.model)], paint: car.paint) {
                     vehicleModel(model: car.model, primary: car.paint.primary)
                 }
                 if existing == nil {
@@ -3640,21 +3640,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     cars[car.id] = visual
                     carMotion[car.id] = ActorMotion()
                 }
-                let tag = node.childNode(withName: "boardingTarget", recursively: false)
-                if world.boardingRole(for: car.id) == nil {
-                    tag?.removeFromParentNode()
-                } else if tag == nil || replaced {
-                    tag?.removeFromParentNode()
-                    let roof = visual.roof
-                    let label = tag ?? nameplate("№\(car.id)")
-                    label.name = "boardingTarget"
+                visual.updateBoardingTarget(eligible: world.boardingRole(for: car.id) != nil) {
+                    let label = nameplate("№\(car.id)")
                     label.renderingOrder = 100
                     label.childNode(withName: "nameBackground", recursively: false)?.renderingOrder = 99
-                    label.position.y = min(4, max(1.05, roof + 0.18))
                     label.scale = SCNVector3(0.19, 0.19, 0.19)
                     label.geometry?.firstMaterial?.diffuse.contents = UIColor.systemGreen
                     label.geometry?.firstMaterial?.writesToDepthBuffer = false
-                    node.addChildNode(label)
+                    return label
                 }
                 let target = SceneMotion.position(x: car.x, y: car.y, z: car.z)
                 var track = carMotion[car.id] ?? ActorMotion()
@@ -3763,7 +3756,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 if let plate, applyPose || cameraChanged {
                     var height: Float = 1.05
                     if let vehicle {
-                        let space: Float = vehicle.node.childNode(withName: "boardingTarget", recursively: false) == nil ? 0 : 0.34
+                        let space: Float = vehicle.boardingTarget == nil ? 0 : 0.34
                         height = vehicle.roof + 0.14 + space + 0.42 * Float(peer.labelRow)
                     }
                     if plate.position.y != height { plate.position.y = height }

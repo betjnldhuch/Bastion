@@ -534,6 +534,28 @@ final class VehicleVisual {
     let node = SCNNode()
     private(set) var body: SCNNode?
     private(set) var roof: Float = 1
+    private(set) var boardingTarget: SCNNode?
+
+    // VehicleVisual owns the label for the whole time boarding is possible.
+    // Avoid scanning every car's children on each server snapshot.
+    func updateBoardingTarget(eligible: Bool, make: () -> SCNNode) {
+        guard eligible else {
+            if let boardingTarget {
+                boardingTarget.removeFromParentNode()
+                self.boardingTarget = nil
+            }
+            return
+        }
+        guard boardingTarget == nil else { return }
+        let label = make()
+        label.name = "boardingTarget"
+        label.position.y = boardingHeight
+        node.addChildNode(label)
+        boardingTarget = label
+    }
+
+    private var boardingHeight: Float { min(4, max(1.05, roof + 0.18)) }
+
     private var source: SCNNode?
     private var finish: VehicleFinish?
     private var paint: VehiclePaint?
@@ -567,6 +589,7 @@ final class VehicleVisual {
                 }
             }
             roof = top.isFinite ? min(4, max(0.75, top)) : 1
+            boardingTarget?.position.y = boardingHeight
             body = fresh
             source = prototype
         }
@@ -2084,7 +2107,13 @@ struct RoadPath {
         let reach = radius + speed * Self.prediction
         guard along > -reach, along < horizon + reach,
               side < reach + horizon * min(1, abs(curvature) * arc) else { return nil }
-        if arc == 0 && along <= 0.00001 { return nil }
+        // An overtaking car can start behind us and cut across our nose.
+        // On a straight, reject it early only if it cannot get ahead even
+        // with our vehicle stationary throughout the prediction window.
+        let behind = arc == 0 && along <= 0.00001
+        if behind && (!moving || along + dot(velocity, direction) * Self.prediction <= 0.00001) {
+            return nil
+        }
         let forward = across.map { SIMD2(-$0.y, $0.x) }
         let distanceSquared = dot(offset, offset)
         func extent(_ axis: SIMD2<Double>) -> Double {
@@ -2114,7 +2143,9 @@ struct RoadPath {
             guard overlaps(a.right), overlaps(a.direction) else { continue }
             if let across, let forward, !(overlaps(across) && overlaps(forward)) { continue }
             if a.right != b.right && !(overlaps(b.right) && overlaps(b.direction)) { continue }
-            // Permit leaving an already overlapping vehicle behind us.
+            // Don't brake for a rear impact or trap a car escaping an
+            // initial overlap. Test the relative position at first contact.
+            if behind && dot(start + (end - start) * entry, direction) <= 0.00001 { return nil }
             if index == 1 && entry == 0 && along <= 0.00001 { return nil }
             let contact = a.travel + (b.travel - a.travel) * entry
             if moving, a.seconds >= Self.prediction, a.right == b.right {

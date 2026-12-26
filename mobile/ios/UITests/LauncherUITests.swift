@@ -19,7 +19,14 @@ final class LauncherUITests: XCTestCase {
     // A rotation notification can precede the final SwiftUI hit regions.
     // Require two independent snapshots of the same visible control.
     private func settled(_ element: XCUIElement, in app: XCUIApplication, landscape: Bool) -> Bool {
-        let until = ProcessInfo.processInfo.systemUptime + 12
+        // On Intel with the full map, a single pass through the accessibility
+        // tree can take 15 s. Keep both matching frames and the hit test.
+        #if arch(x86_64) && BASTION_FULL_CACHE
+        let timeout: TimeInterval = 40
+        #else
+        let timeout: TimeInterval = 12
+        #endif
+        let until = ProcessInfo.processInfo.systemUptime + timeout
         var previous: CGRect?
         while ProcessInfo.processInfo.systemUptime < until {
             let screen = app.frame

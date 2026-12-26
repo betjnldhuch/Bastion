@@ -428,6 +428,30 @@ final class InteractionTests: XCTestCase {
         XCTAssertNotNil(path.gap(to: lead))
     }
 
+    func testOvertakeCanCutInFromBehindOnEitherSide() throws {
+        for pedal in [1.0, -1.0] {
+            let path = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal, speed: 5))
+            for side in [-1.0, 1.0] {
+                let yaw = (pedal > 0 ? 45.0 : 135.0) * side
+                let other = roadCar(2, 6 * side, -pedal, angle: yaw)
+                let velocity = SIMD2(-10 * side, 10 * pedal)
+                // First contact at ~0.312 s. In reverse our speed is capped
+                // at 5 m/s, while forward travel includes acceleration.
+                let gap = try XCTUnwrap(path.gap(to: other, velocity: velocity))
+                XCTAssertEqual(gap, pedal > 0 ? 1.86 : 1.56, accuracy: 0.03)
+                XCTAssertLessThan(abs(path.limitedPedal(pedal, gap: gap)), 1)
+                XCTAssertNil(path.gap(to: other))
+                XCTAssertNil(path.gap(to: other, velocity: -velocity))
+                XCTAssertNil(path.gap(to: other, velocity: SIMD2(-10 * side, 2 * pedal)))
+                XCTAssertNil(path.gap(to: roadCar(2, 6 * side, -pedal, z: 4, angle: yaw), velocity: velocity))
+            }
+            let closing = SIMD2(0.0, 15 * pedal)
+            XCTAssertNil(path.gap(to: roadCar(2, 0, -6 * pedal), velocity: closing))
+            XCTAssertNil(path.gap(to: roadCar(2, 0, -2 * pedal), velocity: closing))
+            XCTAssertNil(path.gap(to: roadCar(2, 5, -pedal), velocity: closing))
+        }
+    }
+
     func testDiagonalOncomingTrafficCanReachLaneBeforeClearingSideways() throws {
         let own = roadCar(1, 0, 0)
         let forward = try XCTUnwrap(RoadPath(own, pedal: 1, sampleInterval: 0.25, speed: 20))
@@ -602,6 +626,35 @@ final class InteractionTests: XCTestCase {
     }
 
     #if canImport(SceneKit)
+    func testBoardingLabelFollowsEligibilityAndStreamedRoof() throws {
+        let cars = (0..<48).map { _ in VehicleVisual(model: 420) }
+        var created = 0
+        func make() -> SCNNode {
+            created += 1
+            return SCNNode()
+        }
+        for _ in 0..<100 {
+            for car in cars { car.updateBoardingTarget(eligible: false, make: make) }
+        }
+        XCTAssertEqual(created, 0)
+        let car = cars[0]
+        for _ in 0..<10 { car.updateBoardingTarget(eligible: true, make: make) }
+        let label = try XCTUnwrap(car.boardingTarget)
+        XCTAssertEqual(created, 1)
+        XCTAssertTrue(label.parent === car.node)
+        XCTAssertEqual(label.position.y, 1.18, accuracy: 0.01)
+        let van = SCNNode(geometry: SCNBox(width: 2, height: 3.4, length: 7, chamferRadius: 0))
+        car.update(prototype: van, paint: VehiclePaint(nil, nil)) { SCNNode() }
+        XCTAssertTrue(car.boardingTarget === label)
+        XCTAssertEqual(label.position.y, 1.88, accuracy: 0.01)
+        car.updateBoardingTarget(eligible: false, make: make)
+        XCTAssertNil(label.parent)
+        XCTAssertNil(car.boardingTarget)
+        car.updateBoardingTarget(eligible: true, make: make)
+        XCTAssertEqual(created, 2)
+        XCTAssertEqual(try XCTUnwrap(car.boardingTarget).position.y, 1.88, accuracy: 0.01)
+    }
+
     func testVehicleRoofIgnoresBoardingAndPassengerLabels() throws {
         let car = VehicleVisual(model: 420)
         let paint = VehiclePaint(nil, nil)
