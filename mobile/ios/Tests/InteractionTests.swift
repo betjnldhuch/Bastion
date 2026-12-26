@@ -294,6 +294,41 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(traffic.velocity(of: car, at: 1.60), .zero)
     }
 
+    func testCrossingSedanClearsLaneAfterForecastBeforeEarliestArrival() throws {
+        let own = roadCar(1, 0, 0)
+        let path = try XCTUnwrap(RoadPath(own, pedal: 1, sampleInterval: 0.25, speed: 15))
+        for sign in [-1.0, 1.0] {
+            let velocity = SIMD2<Double>(-12 * sign, 0)
+            let clear = roadCar(2, 7 * sign, 19, angle: 90)
+            let near = roadCar(2, 7 * sign, 12, angle: 90)
+            XCTAssertNil(path.gap(to: clear, velocity: velocity))
+            let contact = try XCTUnwrap(path.gap(to: near, velocity: velocity))
+            XCTAssertLessThan(path.limitedPedal(1, gap: contact), 1)
+            // Grazing at the edge of the forecast must remain a contact.
+            let grazing = roadCar(2, 7 * sign, 17.1, angle: 90)
+            XCTAssertNotNil(path.gap(to: grazing, velocity: velocity))
+            // A vehicle entering the lane is not an outward crossing.
+            let entering = roadCar(2, 10 * sign, 19, angle: 90)
+            XCTAssertNotNil(path.gap(to: entering, velocity: velocity))
+        }
+        let lead = roadCar(2, 0, 15)
+        XCTAssertNotNil(path.gap(to: lead, velocity: SIMD2(0, 8)))
+        XCTAssertNotNil(path.gap(to: lead))
+    }
+
+    func testReverseAndPedestrianClearanceOnStraight() throws {
+        let own = roadCar(1, 0, 0)
+        let reverse = try XCTUnwrap(RoadPath(own, pedal: -1, sampleInterval: 0.25, speed: 5))
+        let velocity = SIMD2<Double>(-12, 0)
+        XCTAssertNil(reverse.gap(to: roadCar(2, 7, -7.5, angle: 90), velocity: velocity))
+        XCTAssertNotNil(reverse.gap(to: roadCar(2, 7, -6.5, angle: 90), velocity: velocity))
+        let walker = NearbyPlayer(id: 5, name: "Peer", markerVisible: true, rgb: nil,
+                                  x: 1.3, y: 20, z: 0, heading: nil, skin: 1, vehicleID: nil, seat: nil)
+        let path = try XCTUnwrap(RoadPath(own, pedal: 1, speed: 15))
+        XCTAssertNil(path.gap(to: walker, velocity: SIMD2(-3, 0)))
+        XCTAssertNotNil(path.gap(to: walker, velocity: SIMD2(-1, 0)))
+    }
+
     func testTrafficPredictionDropsOldOccupantsAndReusedIDs() throws {
         var traffic = RoadTraffic()
         func record(_ world: WorldSnapshot, _ time: Double) {

@@ -2017,7 +2017,26 @@ struct RoadPath {
             if a.right != b.right && !(overlaps(b.right) && overlaps(b.direction)) { continue }
             // Permit leaving an already overlapping vehicle behind us.
             if index == 1 && entry == 0 && along <= 0.00001 { return nil }
-            return a.travel + (b.travel - a.travel) * entry
+            let contact = a.travel + (b.travel - a.travel) * entry
+            if moving, a.seconds >= Self.prediction, a.right == b.right {
+                // After the forecast window the target is normally held in
+                // place. Don't leave a phantom obstacle on the tangent if it
+                // is already crossing OUT of the lane and will clear it even
+                // before our earliest arrival at top speed. Keep a margin
+                // for network jitter and don't extrapolate another turn.
+                let sideNow = dot(start, a.right)
+                let lateral = dot(velocity, a.right)
+                if sideNow * lateral > 0 {
+                    var clearance = half.x + size.x
+                    if let across, let forward {
+                        clearance = half.x + size.x * abs(dot(across, a.right))
+                            + size.y * abs(dot(forward, a.right))
+                    }
+                    let seconds = min(0.35, (contact - a.travel) / (reverse ? 5 : 20))
+                    if abs(sideNow) + abs(lateral) * seconds > clearance + 0.12 { return nil }
+                }
+            }
+            return contact
         }
         return nil
     }
