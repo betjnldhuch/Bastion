@@ -1227,6 +1227,7 @@ final class LauncherUITests: XCTestCase {
         let row = report.label.components(separatedBy: "\n").first { $0.hasPrefix("Транспорт — ") && $0.contains(" FPS") }
         XCTAssertNotNil(row, report.label)
         XCTAssertTrue(row?.contains("макс. интервал") == true, report.label)
+        XCTAssertTrue(row?.contains("до отрисовки") == true && row?.contains("отрисовка") == true, report.label)
         XCTAssertFalse(report.label.contains("Ivan_Petrov"))
         print("Bastion simulator render sample", captureName, row ?? "missing")
     }

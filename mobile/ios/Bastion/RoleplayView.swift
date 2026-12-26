@@ -848,7 +848,9 @@ struct RoleplayView: View {
                         }.font(.subheadline).padding().frame(maxWidth: 600)
                             .frame(maxWidth: .infinity)
                     }
-                case .map: WorldMapView(world: world, stream: session.stream, guidance: $guidance) { panel = .world }
+                case .map:
+                    WorldMapView(world: world.navigation(in: session.stream), stream: session.stream,
+                                 guidance: $guidance) { panel = .world }
                 case .chat:
                     GameChat(session: session, composition: $chat) {
                         if panel == .chat { panel = .world }
@@ -1042,24 +1044,13 @@ struct RoleplayView: View {
         guard length > 0 else { return nil }
         let dx = Float(intent.dx / length), dy = Float(intent.dy / length)
         let reach = Float(intent.probeLength)
-        var nearest = reach
         var contact: WalkIntent.Contact?
-        let options: [String: Any] = [
-            SCNHitTestOption.backFaceCulling.rawValue: false,
-            SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
-        ]
         for side: Float in [0, -0.18, 0.18] {
             let start = SCNVector3(Float(world.x) - dy * side, Float(world.y) + dx * side, Float(height) - (side == 0 ? 0 : 0.18))
             let end = SCNVector3(start.x + dx * reach, start.y + dy * reach, start.z)
-            if let hit = region.node.hitTestWithSegment(from: start, to: end, options: options).first {
-                let point = region.node.convertPosition(hit.localCoordinates, from: hit.node)
-                let distance = hypot(point.x - start.x, point.y - start.y)
-                guard distance < nearest else { continue }
-                let normal = region.node.convertVector(hit.localNormal, from: hit.node)
-                if GroundTrack.walkable(normal: SIMD3(normal.x, normal.y, normal.z)) { continue }
-                nearest = distance
-                contact = WalkIntent.Contact(distance: Double(distance),
-                    normal: SIMD3(Double(normal.x), Double(normal.y), Double(normal.z)))
+            if let hit = MapWall.contact(in: region.node, from: start, to: end),
+               hit.distance < (contact?.distance ?? Double(reach)) {
+                contact = hit
             }
         }
         return contact
@@ -1069,31 +1060,21 @@ struct RoleplayView: View {
     // Cars and players are checked separately from the current network stream.
     private struct BumperProbe {
         weak var node: SCNNode?
-        var previous: RoadPath?
-        var gap: Double?
+        var scan = RoadPath.WallScan()
 
         mutating func distance(_ path: RoadPath, in geometry: SCNNode) -> Double? {
-            if node === geometry, previous?.covers(path) == true { return gap }
-            node = geometry
-            previous = path
-            gap = nil
-            let options: [String: Any] = [
-                SCNHitTestOption.backFaceCulling.rawValue: false,
-                SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
-            ]
-            gap = path.wallGap { from, to in
+            if node !== geometry {
+                node = geometry
+                scan = RoadPath.WallScan()
+            }
+            return scan.distance(path) { from, to in
                 let z = Float(path.car.z + 0.25)
                 let start = SCNVector3(Float(from.x), Float(from.y), z)
                 let end = SCNVector3(Float(to.x), Float(to.y), z)
                 let length = hypot(end.x - start.x, end.y - start.y)
-                guard length > 0.0001,
-                      let hit = geometry.hitTestWithSegment(from: start, to: end, options: options).first else { return nil }
-                let n = geometry.convertVector(hit.localNormal, from: hit.node)
-                guard !GroundTrack.walkable(normal: SIMD3(n.x, n.y, n.z)) else { return nil }
-                let point = geometry.convertPosition(hit.localCoordinates, from: hit.node)
-                return min(1, Double(hypot(point.x - start.x, point.y - start.y) / length))
+                guard length > 0.0001, let hit = MapWall.contact(in: geometry, from: start, to: end) else { return nil }
+                return min(1, hit.distance / Double(length))
             }
-            return gap
         }
     }
 
@@ -1269,6 +1250,7 @@ struct RoleplayView: View {
                         HStack { ProgressView(); Text("Сервер готовит персонажа…") }
                     }
                     if world.spawned {
+                        let navigation = world.navigation(in: session.stream)
                         RoleplayHUD(world: world)
                         if !session.stream.companions.isEmpty {
                             Label("С вами в машине", systemImage: "person.2.fill").font(.subheadline.bold())
@@ -1303,7 +1285,7 @@ struct RoleplayView: View {
                             if let region = localMap.visibleRegion(for: world) {
                                 Text("Объекты рядом: \(region.drawn) из \(region.nearby). Без текстуры: \(region.missingTextures) материалов.")
                             }
-                            Text("Координаты  \(Int(world.x))   \(Int(world.y))   \(Int(world.z))")
+                            Text("Координаты  \(Int(navigation.x))   \(Int(navigation.y))   \(Int(navigation.z))")
                         }.font(.caption).foregroundStyle(.secondary)
                         if !session.stream.cars.isEmpty {
                             DisclosureGroup("Транспорт рядом") {
@@ -1320,22 +1302,22 @@ struct RoleplayView: View {
                                             }
                                         }
                                         Spacer()
-                                        if let distance = car.distance(from: world) {
+                                        if let distance = car.distance(from: navigation) {
                                             Text("\(distance, specifier: "%.1f") м").font(.caption.monospacedDigit())
                                         }
                                     }.padding(.vertical, 3)
                                 }
                             }.font(.subheadline)
                         }
-                        if let gps = world.visibleGPS, let distance = gps.distance(from: world) {
+                        if let gps = navigation.visibleGPS, let distance = gps.distance(from: navigation) {
                             routeRow(.gps, world: world) {
-                                Image(systemName: gps.bearing(from: world) == nil ? "circle.fill" : "arrow.up")
+                                Image(systemName: gps.bearing(from: navigation) == nil ? "circle.fill" : "arrow.up")
                                     .foregroundStyle(.green)
-                                    .rotationEffect(.degrees(gps.bearing(from: world) ?? 0))
+                                    .rotationEffect(.degrees(gps.bearing(from: navigation) ?? 0))
                                 Text("GPS · \(distance, specifier: "%.0f") м")
                                     .font(.subheadline.monospacedDigit())
                                 Spacer()
-                                if let bearing = gps.bearing(from: world) {
+                                if let bearing = gps.bearing(from: navigation) {
                                     Text("\(bearing, specifier: "%.0f")°").font(.caption.monospacedDigit())
                                 }
                             }.accessibilityIdentifier("onlineGPS")
@@ -1345,10 +1327,10 @@ struct RoleplayView: View {
                                 .accessibilityIdentifier("indoorGPS")
                         }
                         if let checkpoint = world.checkpoint {
-                            checkpointIndicator(.checkpoint, checkpoint, world: world)
+                            checkpointIndicator(.checkpoint, checkpoint, world: navigation)
                         }
                         if let checkpoint = world.raceCheckpoint {
-                            checkpointIndicator(.race, checkpoint, world: world)
+                            checkpointIndicator(.race, checkpoint, world: navigation)
                         }
                         #if DEBUG && targetEnvironment(simulator)
                         if let changes = world.networkChanges {
@@ -1493,18 +1475,19 @@ struct RoleplayView: View {
     private func playfield(_ world: WorldSnapshot) -> some View {
         let source = MovementContext(world)
         let cycle = session.controls.id
-        let destination = guidance?.active(in: world) ?? .gps
-        let waypoint = destination.waypoint(in: world)
+        let navigation = world.navigation(in: session.stream)
+        let destination = guidance?.active(in: navigation) ?? .gps
+        let waypoint = destination.waypoint(in: navigation)
         return ZStack {
             VStack(spacing: 6) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
                         Button { panel = .map } label: {
-                            Radar(world: world, stream: session.stream, span: 160, selected: destination)
+                            Radar(world: navigation, stream: session.stream, span: 160, selected: destination)
                                 .frame(width: 88, height: 88)
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35)))
                         }.buttonStyle(.plain).accessibilityLabel("Открыть карту").accessibilityIdentifier("openWorldMap")
-                        if let point = waypoint, let distance = point.distance(from: world) {
+                        if let point = waypoint, let distance = point.distance(from: navigation) {
                             let status = destination.checkpointData(in: world)?.inside == true
                                 ? "В зоне" : String(format: "%.0f м", distance)
                             Button { showRoute(destination) } label: {
@@ -3185,9 +3168,17 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
                         observedAt: CACurrentMediaTime())
     }
 
-    func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+    func renderer(_ renderer: SCNSceneRenderer, willRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        let now = CACurrentMediaTime()
         lock.lock()
-        if owner == ObjectIdentifier(renderer as AnyObject) { counter.rendered(at: CACurrentMediaTime()) }
+        if owner == ObjectIdentifier(renderer as AnyObject) { counter.willRender(at: now) }
+        lock.unlock()
+    }
+
+    func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        let now = CACurrentMediaTime()
+        lock.lock()
+        if owner == ObjectIdentifier(renderer as AnyObject) { counter.rendered(at: now) }
         lock.unlock()
     }
 
@@ -3201,6 +3192,9 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
                 var line = String(format: "%@ — %.1f FPS за %.1f с (лимит %d)", label, fps, sample.seconds, limit)
                 if sample.longest > 0 {
                     line += String(format: ", макс. интервал %.0f мс", sample.longest * 1000)
+                    if let before = sample.peak.beforeRender, let drawing = sample.peak.rendering {
+                        line += String(format: " (до отрисовки %.1f мс, отрисовка %.1f мс)", before * 1000, drawing * 1000)
+                    }
                 }
                 lines.append(line)
             }
@@ -3426,6 +3420,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                       guard let actor = others[peer.key] else { return false }
                       return playerSources[ObjectIdentifier(actor)] != nil
                   }) else { return "waiting for passenger and pedestrian" }
+            guard rider.point.x == 0, rider.point.z == 0,
+                  stream.carPoints[driver.id] == rider.point else { return "radar drifted from car" }
             if node.simdPosition != car.node.simdPosition || plates[rider.key] != nil ||
                 plate.parent !== ambulance.node || simd_length(car.node.simdWorldPosition) > 0.01 {
                 lostPassenger = true

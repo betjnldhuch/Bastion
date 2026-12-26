@@ -648,6 +648,19 @@ struct LocalWorldPoint: Equatable {
     static let visibleRadius = 81.0
     let x, y, z: Float
 
+    // Filter by the original network snapshot first. Recentring a visible
+    // actor must neither reveal an excluded player nor drop a visible one.
+    func relative(to origin: Self?) -> Self {
+        guard let origin else { return self }
+        return Self(x: x - origin.x, y: y - origin.y, z: z - origin.z)
+    }
+
+    private init(x: Float, y: Float, z: Float) {
+        self.x = x
+        self.y = y
+        self.z = z
+    }
+
     init?(player: NearbyPlayer, relativeTo world: WorldSnapshot) {
         self.init(x: player.x, y: player.y, z: player.z ?? world.z, relativeTo: world)
     }
@@ -732,11 +745,24 @@ struct SceneMotion {
 // Do not force redraws to measure them. Idle, paused and loading intervals
 // cannot dilute the walking or vehicle report.
 struct MotionFrames {
+    struct Gap {
+        var length: TimeInterval = 0
+        var beforeRender: TimeInterval?
+        var rendering: TimeInterval? { beforeRender.map { length - $0 } }
+    }
+
     struct Sample {
         var frames = 0
         var seconds: TimeInterval = 0
-        var longest: TimeInterval = 0
+        var peak = Gap()
+        var longest: TimeInterval { peak.length }
         var rate: Double? { seconds >= 1 ? Double(frames) / seconds : nil }
+
+        mutating func add(frames count: Int, seconds duration: TimeInterval, gap: Gap) {
+            frames += count
+            seconds += duration
+            if gap.length > peak.length { peak = gap }
+        }
     }
 
     private(set) var walking = Sample()
@@ -744,13 +770,25 @@ struct MotionFrames {
     private var previous: (point: SIMD3<Float>, vehicle: Int?, sample: TimeInterval, started: TimeInterval)?
     private var pending = 0
     private var lastDraw: TimeInterval?
-    private var longest: TimeInterval = 0
+    private var renderStart: TimeInterval?
+    private var peak = Gap()
+
+    mutating func willRender(at time: TimeInterval) {
+        renderStart = previous != nil && time.isFinite ? time : nil
+    }
 
     mutating func rendered(at time: TimeInterval? = nil) {
+        defer { renderStart = nil }
         guard previous != nil else { return }
         pending += 1
         guard let time, time.isFinite else { return }
-        if let lastDraw, time >= lastDraw { longest = max(longest, time - lastDraw) }
+        // Keep the two parts of the same peak, never unrelated maxima.
+        if let lastDraw, time - lastDraw > peak.length {
+            peak = Gap(length: time - lastDraw)
+            if let renderStart, (lastDraw...time).contains(renderStart) {
+                peak.beforeRender = renderStart - lastDraw
+            }
+        }
         lastDraw = time
     }
 
@@ -758,7 +796,8 @@ struct MotionFrames {
         pending = 0
         previous = nil
         lastDraw = nil
-        longest = 0
+        renderStart = nil
+        peak = Gap()
     }
 
     // The sample identifies duplicates, but the counters span actual
@@ -771,11 +810,12 @@ struct MotionFrames {
         if previous?.sample == sample { return }
         defer {
             pending = 0
-            longest = 0
+            peak = Gap()
             previous = (point, vehicle, sample, now)
         }
         guard let last = previous, last.vehicle == vehicle, sample > last.sample else {
             lastDraw = nil
+            renderStart = nil
             return
         }
         let elapsed = now - last.started
@@ -784,16 +824,13 @@ struct MotionFrames {
               !SceneMotion.jumped(from: last.point, to: point, vehicle: vehicle != nil,
                                   elapsed: elapsed) else {
             lastDraw = nil
+            renderStart = nil
             return
         }
         if vehicle == nil {
-            walking.seconds += elapsed
-            walking.frames += pending
-            walking.longest = max(walking.longest, longest)
+            walking.add(frames: pending, seconds: elapsed, gap: peak)
         } else {
-            riding.seconds += elapsed
-            riding.frames += pending
-            riding.longest = max(riding.longest, longest)
+            riding.add(frames: pending, seconds: elapsed, gap: peak)
         }
     }
 }
@@ -983,16 +1020,19 @@ struct WorldStream {
         }
         var seen = Set<String>()
         let nearest = world.nearestVehicles
-        var points = [Int: LocalWorldPoint](minimumCapacity: nearest.count)
-        for car in nearest { points[car.id] = LocalWorldPoint(vehicle: car, relativeTo: world) }
-        carPoints = points
         currentCar = world.vehicleControl?.vehicleID.flatMap { id in nearest.first { $0.id == id } }
+        let origin = currentCar.flatMap { LocalWorldPoint(vehicle: $0, relativeTo: world) }
+        var points = [Int: LocalWorldPoint](minimumCapacity: nearest.count)
+        for car in nearest {
+            points[car.id] = LocalWorldPoint(vehicle: car, relativeTo: world)?.relative(to: origin)
+        }
+        carPoints = points
         var visible = [Peer]()
         for player in world.nearby {
             let key = player.sceneKey
             guard let raw = LocalWorldPoint(player: player, relativeTo: world),
                   seen.insert(key).inserted else { continue }
-            let point = player.vehicleID.flatMap { points[$0] } ?? raw
+            let point = player.vehicleID.flatMap { points[$0] } ?? raw.relative(to: origin)
             let dx = Double(point.x), dy = Double(point.y), dz = Double(point.z)
             visible.append(Peer(player: player, key: key, point: point,
                                 distanceSquared: dx * dx + dy * dy + dz * dz))
@@ -1086,7 +1126,7 @@ struct MapRegionKey: Hashable {
 struct WorldSnapshot: Decodable {
     let nick: String
     let spawned: Bool
-    let x, y, z: Double
+    private(set) var x, y, z: Double
     let dialog: GameDialog?
     let messages: [String]
     let messageStyles: [ChatLine.Style?]?
@@ -1124,8 +1164,20 @@ struct WorldSnapshot: Decodable {
         }
         return 1
     }
-    let heading: Double?
+    private(set) var heading: Double?
     let skin: Int?
+
+    // Display-only copy. Keep the original sequence, visibility rules,
+    // movement commands and network coordinates on the accepted snapshot.
+    func navigation(in stream: WorldStream) -> Self {
+        guard let car = stream.currentCar, car.id == vehicleControl?.vehicleID else { return self }
+        var reference = self
+        reference.x = car.x
+        reference.y = car.y
+        reference.z = car.z
+        reference.heading = car.angle
+        return reference
+    }
 
     // Slot 99 carries coordinates but no interior identifier. Never compute
     // an outdoor bearing from a player position inside a building.
@@ -2213,17 +2265,18 @@ struct RoadPath {
 
     // Translate a hit on a bumper chord back to distance travelled by
     // the centre. Probe near sections first and stop beyond the nearest hit.
-    func wallGap(hit: (SIMD2<Double>, SIMD2<Double>) -> Double?) -> Double? {
+    func wallGap(extraStraight: Double = 0, hit: (SIMD2<Double>, SIMD2<Double>) -> Double?) -> Double? {
+        let extra = arc == 0 ? max(0, extraStraight) : 0
         var best: Double?
         func probe(_ a: Pose, _ b: Pose, side: Double, tail: Bool = false) {
             let along = tail ? -half.y : half.y
             let pad = !tail && a.travel == 0 ? 0.35 : 0
             let from = a.center + a.direction * (along - pad) + a.right * side
-            let to = b.center + b.direction * along + b.right * side
+            let to = b.center + b.direction * (along + extra) + b.right * side
             let start = a.travel - pad
-            let limit = min(b.travel, best ?? horizon)
+            let limit = min(b.travel + extra, best ?? (horizon + extra))
             guard limit > start else { return }
-            let end = from + (to - from) * ((limit - start) / (b.travel - start))
+            let end = from + (to - from) * ((limit - start) / (b.travel + extra - start))
             guard let fraction = hit(from, end), (0...1).contains(fraction) else { return }
             best = max(0, start + fraction * (limit - start))
         }
@@ -2244,6 +2297,48 @@ struct RoadPath {
             start = end
         }
         return best
+    }
+
+    // Cache only the static map. Each update still sweeps the current
+    // vehicles and pedestrians. Keep the original ray origin so successive
+    // small lateral changes cannot accumulate into an untested lane.
+    struct WallScan {
+        private var original: RoadPath?
+        private var reach: Double = 0
+        private var contact: Double?
+
+        private func advance(from a: RoadPath, to b: RoadPath) -> Double? {
+            guard a.arc == 0, b.arc == 0, a.reverse == b.reverse,
+                  a.car.id == b.car.id, a.car.model == b.car.model,
+                  a.car.angle == b.car.angle, a.car.z == b.car.z,
+                  a.half == b.half, a.pivotOffset == b.pivotOffset else { return nil }
+            let delta = SIMD2(b.car.x - a.car.x, b.car.y - a.car.y)
+            let travel = a.dot(delta, a.direction)
+            guard travel >= 0, abs(a.dot(delta, a.right)) <= 0.00001 else { return nil }
+            return travel
+        }
+
+        mutating func distance(_ path: RoadPath, hit: (SIMD2<Double>, SIMD2<Double>) -> Double?) -> Double? {
+            if let original {
+                if original.covers(path) {
+                    return contact.flatMap { $0 <= path.horizon ? $0 : nil }
+                }
+                if let offset = advance(from: original, to: path) {
+                    if let contact, offset < contact {
+                        let remaining = contact - offset
+                        return remaining <= path.horizon ? remaining : nil
+                    }
+                    if contact == nil && offset + path.horizon <= reach { return nil }
+                }
+            }
+            // Look ahead two fifths of a second at top speed. Do not use a
+            // hit beyond the current braking horizon to slow the vehicle.
+            let extra: Double = path.arc == 0 ? (path.reverse ? 2 : 8) : 0
+            original = path
+            reach = path.horizon + extra
+            contact = path.wallGap(extraStraight: extra, hit: hit)
+            return contact.flatMap { $0 <= path.horizon ? $0 : nil }
+        }
     }
 
     func limitedPedal(_ pedal: Double, gap: Double) -> Double {
@@ -2320,6 +2415,45 @@ struct BoardingState {
         return offset
     }
 }
+
+#if canImport(SceneKit)
+// Query in the static region's own Z-up coordinates. The parent may be
+// rotating or interpolating relative to a moving driver.
+enum MapWall {
+    private static let closest: [String: Any] = [
+        SCNHitTestOption.backFaceCulling.rawValue: false,
+        SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
+    ]
+    private static let all: [String: Any] = [
+        SCNHitTestOption.backFaceCulling.rawValue: false,
+        SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
+    ]
+
+    static func contact(in region: SCNNode, from start: SCNVector3, to end: SCNVector3) -> WalkIntent.Contact? {
+        guard let first = region.hitTestWithSegment(from: start, to: end, options: closest).first else {
+            return nil
+        }
+        func wall(_ hit: SCNHitTestResult) -> WalkIntent.Contact? {
+            let n = region.convertVector(hit.localNormal, from: hit.node)
+            guard !GroundTrack.walkable(normal: SIMD3(Float(n.x), Float(n.y), Float(n.z))) else { return nil }
+            let p = region.convertPosition(hit.localCoordinates, from: hit.node)
+            let distance = hypot(Double(p.x - start.x), Double(p.y - start.y))
+            guard distance.isFinite else { return nil }
+            return WalkIntent.Contact(distance: distance, normal: SIMD3(Double(n.x), Double(n.y), Double(n.z)))
+        }
+        if let contact = wall(first) { return contact }
+        // The closest face was walkable. A wall can meet a ramp at exactly
+        // the same point, so do not step past the ramp to restart the ray.
+        var best: WalkIntent.Contact?
+        for hit in region.hitTestWithSegment(from: start, to: end, options: all) {
+            if let candidate = wall(hit), candidate.distance < (best?.distance ?? .infinity) {
+                best = candidate
+            }
+        }
+        return best
+    }
+}
+#endif
 
 // RenderWare pedestrians are anchored one metre above the sole. Follow
 // short changes in support, never search the entire column below a bridge.

@@ -226,6 +226,59 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    #if canImport(SceneKit)
+    func testRampDoesNotMaskWallForBumperOrWalk() throws {
+        let scene = SCNScene()
+        let region = SCNNode()
+        scene.rootNode.addChildNode(region)
+        region.eulerAngles.x = -.pi / 2
+        region.simdPosition = SIMD3(-17, 3, 12)
+        func face(_ y: Float, slope: Bool = false) -> SCNNode {
+            let plane = SCNPlane(width: 8, height: 8)
+            plane.firstMaterial?.isDoubleSided = true
+            let node = SCNNode(geometry: plane)
+            node.eulerAngles.x = slope ? .pi / 6 : .pi / 2
+            node.simdPosition = SIMD3(0, y, 0.25)
+            region.addChildNode(node)
+            return node
+        }
+        func contact(_ from: Double, _ to: Double) -> WalkIntent.Contact? {
+            var a = SCNVector3Zero
+            a.x = 0.2
+            a.y = .init(from)
+            a.z = 0.25
+            var b = a
+            b.y = .init(to)
+            return MapWall.contact(in: region, from: a, to: b)
+        }
+        let ramp = face(3, slope: true)
+        XCTAssertFalse(region.hitTestWithSegment(from: SCNVector3(0.2, 0, 0.25), to: SCNVector3(0.2, 10, 0.25),
+                                                 options: [SCNHitTestOption.backFaceCulling.rawValue: false]).isEmpty)
+        XCTAssertNil(contact(0, 10))
+        let far = face(8)
+        let wall = face(6)
+        let first = try XCTUnwrap(contact(0, 10))
+        XCTAssertEqual(first.distance, 6, accuracy: 0.001)
+        XCTAssertEqual(abs(first.normal.y), 1, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(contact(10, 0)).distance, 2, accuracy: 0.001)
+        let path = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: 1))
+        let gap = path.wallGap { a, b in
+            contact(a.y, b.y).map { $0.distance / (b.y - a.y) }
+        }
+        XCTAssertEqual(try XCTUnwrap(gap), 4.1, accuracy: 0.001)
+        far.removeFromParentNode()
+        wall.simdPosition.y = 1
+        ramp.simdPosition.y = 0.5
+        let walk = try XCTUnwrap(WalkIntent(x: 0, down: -1))
+        let step = try XCTUnwrap(walk.constrained { contact(0, $0.probeLength) })
+        XCTAssertEqual(step.dy, 0.75 / 1.29, accuracy: 0.001)
+        ramp.simdPosition.y = 1
+        XCTAssertEqual(try XCTUnwrap(contact(0, walk.probeLength)).distance, 1, accuracy: 0.001)
+        wall.removeFromParentNode()
+        XCTAssertNil(contact(0, walk.probeLength))
+    }
+    #endif
+
     func testWallProbeUsesBumperTravelAndInvalidatesAfterSteering() throws {
         let car = roadCar(1, 0, 0)
         let straight = try XCTUnwrap(RoadPath(car, pedal: 1))
@@ -248,6 +301,73 @@ final class InteractionTests: XCTestCase {
         probes = 0
         XCTAssertNil(fast.wallGap { _, _ in probes += 1; return nil })
         XCTAssertLessThanOrEqual(probes, 10)
+    }
+
+    func testStraightMapScanReusesOnlyCoveredRaysAndMatchesFreshContacts() throws {
+        for pedal in [1.0, -1.0] {
+            let initial = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal))
+            let barrier = initial.horizon + (pedal > 0 ? 5.0 : 1.0)
+            let stride = pedal > 0 ? 0.5 : 0.125
+            var scan = RoadPath.WallScan()
+            var open = RoadPath.WallScan()
+            var rays = 0
+            func wall(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double? {
+                // Only the right corner of the bumper reaches this post.
+                guard a.x > 0.8 else { return nil }
+                let t = ((barrier + 1.9) * pedal - a.y) / (b.y - a.y)
+                return (0...1).contains(t) ? t : nil
+            }
+            for index in 0..<100 {
+                let distance = stride * Double(index)
+                let path = try XCTUnwrap(RoadPath(roadCar(1, 0, pedal * distance), pedal: pedal))
+                let expected = path.wallGap(hit: wall)
+                let actual = scan.distance(path, hit: wall)
+                if let expected {
+                    XCTAssertEqual(try XCTUnwrap(actual), expected, accuracy: 1e-7)
+                } else {
+                    XCTAssertNil(actual)
+                }
+                XCTAssertNil(open.distance(path) { _, _ in
+                    rays += 1
+                    return nil
+                })
+            }
+            // The original 3 rays per step would have made 300 queries.
+            XCTAssertEqual(rays, 18)
+        }
+    }
+
+    func testStaticScanRefreshesOnLaneHeightHeadingSizeAndHorizonChanges() throws {
+        var scan = RoadPath.WallScan()
+        var rays = 0
+        func probes(_ car: NearbyVehicle, _ pedal: Double = 1, interval: Double = 0.18,
+                    steer: Double = 0, shape: RoadFootprint? = nil) throws -> Int {
+            let path = try XCTUnwrap(RoadPath(car, pedal: pedal, sampleInterval: interval,
+                                             steer: steer, footprint: shape))
+            let before = rays
+            XCTAssertNil(scan.distance(path) { _, _ in
+                rays += 1
+                return nil
+            })
+            return rays - before
+        }
+        let car = roadCar(1, 0, 0)
+        XCTAssertEqual(try probes(car), 3)
+        XCTAssertEqual(try probes(roadCar(1, 0, 2)), 0)
+        XCTAssertEqual(try probes(roadCar(1, 0, 2), interval: 0.42), 3)
+        XCTAssertEqual(try probes(roadCar(1, 0.01, 3)), 3)
+        XCTAssertEqual(try probes(roadCar(1, 0.01, 3, z: 0.01)), 3)
+        XCTAssertEqual(try probes(roadCar(1, 0.01, 3, z: 0.01, angle: 1)), 3)
+        XCTAssertEqual(try probes(car), 3)
+        XCTAssertEqual(try probes(roadCar(1, 0, -0.01)), 3)
+        XCTAssertEqual(try probes(car, -1), 3)
+        XCTAssertEqual(try probes(car), 3)
+        let shape = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1, -2), maximum: SIMD2(1, 3)))
+        XCTAssertEqual(try probes(car, shape: shape), 3)
+        XCTAssertGreaterThan(try probes(car, steer: 1), 3)
+        XCTAssertEqual(try probes(car, steer: 1), 0)
+        XCTAssertGreaterThan(try probes(roadCar(1, 0, 0.1), steer: 1), 3)
+        XCTAssertEqual(try probes(roadCar(2, 0, 0.1)), 3)
     }
 
     func testActorUsesTimeBetweenDistinctPositionsIndependentlyOfObserver() {
@@ -581,6 +701,43 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(meter.riding.longest, 0.10, accuracy: 0.00001)
     }
 
+    func testRenderPhasesBelongToTheSameMovingFrameAcrossSnapshots() throws {
+        var meter = MotionFrames()
+        meter.observe(point: .zero, vehicle: 7, at: 1)
+        meter.rendered(at: 1.010)
+        meter.willRender(at: 1.020)
+        meter.rendered(at: 1.043)
+        meter.willRender(at: 1.147)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: 7, at: 1.150)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: 7, at: 1.150)
+        meter.rendered(at: 1.160)
+        meter.willRender(at: 1.165)
+        meter.rendered(at: 1.210)
+        meter.observe(point: SIMD3(0, 0, 2), vehicle: 7, at: 1.250)
+        XCTAssertEqual(meter.riding.longest, 0.117, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(meter.riding.peak.beforeRender), 0.104, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(meter.riding.peak.rendering), 0.013, accuracy: 0.00001)
+        XCTAssertEqual(meter.riding.frames, 4)
+        // A still snapshot, switching seats and pausing cannot replace that peak.
+        meter.willRender(at: 1.480)
+        meter.rendered(at: 1.510)
+        meter.observe(point: SIMD3(0, 0, 2), vehicle: 7, at: 1.550)
+        meter.rendered(at: 1.600)
+        meter.willRender(at: 1.880)
+        meter.rendered(at: 1.910)
+        meter.observe(point: SIMD3(0, 0, 4), vehicle: nil, at: 1.950)
+        meter.willRender(at: 1.980)
+        meter.pause()
+        meter.observe(point: .zero, vehicle: nil, at: 5)
+        meter.rendered(at: 5.010)
+        meter.rendered(at: 5.100)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: nil, at: 5.200)
+        XCTAssertEqual(meter.riding.longest, 0.117, accuracy: 0.00001)
+        XCTAssertEqual(meter.walking.longest, 0.09, accuracy: 0.00001)
+        XCTAssertNil(meter.walking.peak.beforeRender)
+        XCTAssertNil(meter.walking.peak.rendering)
+    }
+
     func testRoadSpeedIgnoresReusePausesAndJumps() throws {
         var meter = RoadSpeed()
         meter.observe(roadCar(7, 0, 0), at: 0)
@@ -599,6 +756,46 @@ final class InteractionTests: XCTestCase {
         XCTAssertNil(meter.metresPerSecond)
         meter.observe(roadCar(8, 0, 101, model: 431), at: 3)
         XCTAssertNil(meter.metresPerSecond)
+    }
+
+    func testPassengerRadarAndRouteStayOnVehicleWithoutShiftingRemoteTargets() throws {
+        let json = #"""
+        {"nick":"Me","x":100,"y":150,"z":9,"heading":90,"spawned":true,"sequence":9,"messages":[],
+         "virtualWorld":0,"interior":0,"gps":{"x":110,"y":185,"z":10},
+         "drive":{"vehicleID":9,"seat":1,"canControl":false,"canEnter":false},
+         "vehicles":[{"id":9,"model":420,"x":110,"y":155,"z":10,"angle":270},
+                     {"id":8,"model":431,"x":120,"y":153,"z":11,"angle":0}],
+         "nearby":[{"id":1,"name":"Driver","x":100,"y":150,"vehicleID":9,"seat":0},
+                   {"id":2,"name":"Walker","x":92,"y":160,"z":9},
+                   {"id":3,"name":"Other","x":121,"y":140,"vehicleID":8,"seat":1},
+                   {"id":4,"name":"Excluded","x":185,"y":150}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+        let stream = WorldStream(world)
+        let nav = world.navigation(in: stream)
+        XCTAssertEqual(stream.peers.count, 3)
+        XCTAssertEqual(nav.heading, 270)
+        XCTAssertEqual(nav.sequence, world.sequence)
+        XCTAssertEqual(SIMD3(nav.x, nav.y, nav.z), stream.observer(in: world))
+        let here = try XCTUnwrap(stream.carPoints[9])
+        XCTAssertEqual(SIMD3(here.x, here.y, here.z), .zero)
+        XCTAssertEqual(stream.peers.first { $0.player.id == 1 }?.point, here)
+        let walker = try XCTUnwrap(stream.peers.first { $0.player.id == 2 }?.point)
+        XCTAssertEqual(SIMD3(walker.x, walker.y, walker.z), SIMD3(-18, -1, -5))
+        let bus = try XCTUnwrap(stream.carPoints[8])
+        XCTAssertEqual(SIMD3(bus.x, bus.y, bus.z), SIMD3(10, 1, 2))
+        XCTAssertEqual(stream.peers.first { $0.player.id == 3 }?.point, bus)
+        let gps = try XCTUnwrap(nav.visibleGPS)
+        XCTAssertEqual(try XCTUnwrap(gps.distance(from: nav)), 30, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(gps.bearing(from: nav)), 0, accuracy: 0.001)
+        let size = CGSize(width: 400, height: 300)
+        XCTAssertEqual(MapFocus.player().viewport(for: nav, in: size).center, CGPoint(x: 110, y: 155))
+        XCTAssertEqual(MapFocus.route(.gps).viewport(for: nav, in: size).center, CGPoint(x: 110, y: 170))
+        XCTAssertEqual(world.x, 100)
+        XCTAssertEqual(world.heading, 90)
+        let lost = world.navigation(in: WorldStream())
+        XCTAssertEqual(lost.x, 100)
+        XCTAssertEqual(lost.heading, 90)
     }
 
     func testCabinRosterOmitsHiddenNamesAndUsesSeatOrder() throws {
