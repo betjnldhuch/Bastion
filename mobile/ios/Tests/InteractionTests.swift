@@ -367,6 +367,19 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    func testDiagonalCornersCanMissWhenAxialProjectionsAlreadyOverlap() throws {
+        let own = roadCar(1, 0, 0)
+        let forward = try XCTUnwrap(RoadPath(own, pedal: 1, sampleInterval: 0.25, speed: 20))
+        let reverse = try XCTUnwrap(RoadPath(own, pedal: -1, sampleInterval: 0.25, speed: 5))
+        for sign in [-1.0, 1.0] {
+            let angle = atan2(6.0, 18.0) * 180 / Double.pi * sign
+            let front = roadCar(2, 4 * sign, 41.8, angle: 180 - angle)
+            let back = roadCar(2, 3.5 * sign, -23.75, angle: angle)
+            XCTAssertNil(forward.gap(to: front, velocity: SIMD2(-6 * sign, -18)))
+            XCTAssertNil(reverse.gap(to: back, velocity: SIMD2(-6 * sign, 18)))
+        }
+    }
+
     func testReverseAndPedestrianClearanceOnStraight() throws {
         let own = roadCar(1, 0, 0)
         let reverse = try XCTUnwrap(RoadPath(own, pedal: -1, sampleInterval: 0.25, speed: 5))

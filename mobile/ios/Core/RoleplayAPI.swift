@@ -2041,9 +2041,25 @@ struct RoadPath {
                     // not the later contact with a frozen diagonal box.
                     let clearance = half.x + extent(a.right)
                     let axialGap = max(0, dot(start, a.direction) - half.y - extent(a.direction))
-                    let closing = (reverse ? 5.0 : 20.0) + max(0, -dot(velocity, a.direction))
-                    let seconds = min(0.35, axialGap / closing)
-                    if abs(sideNow) + abs(lateral) * seconds > clearance + 0.12 { return nil }
+                    let top = reverse ? 5.0 : 20.0
+                    let closing = top + max(0, -dot(velocity, a.direction))
+                    var earliest = axialGap / closing
+                    if let across, let forward {
+                        // Both boxes must overlap on the other car's axes
+                        // too. A diagonal corner may still be far away when
+                        // the projections along our lane already touch.
+                        for raw in [across, forward] {
+                            let along = dot(a.direction, raw)
+                            guard abs(along) > 0.000001 else { continue }
+                            let axis = along > 0 ? raw : -raw
+                            let halfSpan = half.x * abs(dot(a.right, axis)) + half.y * abs(along)
+                            let separation = dot(start, axis) - halfSpan - extent(axis)
+                            guard separation > 0 else { continue }
+                            let rate = top * abs(along) + max(0, -dot(velocity, axis))
+                            earliest = max(earliest, separation / rate)
+                        }
+                    }
+                    if abs(sideNow) + abs(lateral) * min(0.35, earliest) > clearance + 0.12 { return nil }
                 }
             }
             return contact
