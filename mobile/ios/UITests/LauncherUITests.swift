@@ -365,6 +365,62 @@ final class LauncherUITests: XCTestCase {
         guard scene.waitForExistence(timeout: 90) else { return XCTFail("Не открыт вокзал после переноса") }
         originalViewport = nil
         check("station-moved")
+        checkStationDrive(app)
+    }
+
+    private func checkStationDrive(_ app: XCUIApplication) {
+        // Keep this installation and profile. Use the normal renderer and
+        // frame meter instead of the continuous camera test delegate.
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "BASTION_SKIN_CHECK")
+        let profile = app.launchEnvironment["BASTION_UI_RUN"]
+        app.launchEnvironment["BASTION_UI_STATION_DRIVE"] = profile
+        app.launchEnvironment["BASTION_UI_WORLD"] = #"""
+        {"nick":"Ivan_Petrov","skin":99,"heading":270,"x":1736,"y":-1859,"z":13.58,
+         "spawned":true,"virtualWorld":0,"interior":0,"sequence":5,"canKey":true,"messages":[],
+         "drive":{"canEnter":false,"canControl":true,"vehicleID":12,"seat":0},
+         "vehicles":[{"id":12,"model":420,"x":1736,"y":-1859,"z":13.58,"angle":270,"color1":6,"color2":1,"occupied":true},
+                     {"id":25,"model":416,"x":1756,"y":-1859,"z":13.58,"angle":270,"color1":1,"color2":3,"occupied":false}],
+         "nearby":[{"id":1,"name":"Rider","skin":146,"heading":270,"x":1736,"y":-1859,"z":13.58,"vehicleID":12,"seat":1},
+                   {"id":2,"name":"Walker","skin":228,"heading":270,"x":1746,"y":-1862.7,"z":13.58}]}
+        """#
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        let enter = app.buttons["enterOnline"]
+        guard waitForTap(enter, timeout: 120), enter.label == "ИГРАТЬ" else {
+            capture("road-relaunch-failure")
+            return XCTFail("Не восстановлен кэш для поездки")
+        }
+        enter.tap()
+        let scene = app.descendants(matching: .any)["onlineWorld3D"]
+        let gas = app.descendants(matching: .any)["drive.gas"]
+        let prefix = "road: 2 textured cars, rider aligned, pedestrian, x="
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", prefix), object: scene)
+        guard scene.waitForExistence(timeout: 90), waitForTap(gas, timeout: 60),
+              XCTWaiter.wait(for: [ready], timeout: 60) == .completed else {
+            capture("road-texture-failure")
+            return XCTFail(scene.value as? String ?? "Не загружена дорога с машинами")
+        }
+        let start = scene.value as? String
+        capture("road-start")
+        gas.press(forDuration: 5.0)
+        let line = app.staticTexts["lastMessage"]
+        let released = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND label BEGINSWITH %@", "Проезд проверен"), object: line)
+        guard XCTWaiter.wait(for: [released], timeout: 12) == .completed else {
+            capture("road-stop-failure")
+            return XCTFail(line.exists ? line.label : "Нет подтверждения поездки")
+        }
+        let finish = scene.value as? String ?? "missing"
+        XCTAssertTrue(finish.hasPrefix(prefix), finish)
+        XCTAssertNotEqual(start, finish)
+        print("Bastion road test", finish, line.label)
+        capture("road-stop")
+        XCUIDevice.shared.orientation = .portrait
+        guard settled(app.buttons["onlineMenu"], in: app, landscape: false) else {
+            return XCTFail("Меню недоступно после поездки")
+        }
+        checkDriveReport(app, captureName: "road-report")
     }
     #endif
 
@@ -1107,6 +1163,10 @@ final class LauncherUITests: XCTestCase {
             return XCTFail("Не подтверждена последовательность снижения, возврата тяги и отпускания газа")
         }
         capture("driver-crossing")
+        checkDriveReport(app, captureName: "driver-motion-report")
+    }
+
+    private func checkDriveReport(_ app: XCUIApplication, captureName: String) {
         app.buttons["onlineMenu"].tap()
         let leave = app.buttons["disconnectOnline"]
         guard waitForTap(leave) else { return XCTFail("Нет выхода в лаунчер") }
@@ -1126,12 +1186,12 @@ final class LauncherUITests: XCTestCase {
         prepare.tap()
         let report = app.staticTexts["diagnostics.preview"]
         guard report.waitForExistence(timeout: 10) else { return XCTFail("Нет отчёта") }
-        capture("driver-motion-report")
+        capture(captureName)
         let row = report.label.components(separatedBy: "\n").first { $0.hasPrefix("Транспорт — ") && $0.contains(" FPS") }
         XCTAssertNotNil(row, report.label)
         XCTAssertTrue(row?.contains("макс. интервал") == true, report.label)
         XCTAssertFalse(report.label.contains("Ivan_Petrov"))
-        print("Bastion simulator render sample", row ?? "missing")
+        print("Bastion simulator render sample", captureName, row ?? "missing")
     }
 
     func testDriverControlsResizeWithoutLeavingVehicle() {

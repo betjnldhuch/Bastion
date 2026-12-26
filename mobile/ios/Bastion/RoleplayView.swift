@@ -115,6 +115,50 @@ final class RoleplaySession: ObservableObject {
         }
     }
 
+    // Offline straight stretch by the station. Integrate the previous
+    // input in 20 ms steps, as on Peace, including one command in flight.
+    // The real drive loop and map probes decide which pedal value to send.
+    private var roadTestPedal = 0.0
+    private var roadTestSpeed = 0.0
+    private var roadTestLimited = false
+
+    private func stationDriveReply(_ command: DriveRequest) -> WorldSnapshot? {
+        let env = ProcessInfo.processInfo.environment
+        guard api == nil, token == nil, let run = env["BASTION_UI_RUN"],
+              env["BASTION_UI_STATION_DRIVE"] == run, let state, state.drive?.vehicleID == 12,
+              let source = env["BASTION_UI_WORLD"],
+              var json = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
+              var cars = json["vehicles"] as? [[String: Any]], cars.count == 2,
+              var peers = json["nearby"] as? [[String: Any]], peers.count == 2,
+              let start = json["x"] as? Double, let parked = cars[1]["x"] as? Double,
+              command.action == "step", command.sequence == state.sequence + 1,
+              command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
+        var x = state.x
+        for _ in 0..<12 {
+            let target = roadTestPedal * 20
+            let change = (target < roadTestSpeed ? 14.0 : 6.0) * 0.02
+            roadTestSpeed += min(change, max(-change, target - roadTestSpeed))
+            x += roadTestSpeed * 0.02
+        }
+        roadTestPedal = command.dy
+        if command.dy > 0 && command.dy < 0.9 { roadTestLimited = true }
+        cars[0]["x"] = x
+        peers[0]["x"] = state.x // The rider update trails the car by one reply.
+        peers[1]["x"] = start + 10 + Double(command.sequence - 5) * 0.26
+        json["vehicles"] = cars
+        json["nearby"] = peers
+        json["x"] = x
+        json["sequence"] = command.sequence
+        if command.dy == 0 {
+            let gap = parked - x - 3.8
+            let ok = roadTestLimited && x - start > 7 && gap > 0
+            let result = ok ? "Проезд проверен" : "Проверь остановку"
+            json["messages"] = [String(format: "%@ · %.2f м · зазор %.2f м", result, x - start, gap)]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
+    }
+
     // Offline integration fixture only. Responses advance on actual drive
     // packets from the button, never from a UI timer or a real connection.
     private func trafficReply(_ command: DriveRequest) -> WorldSnapshot? {
@@ -366,7 +410,8 @@ final class RoleplaySession: ObservableObject {
             #if DEBUG && targetEnvironment(simulator)
             if name == "drive", let drive = body as? DriveRequest, let reply = boardingReply(drive) {
                 request = reply
-            } else if name == "drive", let drive = body as? DriveRequest, let reply = trafficReply(drive) {
+            } else if name == "drive", let drive = body as? DriveRequest,
+                      let reply = trafficReply(drive) ?? stationDriveReply(drive) {
                 request = {
                     try await Task.sleep(nanoseconds: 150_000_000)
                     return reply
@@ -3194,6 +3239,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             uiView.isAccessibilityElement = true
             let waitingForVehicle = stream.cars.contains { models[.vehicle($0.model)] == nil }
             uiView.accessibilityValue = waitingForVehicle ? "waiting for vehicle mesh" : context.coordinator.skinReport()
+        } else if ProcessInfo.processInfo.environment["BASTION_UI_STATION_DRIVE"] != nil {
+            uiView.isAccessibilityElement = true
+            uiView.accessibilityValue = context.coordinator.roadReport(stream)
         }
         #endif
     }
@@ -3313,6 +3361,45 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         }
 
         #if DEBUG && targetEnvironment(simulator)
+        // The driving test uses the ordinary SCNView delegate. Inspect
+        // imported materials once per body without forcing extra draws.
+        private var texturedBodies = Set<ObjectIdentifier>()
+        private var lostPassenger = false
+
+        func roadReport(_ stream: WorldStream) -> String {
+            guard placedModels != nil, let driver = stream.currentCar,
+                  let car = cars[driver.id], stream.cars.count == 2 else { return "waiting for road" }
+            for item in stream.cars {
+                guard renderedModels[.vehicle(item.model)] != nil,
+                      let body = cars[item.id]?.body else { return "waiting for car \(item.model)" }
+                let key = ObjectIdentifier(body)
+                if !texturedBodies.contains(key) {
+                    func textured(_ part: SCNNode) -> Bool {
+                        part.geometry?.materials.contains { $0.diffuse.contents is UIImage } == true
+                    }
+                    var found = textured(body)
+                    body.enumerateChildNodes { child, stop in
+                        if textured(child) {
+                            found = true
+                            stop.pointee = true
+                        }
+                    }
+                    guard found else { return "missing textures \(item.model)" }
+                    texturedBodies.insert(key)
+                }
+            }
+            guard let rider = stream.peers.first(where: { $0.player.vehicleID == driver.id }),
+                  let node = others[rider.key],
+                  node.childNode(withName: "plate", recursively: false) != nil,
+                  stream.peers.count == 2, stream.peers.allSatisfy({ peer in
+                      guard let actor = others[peer.key] else { return false }
+                      return playerSources[ObjectIdentifier(actor)] != nil
+                  }) else { return "waiting for passenger and pedestrian" }
+            if node.simdPosition != car.node.simdPosition { lostPassenger = true }
+            guard !lostPassenger else { return "passenger separated from car" }
+            return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f", driver.x)
+        }
+
         // Read the actual imported mesh after cloning, joints, axis conversion
         // and heading. A placeholder avatar cannot satisfy this check.
         func skinReport() -> String {
@@ -3439,6 +3526,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             SCNTransaction.commit()
             let streamedIDs = stream.carIDs
             let driving = world.vehicleControl?.vehicleID.map { streamedIDs.contains($0) } ?? false
+            var cameraChanged = false
             if followCamera {
                 let yaw = PlayerOrientation.radians(orbit?.heading ?? gestureHeading)
                     ?? stream.currentCar?.heading ?? ownYaw
@@ -3447,6 +3535,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let query = CameraQuery(origin: origin, yaw: yaw, angle: angle, radius: radius,
                                         aspect: aspect, driving: driving)
                 if regionChanged || query != lastCamera {
+                    cameraChanged = true
                     lastCamera = query
                     let distance = radius * cos(angle)
                     func position(_ offset: FollowCameraOffset) -> SCNVector3 {
@@ -3561,14 +3650,17 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
                 let ride = player.vehicleID.flatMap { carMotion[$0] }
                 let insideCar = ride != nil
+                let heading = PlayerOrientation.radians(player.heading)
+                var needsPose = true
                 let track: ActorMotion
                 if let ride {
                     peerMotion.removeValue(forKey: peer.key)
                     track = ride
                 } else {
                     var stride = peerMotion[peer.key] ?? ActorMotion()
-                    stride.observe(position: SceneMotion.position(x: player.x, y: player.y, z: peerZ),
-                                   time: stream.sampledAt, scene: motion, vehicle: player.vehicleID != nil)
+                    let position = SceneMotion.position(x: player.x, y: player.y, z: peerZ)
+                    needsPose = stride.observe(position: position, time: stream.sampledAt, scene: motion,
+                                               vehicle: player.vehicleID != nil, heading: heading)
                     peerMotion[peer.key] = stride
                     track = stride
                 }
@@ -3590,6 +3682,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     replacement.name = "plate"
                     node.addChildNode(replacement)
                     plate = replacement
+                    needsPose = true
                 }
                 if let plate {
                     world.configureNameplate(plate)
@@ -3600,19 +3693,26 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
                 walk(node, x: player.x, y: player.y, elevation: peerZ, reset: teleported || track.jumped, inVehicle: player.vehicleID != nil,
                      travelTime: track.duration, now: stream.sampledAt)
-                let peerYaw = PlayerOrientation.radians(player.heading) ?? PlayerOrientation.yaw(of: node)
-                let crossing = updateBody(node, x: player.x, y: player.y, z: player.z ?? world.z,
+                // Door offsets must start at the actual rendered anchor.
+                // A passenger's raw coordinates can lag behind their car.
+                let peerYaw = heading ?? PlayerOrientation.yaw(of: node)
+                let crossing = updateBody(node, x: Double(target.x), y: -Double(target.z), z: Double(target.y),
                                           vehicle: player.vehicleID, inside: insideCar, reset: sceneChanged,
                                           yaw: peerYaw)
-                SCNTransaction.begin()
-                SCNTransaction.animationTimingFunction = linearMotion
-                SCNTransaction.animationDuration = existing == nil || crossing ? 0 : track.duration
-                if node.simdPosition != target { node.simdPosition = target }
-                PlayerOrientation.turn(node, to: peerYaw)
                 let tagHeight: Float = insideCar ? 2.2 + 0.38 * Float(peer.labelRow) : 1.05
-                if plate?.position.y != tagHeight { plate?.position.y = tagHeight }
-                SCNTransaction.commit()
-                fitPlate(plate, on: node, at: target + origin, height: tagHeight)
+                let applyPose = needsPose || existing == nil || crossing
+                if applyPose {
+                    SCNTransaction.begin()
+                    SCNTransaction.animationTimingFunction = linearMotion
+                    SCNTransaction.animationDuration = existing == nil || crossing ? 0 : track.duration
+                    if node.simdPosition != target { node.simdPosition = target }
+                    PlayerOrientation.turn(node, to: peerYaw)
+                    if plate?.position.y != tagHeight { plate?.position.y = tagHeight }
+                    SCNTransaction.commit()
+                }
+                if applyPose || cameraChanged {
+                    fitPlate(plate, on: node, at: target + origin, height: tagHeight)
+                }
             }
             for name in Array(others.keys) where !stream.peerKeys.contains(name) {
                 if let node = others.removeValue(forKey: name) {
@@ -3633,19 +3733,21 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let key = ObjectIdentifier(node)
             let step = boarding[key, default: BoardingState()].update(
                 x: x, y: y, z: z, vehicle: vehicle, visible: inside, reset: reset)
-            guard let body = node.childNode(withName: "body", recursively: false) else { return false }
+            let changed = boarding[key]?.anchorChanged == true
+            guard let body = node.childNode(withName: "body", recursively: false) else { return changed }
             let actionKey = "seatTransition"
             let active = body.action(forKey: actionKey) != nil
-            if !reset && step == nil && active && inside == (vehicle != nil) { return false }
+            if !changed && step == nil && active && inside == (vehicle != nil) { return false }
             if active { body.removeAction(forKey: actionKey) }
-            body.isHidden = inside && step == nil
+            let hidden = inside && step == nil
+            if body.isHidden != hidden { body.isHidden = hidden }
             guard let step else {
                 if active {
                     body.position = SCNVector3Zero
                     body.opacity = 1
                     PlayerRig.bend(body, weight: 0)
                 }
-                return false
+                return changed
             }
 
             // Animate the visual child only. Keep the network origin, camera

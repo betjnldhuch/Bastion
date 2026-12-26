@@ -1091,6 +1091,46 @@ final class InteractionTests: XCTestCase {
         XCTAssertNil(state.update(x: 12, y: 0, z: 2, vehicle: nil, visible: false, reset: false))
     }
 
+    func testPassengerTransferAndLateVehicleChangeAnchorWithoutDoorAnimation() throws {
+        var state = BoardingState()
+        func sample(_ id: Int?, _ x: Double, visible: Bool = true) -> BoardingState.Step? {
+            state.update(x: x, y: 1, z: 2, vehicle: id, visible: visible, reset: false)
+        }
+        XCTAssertNil(sample(8, 1))
+        XCTAssertTrue(state.anchorChanged)
+        XCTAssertNil(sample(8, 4))
+        XCTAssertFalse(state.anchorChanged)
+        XCTAssertNil(sample(9, 30))
+        XCTAssertTrue(state.anchorChanged)
+        XCTAssertNil(sample(9, 30))
+        XCTAssertFalse(state.anchorChanged)
+        XCTAssertNil(sample(9, 29, visible: false))
+        XCTAssertTrue(state.anchorChanged)
+        XCTAssertNil(sample(9, 35))
+        XCTAssertTrue(state.anchorChanged)
+        let exit = try XCTUnwrap(sample(nil, 36, visible: false))
+        XCTAssertEqual(exit.east, -1)
+        XCTAssertTrue(state.anchorChanged)
+        XCTAssertNil(sample(nil, 36, visible: false))
+        XCTAssertFalse(state.anchorChanged)
+        XCTAssertNil(sample(9, 60))
+        XCTAssertTrue(state.anchorChanged)
+    }
+
+    func testStandingPedestrianKeepsPoseButCanTurnWithoutStepping() {
+        var track = ActorMotion()
+        let scene = SceneMotion(originMoved: false, reset: false, interval: 0.15)
+        func sample(_ position: SIMD3<Float>, _ heading: Float, _ time: Double) -> Bool {
+            track.observe(position: position, time: time, scene: scene, vehicle: false, heading: heading)
+        }
+        XCTAssertTrue(sample(.zero, 0, 0))
+        XCTAssertFalse(sample(.zero, 0, 0.1))
+        XCTAssertTrue(sample(.zero, 1, 0.2))
+        XCTAssertFalse(sample(.zero, 1, 0.25))
+        XCTAssertTrue(sample(SIMD3(1, 0, 0), 1, 0.3))
+        XCTAssertEqual(track.duration, 0.3, accuracy: 0.00001)
+    }
+
     func testPassengerExitDoesNotAnimateDoorOffset() {
         var gait = WalkingPhase()
         _ = gait.update(x: 0, y: 0, reset: false, now: 0)

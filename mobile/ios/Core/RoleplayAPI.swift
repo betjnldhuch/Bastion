@@ -2174,10 +2174,19 @@ struct BoardingState {
     }
 
     private var previous: (x: Double, y: Double, z: Double, vehicle: Int?, visible: Bool)?
+    // A transfer can skip the on-foot packet, or the vehicle can enter
+    // the stream later. Never blend between two unrelated car anchors.
+    private(set) var anchorChanged = false
 
     mutating func update(x: Double, y: Double, z: Double, vehicle: Int?,
                          visible: Bool, reset: Bool) -> Step? {
-        guard x.isFinite, y.isFinite, z.isFinite else { previous = nil; return nil }
+        let oldAnchor = previous.flatMap { $0.visible ? $0.vehicle : nil }
+        anchorChanged = reset || oldAnchor != (visible ? vehicle : nil)
+        guard x.isFinite, y.isFinite, z.isFinite else {
+            previous = nil
+            anchorChanged = true
+            return nil
+        }
         defer { previous = (x, y, z, vehicle, visible) }
         guard !reset, let p = previous, (vehicle == nil) != (p.vehicle == nil),
               (vehicle == nil ? p.visible : visible) else { return nil }
