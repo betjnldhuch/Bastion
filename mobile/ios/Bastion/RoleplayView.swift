@@ -982,11 +982,7 @@ struct RoleplayView: View {
         var gap: Double?
 
         mutating func distance(_ path: RoadPath, in geometry: SCNNode) -> Double? {
-            if node === geometry, let previous, previous.reverse == path.reverse,
-               previous.horizon >= path.horizon,
-               previous.car.id == path.car.id, previous.car.model == path.car.model,
-               previous.car.x == path.car.x, previous.car.y == path.car.y,
-               previous.car.z == path.car.z, previous.car.angle == path.car.angle { return gap }
+            if node === geometry, previous?.covers(path) == true { return gap }
             node = geometry
             previous = path
             gap = nil
@@ -994,20 +990,17 @@ struct RoleplayView: View {
                 SCNHitTestOption.backFaceCulling.rawValue: false,
                 SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
             ]
-            for side in [0.0, -0.95, 0.95] {
-                let edge = path.bumper(side: side)
-                let from = edge - path.direction * 0.35
-                let to = edge + path.direction * (gap ?? path.horizon)
+            gap = path.wallGap { from, to in
                 let z = Float(path.car.z + 0.25)
                 let start = SCNVector3(Float(from.x), Float(from.y), z)
                 let end = SCNVector3(Float(to.x), Float(to.y), z)
-                guard let hit = geometry.hitTestWithSegment(from: start, to: end, options: options).first else { continue }
+                let length = hypot(end.x - start.x, end.y - start.y)
+                guard length > 0.0001,
+                      let hit = geometry.hitTestWithSegment(from: start, to: end, options: options).first else { return nil }
                 let n = geometry.convertVector(hit.localNormal, from: hit.node)
-                guard !GroundTrack.walkable(normal: SIMD3(n.x, n.y, n.z)) else { continue }
+                guard !GroundTrack.walkable(normal: SIMD3(n.x, n.y, n.z)) else { return nil }
                 let point = geometry.convertPosition(hit.localCoordinates, from: hit.node)
-                let distance = Double(hypot(point.x - start.x, point.y - start.y)) - 0.35
-                gap = min(gap ?? path.horizon, max(0, distance))
-                if gap == 0 { break }
+                return min(1, Double(hypot(point.x - start.x, point.y - start.y) / length))
             }
             return gap
         }
@@ -1019,7 +1012,8 @@ struct RoleplayView: View {
         guard let car = stream.currentCar, VehicleSilhouette(model: car.model).roadHalfSize != nil else { return packet }
         let steer = RoadPath.steering(packet.steer, speed: session.roadSpeed.metresPerSecond)
         guard let path = RoadPath(car, pedal: packet.pedal,
-                                  sampleInterval: session.roadSpeed.sampleInterval) else { return (steer, 0) }
+                                  sampleInterval: session.roadSpeed.sampleInterval,
+                                  steer: steer, speed: session.roadSpeed.metresPerSecond) else { return (steer, 0) }
         var gap = path.horizon
         for other in stream.cars {
             if let d = path.gap(to: other) { gap = min(gap, d) }
@@ -1365,7 +1359,9 @@ struct RoleplayView: View {
 
     private func viewport(_ world: WorldSnapshot) -> some View {
         GeometryReader { frame in
-            OnlineWorldViewport(world: world, stream: session.stream, visible: inGame, aspect: Float(frame.size.width / max(1, frame.size.height)),
+            OnlineWorldViewport(world: world, stream: session.stream, visible: inGame,
+                                measuring: inGame && !loadingRegion && phase == .active,
+                                aspect: Float(frame.size.width / max(1, frame.size.height)),
                                 freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 facing: followCamera && world.vehicleControl?.vehicleID == nil ? walkingIntent?.facingDegrees : nil,
                                 orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
@@ -2976,7 +2972,9 @@ private final class StationCameraMonitor: NSObject, SCNSceneRendererDelegate {
     func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
         guard let camera = renderer.pointOfView else { return }
         let pose = camera.presentation.simdWorldTransform
-        let axes = scene.rootNode.childNodes.compactMap { actor -> SIMD3<Float>? in
+        let root = scene.rootNode
+        let actors = root.childNode(withName: "worldOrigin", recursively: false)?.childNodes ?? []
+        let axes = (root.childNodes + actors).compactMap { actor -> SIMD3<Float>? in
             guard let body = actor.childNode(withName: "body", recursively: false),
                   let imported = body.childNode(withName: "stationSkin", recursively: false) else { return nil }
             let up = imported.presentation.simdWorldTransform.columns.2
@@ -3032,10 +3030,65 @@ private final class StationCameraView: SCNView {
 }
 #endif
 
+// SceneKit calls its delegate on the render thread. Only counters and
+// the most recent sample are retained, never an account or a route.
+final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
+    static let shared = WorldFrameMeter()
+    private let lock = NSLock()
+    private var owner: ObjectIdentifier?
+    private var counter = MotionFrames()
+    private var rate = 0
+    private var quality = 0
+
+    @MainActor func attach(_ view: SCNView) {
+        lock.lock()
+        owner = ObjectIdentifier(view)
+        counter = MotionFrames()
+        lock.unlock()
+        view.delegate = self
+    }
+
+    @MainActor func observe(_ view: SCNView, active: Bool, world: WorldSnapshot, at time: TimeInterval) {
+        let fps = view.preferredFramesPerSecond
+        let smoothing = view.antialiasingMode.rawValue
+        lock.lock()
+        defer { lock.unlock() }
+        guard owner == ObjectIdentifier(view) else { return }
+        guard active else { counter.pause(); return }
+        if rate != fps || quality != Int(smoothing) {
+            counter = MotionFrames()
+            rate = fps
+            quality = Int(smoothing)
+        }
+        counter.observe(point: SceneMotion.position(x: world.x, y: world.y, z: world.z),
+                        vehicle: world.vehicleControl?.vehicleID, at: time)
+    }
+
+    func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        lock.lock()
+        if owner == ObjectIdentifier(renderer as AnyObject) { counter.rendered() }
+        lock.unlock()
+    }
+
+    var report: [String] {
+        lock.lock()
+        let stats = counter, limit = rate
+        lock.unlock()
+        var lines = [String]()
+        for (label, sample) in [("Пешком", stats.walking), ("Транспорт", stats.riding)] {
+            if let fps = sample.rate {
+                lines.append(String(format: "%@ — %.1f FPS за %.1f с (лимит %d)", label, fps, sample.seconds, limit))
+            }
+        }
+        return lines
+    }
+}
+
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
     let stream: WorldStream
     let visible: Bool
+    let measuring: Bool
     let aspect: Float
     let freeCamera: FreeCameraView
     let followCamera: Bool
@@ -3062,6 +3115,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         #if DEBUG && targetEnvironment(simulator)
         (view as? StationCameraView)?.observe(freeCamera.stationMonitor)
         #endif
+        if view.delegate == nil { WorldFrameMeter.shared.attach(view) }
         view.backgroundColor = UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
         rendering.apply(to: view)
         view.allowsCameraControl = !followCamera
@@ -3079,8 +3133,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             station.setVisible(visible)
         }
         #endif
+        if visible { rendering.apply(to: uiView) }
+        WorldFrameMeter.shared.observe(uiView, active: measuring, world: world, at: stream.sampledAt)
         guard visible else { return }
-        rendering.apply(to: uiView)
         context.coordinator.update(world, support: freeCamera, stream: stream, aspect: aspect, gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom, region: region, models: models)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
@@ -3127,7 +3182,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         let camera = SCNNode()
         private let gridOrigin = SCNNode()
         private let grid = SCNNode()
-        private let markers = SCNNode()
+        private let worldOrigin = SCNNode()
+        private var peerMotion: [String: ActorMotion] = [:]
+        private var carMotion: [Int: ActorMotion] = [:]
         private let own = SCNNode()
         private let gpsMarker = SCNNode(geometry: SCNCone(topRadius: 0.42, bottomRadius: 0, height: 1.2))
         private let checkpointRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.09))
@@ -3140,7 +3197,6 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var previousWorld: Int?
         private var previousInterior: Int?
         private var previousDriver: Int?
-        private var previousOrigin: SIMD3<Float>?
         private var cadence = SceneCadence()
         private var renderedModels: [StreamedModel: SCNNode] = [:]
         private let linearMotion = CAMediaTimingFunction(name: .linear)
@@ -3185,7 +3241,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             scene.rootNode.addChildNode(gridOrigin)
             gridOrigin.addChildNode(grid)
-            scene.rootNode.addChildNode(markers)
+            worldOrigin.name = "worldOrigin"
+            scene.rootNode.addChildNode(worldOrigin)
             let lineColor = UIColor(red: 0.20, green: 0.25, blue: 0.30, alpha: 1)
             for i in -17...17 {
                 let p = Float(i) * 5
@@ -3199,7 +3256,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 marker.geometry?.firstMaterial?.diffuse.contents = color
                 marker.geometry?.firstMaterial?.lightingModel = .constant
                 marker.isHidden = true
-                markers.addChildNode(marker)
+                worldOrigin.addChildNode(marker)
             }
         }
 
@@ -3304,9 +3361,6 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
             } else { renderZ = world.z }
             let origin = -SceneMotion.position(x: world.x, y: world.y, z: renderZ)
-            let adjustment = Float(world.z - renderZ)
-            let shift = origin - (previousOrigin ?? origin)
-            previousOrigin = origin
             let refresh = newSnapshot || teleported || regionChanged ||
                 renderedModels.count != models.count || models.contains { renderedModels[$0.key] !== $0.value }
             cadence.observe(stream.sampledAt, reset: teleported)
@@ -3320,7 +3374,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             SCNTransaction.animationDuration = motion.mapDuration
             if moved || motion.reset {
                 placedModels?.simdPosition = origin
-                markers.simdPosition = origin
+                worldOrigin.simdPosition = origin
                 gridOrigin.simdPosition = SIMD3(origin.x, -0.9, origin.z)
             }
             map.isHidden = placedModels != nil || !world.usesOutdoorMap || map.geometry == nil
@@ -3363,10 +3417,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     if let fit = NameplateFit(x: anchor.x, depth: -anchor.z, aspect: aspect,
                                               verticalFOV: Float(lens.fieldOfView), width: bounds.max.x - bounds.min.x + 0.48) {
                         let offset = node.simdConvertVector(SIMD3<Float>(fit.shift, 0, 0), from: camera)
-                        plate.simdPosition = SIMD3<Float>(offset.x, tagHeight, offset.z)
-                        plate.simdScale = SIMD3<Float>(repeating: fit.scale)
-                        plate.isHidden = false
-                    } else {
+                        let position = SIMD3<Float>(offset.x, tagHeight, offset.z)
+                        if plate.simdPosition != position { plate.simdPosition = position }
+                        if plate.simdScale.x != fit.scale { plate.simdScale = SIMD3<Float>(repeating: fit.scale) }
+                        if plate.isHidden { plate.isHidden = false }
+                    } else if !plate.isHidden {
                         plate.isHidden = true
                     }
                 }
@@ -3375,7 +3430,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 if followCamera {
                     for node in others.values {
                         guard let plate = node.childNode(withName: "plate", recursively: false) else { continue }
-                        fitPlate(plate, on: node, at: node.simdPosition, height: plate.position.y)
+                        fitPlate(plate, on: node, at: node.simdWorldPosition, height: plate.position.y)
                     }
                 }
                 return
@@ -3386,9 +3441,59 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                  travelTime: motion.mapDuration, now: stream.sampledAt)
             updateBody(own, x: world.x, y: world.y, z: world.z, vehicle: world.vehicleControl?.vehicleID,
                        inside: driving, reset: sceneChanged, yaw: ownYaw)
+            for car in stream.cars {
+                guard stream.carPoints[car.id] != nil else { continue }
+                // Pool IDs can be reused after a vehicle is destroyed.
+                if let old = cars[car.id], old.model != car.model {
+                    old.node.removeFromParentNode()
+                    cars.removeValue(forKey: car.id)
+                }
+                let existing = cars[car.id]
+                let visual = existing ?? VehicleVisual(model: car.model)
+                let node = visual.node
+                let replaced = visual.update(prototype: models[.vehicle(car.model)], paint: car.paint) {
+                    vehicleModel(model: car.model, primary: car.paint.primary)
+                }
+                if existing == nil {
+                    worldOrigin.addChildNode(node)
+                    cars[car.id] = visual
+                    carMotion[car.id] = ActorMotion()
+                }
+                let tag = node.childNode(withName: "boardingTarget", recursively: false)
+                if world.boardingRole(for: car.id) == nil {
+                    tag?.removeFromParentNode()
+                } else if tag == nil || replaced {
+                    tag?.removeFromParentNode()
+                    let roof = node.boundingBox.max.y
+                    let label = tag ?? nameplate("№\(car.id)")
+                    label.name = "boardingTarget"
+                    label.renderingOrder = 100
+                    label.childNode(withName: "nameBackground", recursively: false)?.renderingOrder = 99
+                    label.position.y = min(4, max(1.05, roof + 0.18))
+                    label.scale = SCNVector3(0.19, 0.19, 0.19)
+                    label.geometry?.firstMaterial?.diffuse.contents = UIColor.systemGreen
+                    label.geometry?.firstMaterial?.writesToDepthBuffer = false
+                    node.addChildNode(label)
+                }
+                let target = SceneMotion.position(x: car.x, y: car.y, z: car.z)
+                var track = carMotion[car.id] ?? ActorMotion()
+                track.observe(position: target, time: stream.sampledAt, scene: motion,
+                              vehicle: true, localCar: stream.currentCar?.id == car.id)
+                carMotion[car.id] = track
+                SCNTransaction.begin()
+                SCNTransaction.animationTimingFunction = linearMotion
+                SCNTransaction.animationDuration = track.duration
+                if node.simdPosition != target { node.simdPosition = target }
+                PlayerOrientation.turn(node, to: car.heading)
+                SCNTransaction.commit()
+            }
+            for id in Array(cars.keys) where !streamedIDs.contains(id) {
+                carMotion.removeValue(forKey: id)
+                cars.removeValue(forKey: id)?.node.removeFromParentNode()
+            }
             var groundBudget = 3
             for peer in stream.peers {
-                let player = peer.player, point = peer.point
+                let player = peer.player
                 var peerZ = player.z ?? world.z
                 if let selected, peer.distanceSquared <= 196, player.vehicleID == nil {
                     var track = peerGround[peer.key] ?? GroundTrack()
@@ -3399,12 +3504,24 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 } else {
                     peerGround.removeValue(forKey: peer.key)
                 }
-                let insideCar = player.vehicleID.map { streamedIDs.contains($0) } ?? false
-                let target = SIMD3<Float>(point.x, insideCar ? point.y + adjustment : Float(peerZ - renderZ), point.z)
+                let ride = player.vehicleID.flatMap { carMotion[$0] }
+                let insideCar = ride != nil
+                let track: ActorMotion
+                if let ride {
+                    peerMotion.removeValue(forKey: peer.key)
+                    track = ride
+                } else {
+                    var stride = peerMotion[peer.key] ?? ActorMotion()
+                    stride.observe(position: SceneMotion.position(x: player.x, y: player.y, z: peerZ),
+                                   time: stream.sampledAt, scene: motion, vehicle: player.vehicleID != nil)
+                    peerMotion[peer.key] = stride
+                    track = stride
+                }
+                let target = track.position
                 let existing = others[peer.key]
                 let node = existing ?? SCNNode()
                 if existing == nil {
-                    scene.rootNode.addChildNode(node)
+                    worldOrigin.addChildNode(node)
                     others[peer.key] = node
                 }
                 var plate = node.childNode(withName: "plate", recursively: false)
@@ -3426,79 +3543,32 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     if (ink?.contents as? UIColor) != color { ink?.contents = color }
                 }
                 setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
-                let jumped = SceneMotion.jumped(from: node.simdPosition, to: target, originShift: shift,
-                                                vehicle: insideCar, elapsed: elapsed)
-                walk(node, x: player.x, y: player.y, elevation: peerZ, reset: teleported || jumped, inVehicle: player.vehicleID != nil,
-                     travelTime: motion.actorDuration(new: existing == nil, jump: jumped), now: stream.sampledAt)
+                walk(node, x: player.x, y: player.y, elevation: peerZ, reset: teleported || track.jumped, inVehicle: player.vehicleID != nil,
+                     travelTime: track.duration, now: stream.sampledAt)
                 let peerYaw = PlayerOrientation.radians(player.heading) ?? PlayerOrientation.yaw(of: node)
                 let crossing = updateBody(node, x: player.x, y: player.y, z: player.z ?? world.z,
                                           vehicle: player.vehicleID, inside: insideCar, reset: sceneChanged,
                                           yaw: peerYaw)
                 SCNTransaction.begin()
                 SCNTransaction.animationTimingFunction = linearMotion
-                SCNTransaction.animationDuration = motion.actorDuration(new: existing == nil, jump: jumped, boarding: crossing)
+                SCNTransaction.animationDuration = existing == nil || crossing ? 0 : track.duration
                 if node.simdPosition != target { node.simdPosition = target }
                 PlayerOrientation.turn(node, to: peerYaw)
                 let tagHeight: Float = insideCar ? 2.2 + 0.38 * Float(peer.labelRow) : 1.05
-                plate?.position.y = tagHeight
+                if plate?.position.y != tagHeight { plate?.position.y = tagHeight }
                 SCNTransaction.commit()
-                fitPlate(plate, on: node, at: target, height: tagHeight)
+                fitPlate(plate, on: node, at: target + origin, height: tagHeight)
             }
             for name in Array(others.keys) where !stream.peerKeys.contains(name) {
                 if let node = others.removeValue(forKey: name) {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
                     peerGround.removeValue(forKey: name)
+                    peerMotion.removeValue(forKey: name)
                     strides.removeValue(forKey: ObjectIdentifier(node))
                     poseGroups.removeValue(forKey: ObjectIdentifier(node))
                     boarding.removeValue(forKey: ObjectIdentifier(node))
                     node.removeFromParentNode()
                 }
-            }
-            for car in stream.cars {
-                guard let p = stream.carPoints[car.id] else { continue }
-                // Pool IDs can be reused after a vehicle is destroyed.
-                if let old = cars[car.id], old.model != car.model {
-                    old.node.removeFromParentNode()
-                    cars.removeValue(forKey: car.id)
-                }
-                let existing = cars[car.id]
-                let visual = existing ?? VehicleVisual(model: car.model)
-                let node = visual.node
-                let replaced = visual.update(prototype: models[.vehicle(car.model)], paint: car.paint) {
-                    vehicleModel(model: car.model, primary: car.paint.primary)
-                }
-                if existing == nil {
-                    scene.rootNode.addChildNode(node)
-                    cars[car.id] = visual
-                }
-                let tag = node.childNode(withName: "boardingTarget", recursively: false)
-                if world.boardingRole(for: car.id) == nil {
-                    tag?.removeFromParentNode()
-                } else if tag == nil || replaced {
-                    tag?.removeFromParentNode()
-                    let roof = node.boundingBox.max.y
-                    let label = tag ?? nameplate("№\(car.id)")
-                    label.name = "boardingTarget"
-                    label.renderingOrder = 100
-                    label.childNode(withName: "nameBackground", recursively: false)?.renderingOrder = 99
-                    label.position.y = min(4, max(1.05, roof + 0.18))
-                    label.scale = SCNVector3(0.19, 0.19, 0.19)
-                    label.geometry?.firstMaterial?.diffuse.contents = UIColor.systemGreen
-                    label.geometry?.firstMaterial?.writesToDepthBuffer = false
-                    node.addChildNode(label)
-                }
-                let target = SIMD3<Float>(p.x, p.y + adjustment, p.z)
-                let jumped = SceneMotion.jumped(from: node.simdPosition, to: target, originShift: shift,
-                                                vehicle: true, elapsed: elapsed)
-                SCNTransaction.begin()
-                SCNTransaction.animationTimingFunction = linearMotion
-                SCNTransaction.animationDuration = motion.actorDuration(new: existing == nil, jump: jumped)
-                if node.simdPosition != target { node.simdPosition = target }
-                PlayerOrientation.turn(node, to: car.heading)
-                SCNTransaction.commit()
-            }
-            for id in Array(cars.keys) where !streamedIDs.contains(id) {
-                cars.removeValue(forKey: id)?.node.removeFromParentNode()
             }
         }
 

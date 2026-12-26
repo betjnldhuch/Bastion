@@ -91,6 +91,148 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(meter.sampleInterval, 0.18)
     }
 
+    func testTurnIncludesOutsideCornerAndReleasesStraightLane() throws {
+        for pedal in [1.0, -1.0] {
+            let car = roadCar(1, 0, 0)
+            let straight = try XCTUnwrap(RoadPath(car, pedal: pedal))
+            let turn = try XCTUnwrap(RoadPath(car, pedal: pedal, steer: 1, speed: 5))
+            let left = try XCTUnwrap(RoadPath(car, pedal: pedal, steer: -1, speed: 5))
+            let obstruction = roadCar(2, 2.5, 5 * pedal)
+            XCTAssertNil(straight.gap(to: obstruction))
+            XCTAssertNil(left.gap(to: obstruction))
+            let hit = try XCTUnwrap(turn.gap(to: obstruction))
+            XCTAssertEqual(hit, 1.9, accuracy: 0.18)
+            XCTAssertLessThan(abs(turn.limitedPedal(pedal, gap: hit)), 1)
+            let clear = roadCar(3, -1.6, 5 * pedal)
+            XCTAssertNotNil(straight.gap(to: clear))
+            XCTAssertNil(turn.gap(to: clear))
+            XCTAssertFalse(turn.covers(left))
+            XCTAssertFalse(turn.covers(straight))
+            XCTAssertTrue(turn.covers(turn))
+            XCTAssertNil(turn.gap(to: roadCar(4, 2.5, 5 * pedal, z: 3)))
+        }
+    }
+
+    func testTurningBumperAccountsForPedestrianAndTailSwing() throws {
+        for pedal in [1.0, -1.0] {
+            let car = roadCar(1, 0, 0)
+            let turn = try XCTUnwrap(RoadPath(car, pedal: pedal, steer: 1, speed: 5))
+            let straight = try XCTUnwrap(RoadPath(car, pedal: pedal))
+            func pedestrian(_ x: Double, _ y: Double) -> NearbyPlayer {
+                NearbyPlayer(id: 5, name: "Peer", markerVisible: true, rgb: nil,
+                             x: x, y: y * pedal, z: 0, heading: nil, skin: 1, vehicleID: nil, seat: nil)
+            }
+            let front = pedestrian(1.7, 4)
+            XCTAssertNil(straight.gap(to: front))
+            XCTAssertEqual(try XCTUnwrap(turn.gap(to: front)), 2.3, accuracy: 0.20)
+            XCTAssertNotNil(turn.gap(to: pedestrian(-1.3, -1)))
+            XCTAssertNil(turn.gap(to: pedestrian(0, -3)))
+            XCTAssertNil(turn.gap(to: pedestrian(-2, -1)))
+        }
+    }
+
+    func testWallProbeUsesBumperTravelAndInvalidatesAfterSteering() throws {
+        let car = roadCar(1, 0, 0)
+        let straight = try XCTUnwrap(RoadPath(car, pedal: 1))
+        let right = try XCTUnwrap(RoadPath(car, pedal: 1, steer: 1, speed: 5))
+        let fast = try XCTUnwrap(RoadPath(car, pedal: 1, steer: 1, speed: 19))
+        XCTAssertFalse(right.covers(fast))
+        var probes = 0
+        let wall = straight.wallGap { from, to in
+            probes += 1
+            return (6 - from.y) / (to.y - from.y)
+        }
+        XCTAssertEqual(try XCTUnwrap(wall), 4.1, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(probes, 3)
+        let sideWall: (SIMD2<Double>, SIMD2<Double>) -> Double? = { from, to in
+            guard from.x < 1.5, to.x >= 1.5 else { return nil }
+            return (1.5 - from.x) / (to.x - from.x)
+        }
+        XCTAssertNil(straight.wallGap(hit: sideWall))
+        XCTAssertLessThan(try XCTUnwrap(right.wallGap(hit: sideWall)), 3)
+        probes = 0
+        XCTAssertNil(fast.wallGap { _, _ in probes += 1; return nil })
+        XCTAssertLessThanOrEqual(probes, 10)
+    }
+
+    func testActorUsesTimeBetweenDistinctPositionsIndependentlyOfObserver() {
+        let scene = SceneMotion(originMoved: true, reset: false, interval: 0.08)
+        var track = ActorMotion()
+        for t in [1.0, 1.08, 1.16] {
+            track.observe(position: .zero, time: t, scene: scene, vehicle: false)
+        }
+        let target = SIMD3<Float>(0.72, 0, 0)
+        track.observe(position: target, time: 1.24, scene: scene, vehicle: false)
+        XCTAssertEqual(track.duration, 0.24, accuracy: 0.00001)
+        XCTAssertEqual(scene.mapDuration, 0.08)
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, now: 1)
+        _ = gait.update(x: 0.72, y: 0, reset: false, travelTime: track.duration, now: 1.24)
+        XCTAssertEqual(gait.duration, track.duration)
+        track.observe(position: SIMD3(1, 0, 0), time: 7, scene: scene, vehicle: false)
+        XCTAssertEqual(track.duration, 0.08)
+        track.observe(position: SIMD3(70, 0, 0), time: 7.24, scene: scene, vehicle: false)
+        XCTAssertTrue(track.jumped)
+        XCTAssertEqual(track.duration, 0)
+    }
+
+    func testVehicleIgnoresDuplicatePositionsButTracksLocalMapInDriverSeat() {
+        var track = ActorMotion()
+        let scene = SceneMotion(originMoved: true, reset: false, interval: 0.1, riding: true)
+        for t in [0.0, 0.1, 0.2] {
+            track.observe(position: .zero, time: t, scene: scene, vehicle: true)
+        }
+        track.observe(position: SIMD3(14, 0, 0), time: 0.3, scene: scene, vehicle: true)
+        XCTAssertFalse(track.jumped)
+        XCTAssertEqual(track.duration, 0.3, accuracy: 0.00001)
+        track.observe(position: SIMD3(17, 0, 0), time: 0.55, scene: scene, vehicle: true, localCar: true)
+        XCTAssertEqual(track.duration, scene.mapDuration)
+        track.observe(position: SIMD3(18, 0, 0), time: 0.7,
+                      scene: SceneMotion(originMoved: true, reset: true), vehicle: true)
+        XCTAssertEqual(track.duration, 0)
+    }
+
+    func testVisibleWalkersHavePriorityOverHiddenPassengerSkins() throws {
+        let passengers = (1...7).map {
+            #"{"id":\#($0),"name":"P","x":2,"y":0,"vehicleID":9,"skin":\#($0)}"#
+        }.joined(separator: ",")
+        let json = #"""
+        {"nick":"Me","x":0,"y":0,"z":0,"skin":10,"spawned":true,"sequence":0,"messages":[],
+         "vehicles":[{"id":9,"model":431,"x":2,"y":0,"z":0,"angle":0}],
+         "nearby":[\#(passengers),{"id":8,"name":"A","x":9,"y":0,"skin":8},
+                   {"id":9,"name":"B","x":14,"y":0,"skin":9,"vehicleID":11}]}
+        """#
+        let stream = WorldStream(try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8)))
+        XCTAssertEqual(stream.peers.count, 9)
+        XCTAssertEqual(stream.markerCount, 9)
+        XCTAssertEqual(stream.models.count, 9)
+        for id in [8, 9, 10] { XCTAssertTrue(stream.models.contains(.pedestrian(id))) }
+        XCTAssertTrue(stream.models.contains(.vehicle(431)))
+    }
+
+    func testMeasuredFramesExcludePausesStillnessAndSeatChanges() throws {
+        var meter = MotionFrames()
+        func sample(_ x: Float, _ vehicle: Int?, _ t: Double, _ count: Int) {
+            for _ in 0..<count { meter.rendered() }
+            meter.observe(point: SIMD3(x, 0, 0), vehicle: vehicle, at: t)
+        }
+        sample(0, nil, 0, 0)
+        sample(1, nil, 0.5, 30)
+        XCTAssertNil(meter.walking.rate)
+        sample(1, nil, 1, 120)
+        sample(2, nil, 1.5, 28)
+        XCTAssertEqual(try XCTUnwrap(meter.walking.rate), 58)
+        sample(3, 5, 2, 70)
+        sample(5, 5, 2.5, 15)
+        sample(7, 5, 3, 15)
+        sample(100, 5, 3.5, 300)
+        meter.pause()
+        sample(101, 5, 4, 20)
+        sample(102, 5, 8, 80)
+        XCTAssertEqual(try XCTUnwrap(meter.riding.rate), 30)
+        XCTAssertEqual(meter.riding.seconds, 1)
+    }
+
     func testRoadSpeedIgnoresReusePausesAndJumps() throws {
         var meter = RoadSpeed()
         meter.observe(roadCar(7, 0, 0), at: 0)

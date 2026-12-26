@@ -1349,6 +1349,13 @@ private struct DiagnosticReport: View {
             "Лимит FPS — \(rendering.frameRate)",
             "Качество графики — \(quality)"
         ]
+        let rates = WorldFrameMeter.shared.report
+        if rates.isEmpty {
+            lines.append("Для замера FPS подвигайтесь в игре несколько секунд.")
+        } else {
+            lines.append("Отрисовка при движении в последней сцене")
+            lines.append(contentsOf: rates)
+        }
         if let screen {
             let size = screen.nativeBounds.size
             lines.append("Экран — \(Int(size.width)) × \(Int(size.height)), до \(screen.maximumFramesPerSecond) Гц")

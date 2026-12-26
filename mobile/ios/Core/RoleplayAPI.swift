@@ -691,6 +691,86 @@ struct SceneMotion {
     }
 }
 
+// Count actual SceneKit draws between confirmed movement samples.
+// Do not force redraws to measure them. Idle, paused and loading intervals
+// cannot dilute the walking or vehicle report.
+struct MotionFrames {
+    struct Sample {
+        var frames = 0
+        var seconds: TimeInterval = 0
+        var rate: Double? { seconds >= 1 ? Double(frames) / seconds : nil }
+    }
+
+    private(set) var walking = Sample()
+    private(set) var riding = Sample()
+    private var previous: (point: SIMD3<Float>, vehicle: Int?, time: TimeInterval)?
+    private var pending = 0
+
+    mutating func rendered() {
+        if previous != nil { pending += 1 }
+    }
+
+    mutating func pause() {
+        pending = 0
+        previous = nil
+    }
+
+    mutating func observe(point: SIMD3<Float>, vehicle: Int?, at now: TimeInterval) {
+        guard now.isFinite, point.x.isFinite, point.y.isFinite, point.z.isFinite else { pause(); return }
+        if previous?.time == now { return }
+        defer {
+            pending = 0
+            previous = (point, vehicle, now)
+        }
+        guard let last = previous, last.vehicle == vehicle else { return }
+        let elapsed = now - last.time
+        guard (0.035...0.65).contains(elapsed),
+              abs(point.x - last.point.x) + abs(point.z - last.point.z) > 0.002,
+              !SceneMotion.jumped(from: last.point, to: point, vehicle: vehicle != nil,
+                                  elapsed: elapsed) else { return }
+        if vehicle == nil {
+            walking.seconds += elapsed
+            walking.frames += pending
+        } else {
+            riding.seconds += elapsed
+            riding.frames += pending
+        }
+    }
+}
+
+// The origin tracks the observer. Each actor separately tracks actual
+// changes in world space, even if several packets repeat its coordinates.
+struct ActorMotion {
+    private(set) var position = SIMD3<Float>.zero
+    private(set) var duration: TimeInterval = 0
+    private(set) var jumped = false
+    private var changedAt: TimeInterval?
+
+    mutating func observe(position target: SIMD3<Float>, time: TimeInterval,
+                          scene: SceneMotion, vehicle: Bool, localCar: Bool = false) {
+        let elapsed = time - (changedAt ?? time)
+        let first = changedAt == nil
+        jumped = !first && SceneMotion.jumped(from: position, to: target,
+                                              vehicle: vehicle, elapsed: elapsed)
+        let reset = scene.reset || first || jumped || elapsed < 0
+        if reset || target != position {
+            changedAt = time
+            position = target
+        }
+        if reset {
+            duration = 0
+        } else if localCar {
+            // Cancel the identical movement of the observer's parent node.
+            duration = scene.mapDuration
+        } else if changedAt == time && (0.035...0.55).contains(elapsed) {
+            duration = min(0.32, max(0.08, elapsed))
+        } else {
+            // Standing turns and the first step after a pause.
+            duration = scene.interval ?? 0.20
+        }
+    }
+}
+
 struct GPSWaypoint: Decodable, Equatable {
     let x, y, z: Double
 
@@ -855,9 +935,15 @@ struct WorldStream {
         carIDs = Set(nearest.map(\.id))
         var skins = Set<Int>()
         if let skin = world.skin { skins.insert(skin) }
-        for item in visible {
-            if skins.count >= 8 { break }
-            if let skin = item.player.skin { skins.insert(skin) }
+        // A passenger is hidden while their vehicle mesh is present.
+        // Keep spare skins for exits, after filling the visible slots.
+        for seated in [false, true] {
+            for item in visible {
+                if skins.count >= 8 { break }
+                guard let skin = item.player.skin else { continue }
+                let hidden = item.player.vehicleID.map { points[$0] != nil } ?? false
+                if hidden == seated { skins.insert(skin) }
+            }
         }
         var vehicles = Set<Int>()
         if let currentCar { vehicles.insert(currentCar.model) }
@@ -1656,8 +1742,15 @@ struct RoadPath {
     let reverse: Bool
     let horizon: Double
     private let reactionTime: TimeInterval
+    private struct Pose {
+        let center, right, direction: SIMD2<Double>
+        let travel: Double
+    }
+    private let course: [Pose]
+    private let curvature, arc: Double
 
-    init?(_ car: NearbyVehicle, pedal: Double, sampleInterval: TimeInterval = 0.18) {
+    init?(_ car: NearbyVehicle, pedal: Double, sampleInterval: TimeInterval = 0.18,
+          steer: Double = 0, speed: Double? = nil) {
         guard pedal.isFinite, pedal != 0, car.isValid,
               let size = VehicleSilhouette(model: car.model).roadHalfSize else { return nil }
         self.car = car
@@ -1673,6 +1766,32 @@ struct RoadPath {
         reactionTime = 4 * min(0.43, max(0.16, interval + 0.03))
         let top = pedal < 0 ? 5.0 : 20.0
         horizon = ceil(0.20 + top * reactionTime + top * top / 28)
+
+        // Peace driveTick changes yaw by up to 8 degrees per metre,
+        // capped at 60 degrees per second. Reverse flips the travel axis.
+        let velocity = min(top, max(0, speed ?? 0))
+        let input = steer.isFinite ? min(1, max(-1, steer)) : 0
+        let k = input * min(8, 60 / max(7.5, velocity)) * Double.pi / 180
+        curvature = abs(k) > 0.001 ? k : 0
+        // Predict only the nearby bend. Do not extrapolate a held turn
+        // across the entire braking distance or around a full circle.
+        arc = curvature == 0 ? 0 : min(0.46 / abs(k), max(3, velocity * 0.38))
+        var poses = [Pose(center: SIMD2(car.x, car.y), right: right, direction: direction, travel: 0)]
+        if arc > 0 {
+            let count = Int(ceil(arc / 0.4))
+            poses.reserveCapacity(count + 2)
+            for i in 1...count {
+                let s = arc * Double(i) / Double(count)
+                let c = cos(k * s), t = sin(k * s)
+                let offset = direction * (t / k) + right * ((1 - c) / k)
+                poses.append(Pose(center: poses[0].center + offset, right: right * c - direction * t,
+                                  direction: direction * c + right * t, travel: s))
+            }
+        }
+        let last = poses[poses.count - 1]
+        poses.append(Pose(center: last.center + last.direction * (horizon - last.travel),
+                          right: last.right, direction: last.direction, travel: horizon))
+        course = poses
     }
 
     func bumper(side: Double) -> SIMD2<Double> {
@@ -1683,43 +1802,100 @@ struct RoadPath {
         a.x * b.x + a.y * b.y
     }
 
-    // Continuous overlap interval on the four separating axes of two
-    // oriented boxes. A box behind us must not prevent backing away.
+    // Clip the travel interval against a separating axis at both ends
+    // of each short chord. The straight case remains an exact box sweep.
+    private func gap(center: SIMD2<Double>, across: SIMD2<Double>?, size: SIMD2<Double>) -> Double? {
+        let offset = center - course[0].center
+        let along = dot(offset, direction)
+        let side = abs(dot(offset, right))
+        let radius = half.x + half.y + size.x + size.y
+        guard along > -radius, along < horizon + radius,
+              side < radius + horizon * min(1, abs(curvature) * arc) else { return nil }
+        if arc == 0 && along <= 0.00001 { return nil }
+        let forward = across.map { SIMD2(-$0.y, $0.x) }
+        let distanceSquared = dot(offset, offset)
+        for index in 1..<course.count {
+            let a = course[index - 1], b = course[index]
+            let reach = radius + b.travel
+            if distanceSquared > reach * reach { continue }
+            var entry = 0.0, exit = 1.0
+            func clip(_ start: Double, _ end: Double) -> Bool {
+                if start >= 0 && end >= 0 { return false }
+                if start >= 0 { entry = max(entry, start / (start - end)) }
+                if end >= 0 { exit = min(exit, start / (start - end)) }
+                return entry < exit
+            }
+            func overlaps(_ axis: SIMD2<Double>) -> Bool {
+                let other: Double
+                if let across, let forward {
+                    other = size.x * abs(dot(across, axis)) + size.y * abs(dot(forward, axis))
+                } else { other = size.x } // Pedestrian radius.
+                let r0 = other + half.x * abs(dot(a.right, axis)) + half.y * abs(dot(a.direction, axis))
+                let r1 = other + half.x * abs(dot(b.right, axis)) + half.y * abs(dot(b.direction, axis))
+                let p = dot(center - a.center, axis), q = dot(center - b.center, axis)
+                return clip(p - r0, q - r1) && clip(-p - r0, -q - r1)
+            }
+            guard overlaps(a.right), overlaps(a.direction) else { continue }
+            if let across, let forward, !(overlaps(across) && overlaps(forward)) { continue }
+            if index < course.count - 1 && !(overlaps(b.right) && overlaps(b.direction)) { continue }
+            // Permit leaving an already overlapping vehicle behind us.
+            if index == 1 && entry == 0 && along <= 0.00001 { return nil }
+            return a.travel + (b.travel - a.travel) * entry
+        }
+        return nil
+    }
+
     func gap(to other: NearbyVehicle) -> Double? {
         guard other.id != car.id, abs(other.z - car.z) < 1.8,
               other.isValid, let size = VehicleSilhouette(model: other.model).roadHalfSize else { return nil }
-        let offset = SIMD2(other.x - car.x, other.y - car.y)
-        let along = dot(offset, direction)
-        guard along > 0.00001, along < horizon + half.y + 6,
-              abs(dot(offset, right)) < half.x + 6 else { return nil }
         let yaw = Double(other.heading)
-        let across = SIMD2(cos(yaw), sin(yaw))
-        let ahead = SIMD2(-across.y, across.x)
-        var entry = 0.0, exit = horizon
-        for axis in [right, direction, across, ahead] {
-            let extent = half.x * abs(dot(right, axis)) + half.y * abs(dot(direction, axis))
-                + size.x * abs(dot(across, axis)) + size.y * abs(dot(ahead, axis))
-            let center = dot(offset, axis)
-            let rate = dot(direction, axis)
-            if abs(rate) < 0.000001 {
-                if abs(center) >= extent - 0.00001 { return nil }
-            } else {
-                let a = (center - extent) / rate, b = (center + extent) / rate
-                entry = max(entry, min(a, b))
-                exit = min(exit, max(a, b))
-                if entry >= exit { return nil }
-            }
-        }
-        return entry
+        return gap(center: SIMD2(other.x, other.y), across: SIMD2(cos(yaw), sin(yaw)), size: size)
     }
 
     func gap(to player: NearbyPlayer) -> Double? {
         guard player.vehicleID == nil, abs((player.z ?? car.z) - car.z) < 1.8 else { return nil }
-        let offset = SIMD2(player.x - car.x, player.y - car.y)
-        let along = dot(offset, direction)
-        guard along > 0, along < half.y + horizon + 0.25,
-              abs(dot(offset, right)) < half.x + 0.25 else { return nil }
-        return max(0, along - half.y - 0.25)
+        return gap(center: SIMD2(player.x, player.y), across: nil, size: SIMD2(repeating: 0.25))
+    }
+
+    func covers(_ path: RoadPath) -> Bool {
+        reverse == path.reverse && horizon >= path.horizon && curvature == path.curvature && arc == path.arc
+            && car.id == path.car.id && car.model == path.car.model && car.x == path.car.x
+            && car.y == path.car.y && car.z == path.car.z && car.angle == path.car.angle
+    }
+
+    // Translate a hit on a bumper chord back to distance travelled by
+    // the centre. Probe near sections first and stop beyond the nearest hit.
+    func wallGap(hit: (SIMD2<Double>, SIMD2<Double>) -> Double?) -> Double? {
+        var best: Double?
+        func probe(_ a: Pose, _ b: Pose, side: Double, tail: Bool = false) {
+            let along = tail ? -half.y : half.y
+            let pad = !tail && a.travel == 0 ? 0.35 : 0
+            let from = a.center + a.direction * (along - pad) + a.right * side
+            let to = b.center + b.direction * along + b.right * side
+            let start = a.travel - pad
+            let limit = min(b.travel, best ?? horizon)
+            guard limit > start else { return }
+            let end = from + (to - from) * ((limit - start) / (b.travel - start))
+            guard let fraction = hit(from, end), (0...1).contains(fraction) else { return }
+            best = max(0, start + fraction * (limit - start))
+        }
+        let bend = course.count - 2
+        if bend > 0 {
+            let edge = (curvature > 0 ? -1.0 : 1.0) * half.x * 0.98
+            let rear = max(1, Int((Double(bend) * min(1, half.y / arc)).rounded()))
+            probe(course[0], course[rear], side: edge, tail: true)
+        }
+        var start = 0
+        while start < course.count - 1 {
+            let end = start == bend ? bend + 1 : (start == 0 && arc > 3.5 ? bend / 2 : bend)
+            for offset in [0.0, -0.98, 0.98] {
+                probe(course[start], course[end], side: half.x * offset)
+                if best == 0 { return 0 }
+            }
+            if let best, best <= course[end].travel { break }
+            start = end
+        }
+        return best
     }
 
     func limitedPedal(_ pedal: Double, gap: Double) -> Double {
