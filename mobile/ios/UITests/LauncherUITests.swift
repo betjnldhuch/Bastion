@@ -483,13 +483,13 @@ final class LauncherUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         let steer = app.descendants(matching: .any)["port.drive.left"]
         XCUIDevice.shared.orientation = .landscapeLeft
-        guard settledFrames(app, [steer, gas], .landscapeLeft) != nil else { return }
+        guard settledFrames(app, ["port.drive.left", "port.drive.gas"], .landscapeLeft) != nil else { return }
         XCTAssertTrue(steer.isHittable)
         XCTAssertTrue(gas.isHittable)
         capture("port-driving-landscape")
         gas.press(forDuration: 0.5)
         XCUIDevice.shared.orientation = .portrait
-        guard settledFrames(app, [steer, gas], .portrait) != nil else { return }
+        guard settledFrames(app, ["port.drive.left", "port.drive.gas"], .portrait) != nil else { return }
         let exit = app.buttons["exitVehicle"]
         let stopped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: exit)
         XCTAssertEqual(XCTWaiter.wait(for: [stopped], timeout: 8), .completed)
@@ -867,22 +867,38 @@ final class LauncherUITests: XCTestCase {
         XCTAssertFalse(newer.isEnabled)
     }
 
-    // UIKit can report the new orientation before the buttons reach their
-    // final positions. Measure without relaxing any hit or size assertions.
-    private func settledFrames(_ app: XCUIApplication, _ controls: [XCUIElement],
+    // One accessibility snapshot per sample. Reading eight separate XCUIElement
+    // frames during rotation can mix different layouts and take over 7 s.
+    // Keep two independent, complete, equal samples and all live hit tests.
+    private func settledFrames(_ app: XCUIApplication, _ controls: [String],
                                _ orientation: UIDeviceOrientation) -> [CGRect]? {
-        let deadline = Date().addingTimeInterval(6)
+        let wanted = Set(controls)
+        let deadline = ProcessInfo.processInfo.systemUptime + 12
         var last: [CGRect] = []
         repeat {
-            let screen = app.frame
-            let sample = [screen] + controls.map { $0.frame }
-            if (orientation == .portrait ? screen.height > screen.width : screen.width > screen.height),
-               sample == last, sample.allSatisfy({ !$0.isEmpty && !$0.isInfinite }) {
-                return sample
+            if let root = try? app.snapshot() {
+                let screen = root.frame
+                var boxes: [String: CGRect] = [:]
+                func collect(_ item: any XCUIElementSnapshot) {
+                    if wanted.contains(item.identifier) {
+                        boxes[item.identifier] = item.frame
+                    } else if item.elementType == .button, wanted.contains(item.label) {
+                        boxes[item.label] = item.frame
+                    }
+                    for child in item.children { collect(child) }
+                }
+                collect(root)
+                let sample = [screen] + controls.map { boxes[$0] ?? .null }
+                if (orientation == .portrait ? screen.height > screen.width : screen.width > screen.height),
+                   sample == last, sample.allSatisfy({ !$0.isEmpty && !$0.isInfinite && !$0.isNull }) {
+                    return sample
+                }
+                last = sample
+            } else {
+                last = []
             }
-            last = sample
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        } while Date() < deadline
+        } while ProcessInfo.processInfo.systemUptime < deadline
         capture("rotation-timeout")
         XCTFail("Не завершён поворот \(orientation.rawValue), размеры \(last)")
         return nil
@@ -1050,9 +1066,8 @@ final class LauncherUITests: XCTestCase {
         let app = openLauncherWithNickname()
         app.buttons["openSettings"].tap()
         XCTAssertTrue(app.buttons["closeSettings"].waitForExistence(timeout: 8))
-        let choices = ["Низкое", "Среднее", "Высокое"].map {
-            app.buttons["Качество графики, " + $0]
-        }
+        let labels = ["Низкое", "Среднее", "Высокое"].map { "Качество графики, " + $0 }
+        let choices = labels.map { app.buttons[$0] }
         XCTAssertTrue(choices[0].waitForExistence(timeout: 5))
         let original = choices.first { $0.isSelected }
         XCTAssertNotNil(original)
@@ -1062,7 +1077,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(target.isSelected)
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
-            guard let frames = settledFrames(app, choices, orientation),
+            guard let frames = settledFrames(app, labels, orientation),
                   let screen = frames.first else { return }
             var previous = screen.minX
             for (choice, frame) in zip(choices, frames.dropFirst()) {
@@ -1086,7 +1101,7 @@ final class LauncherUITests: XCTestCase {
             capture(orientation == .portrait ? "graphics-portrait" : "graphics-landscape")
         }
         XCUIDevice.shared.orientation = .portrait
-        guard settledFrames(app, choices, .portrait) != nil else { return }
+        guard settledFrames(app, labels, .portrait) != nil else { return }
         original?.tap()
         XCTAssertTrue(original?.isSelected == true)
     }
@@ -1251,14 +1266,14 @@ final class LauncherUITests: XCTestCase {
             if size == "L" {
                 XCUIDevice.shared.orientation = .landscapeLeft
                 let keys = app.descendants(matching: .any)
-                let controls = [menu, keys["drive.left"], keys["drive.right"], keys["drive.brake"], keys["drive.gas"]]
+                let controls = ["onlineMenu", "drive.left", "drive.right", "drive.brake", "drive.gas"]
                 guard settledFrames(app, controls, .landscapeLeft) != nil else { return }
                 XCTAssertTrue(keys["drive.left"].isHittable)
                 XCTAssertTrue(keys["drive.gas"].isHittable)
                 XCTAssertFalse(keys["drive.right"].frame.intersects(keys["drive.brake"].frame))
                 capture("driver-large")
                 XCUIDevice.shared.orientation = .portrait
-                let portrait = controls + [keys["drive.speed"], keys["quickKey.N"], app.buttons["Выйти из машины"]]
+                let portrait = controls + ["drive.speed", "quickKey.N", "Выйти из машины"]
                 guard let frames = settledFrames(app, portrait, .portrait) else { return }
                 let screen = frames[0].insetBy(dx: -1, dy: -1)
                 for frame in frames.dropFirst() {
