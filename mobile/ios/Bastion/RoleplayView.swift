@@ -150,8 +150,10 @@ final class RoleplaySession: ObservableObject {
         json["x"] = x
         json["sequence"] = command.sequence
         if command.dy == 0 {
-            let gap = parked - x - 3.8
-            let ok = roadTestLimited && x - start > 7 && gap > 0
+            // Independent measurements of the taxi nose and ambulance tail
+            // in the full cache. Generic sedan lengths miss 2.67 metres.
+            let gap = parked - x - (2.564 + 3.901)
+            let ok = roadTestLimited && x - start > 7 && gap > 0 && gap < 4.5
             let result = ok ? "Проезд проверен" : "Проверь остановку"
             json["messages"] = [String(format: "%@ · %.2f м · зазор %.2f м", result, x - start, gap)]
         }
@@ -1021,7 +1023,8 @@ struct RoleplayView: View {
         return intent.constrained { step in
             var nearest: WalkIntent.Contact?
             for car in cars {
-                if let hit = step.vehicleContact(car, x: world.x, y: world.y, z: height),
+                if let hit = step.vehicleContact(car, x: world.x, y: world.y, z: height,
+                                                 footprint: localMap.roadFootprints[car.model]),
                    hit.distance < (nearest?.distance ?? .infinity) { nearest = hit }
             }
             // A second pass along a wall must also check parked vehicles.
@@ -1103,11 +1106,14 @@ struct RoleplayView: View {
         guard let path = RoadPath(car, pedal: packet.pedal,
                                   sampleInterval: session.roadSpeed.sampleInterval,
                                   steer: steer, speed: session.roadSpeed.metresPerSecond,
-                                  movingTraffic: traffic.hasMotion) else { return (steer, 0) }
+                                  movingTraffic: traffic.hasMotion,
+                                  footprint: localMap.roadFootprints[car.model]) else { return (steer, 0) }
         var gap = path.horizon
         for other in stream.cars where gap > 0.2 {
             let velocity = traffic.velocity(of: other, at: now)
-            if let d = path.gap(to: other, velocity: velocity) { gap = min(gap, d) }
+            if let d = path.gap(to: other, velocity: velocity, footprint: localMap.roadFootprints[other.model]) {
+                gap = min(gap, d)
+            }
         }
         for peer in stream.peers where gap > 0.2 {
             let velocity = traffic.velocity(of: peer.player, at: now)

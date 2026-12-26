@@ -1,5 +1,8 @@
 import Foundation
 import XCTest
+#if canImport(SceneKit)
+import SceneKit
+#endif
 @testable import BastionCore
 
 final class InteractionTests: XCTestCase {
@@ -8,6 +11,81 @@ final class InteractionTests: XCTestCase {
         NearbyVehicle(id: id, model: model, color1: nil, color2: nil,
                       x: x, y: y, z: z, angle: angle, occupied: true, health: nil)
     }
+
+    func testCacheBumpersIncludeTaxiNoseAndAmbulanceOverhang() throws {
+        let taxi = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1.288, -2.938), maximum: SIMD2(1.288, 2.564)))
+        let van = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1.515, -3.901), maximum: SIMD2(1.515, 3.105)))
+        let own = roadCar(12, 1736, -1859, angle: 270)
+        let parked = roadCar(25, 1756, -1859, angle: 270, model: 416)
+        let path = try XCTUnwrap(RoadPath(own, pedal: 1, footprint: taxi))
+        let fallback = try XCTUnwrap(RoadPath(own, pedal: 1))
+        XCTAssertFalse(path.covers(fallback))
+        XCTAssertEqual(path.bumper(side: 0).x, 1738.564, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(path.gap(to: parked, footprint: van)), 13.535, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(fallback.gap(to: parked)), 16.2, accuracy: 0.0001)
+        let close = try XCTUnwrap(RoadPath(roadCar(12, 1751.94, -1859, angle: 270), pedal: 1, footprint: taxi))
+        XCTAssertEqual(try XCTUnwrap(close.gap(to: parked, footprint: van)), 0)
+        let reverse = try XCTUnwrap(RoadPath(own, pedal: -1, footprint: taxi))
+        XCTAssertEqual(reverse.bumper(side: 0).x, 1733.062, accuracy: 0.0001)
+    }
+
+    func testShiftedBoxRotatesWithPivotAndReversesAroundSameOrigin() throws {
+        let own = roadCar(1, 0, 0)
+        let body = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1, -1.4), maximum: SIMD2(1, 2.6)))
+        let other = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1, -1.6), maximum: SIMD2(1, 2.4)))
+        for pedal in [1.0, -1.0] {
+            let path = try XCTUnwrap(RoadPath(own, pedal: pedal, footprint: body))
+            let ahead = roadCar(2, 0, 8 * pedal)
+            let facing = roadCar(2, 0, 8 * pedal, angle: 180)
+            XCTAssertEqual(try XCTUnwrap(path.gap(to: ahead, footprint: other)), 4 - pedal * 0.2, accuracy: 0.0001)
+            XCTAssertEqual(try XCTUnwrap(path.gap(to: facing, footprint: other)), 4 - pedal, accuracy: 0.0001)
+            XCTAssertFalse(path.covers(try XCTUnwrap(RoadPath(own, pedal: pedal, footprint: other))))
+            let bend = try XCTUnwrap(RoadPath(own, pedal: pedal, steer: 1, speed: 5, footprint: body))
+            var ends: [SIMD2<Double>] = []
+            XCTAssertNil(bend.wallGap { _, end in ends.append(end); return nil })
+            let nose = try XCTUnwrap(ends.dropFirst().first)
+            XCTAssertEqual(nose.x, pedal > 0 ? 1.697037 : 1.208953, accuracy: 0.0001)
+            XCTAssertEqual(nose.y, pedal > 0 ? 5.283932 : -4.187678, accuracy: 0.0001)
+        }
+    }
+
+    func testWalkingAroundLongVehicleUsesShiftedBodyAndAllowsEscape() throws {
+        let car = roadCar(1, 0, 0, model: 431)
+        let bus = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1.4, -4), maximum: SIMD2(1.4, 8)))
+        let towards = try XCTUnwrap(WalkIntent(x: 0, down: 1))
+        let away = try XCTUnwrap(WalkIntent(x: 0, down: -1))
+        let front = try XCTUnwrap(towards.vehicleContact(car, x: 0, y: 9, z: 0, footprint: bus))
+        XCTAssertEqual(front.distance, 1, accuracy: 0.0001)
+        XCTAssertNil(away.vehicleContact(car, x: 0, y: 8.1, z: 0, footprint: bus))
+        XCTAssertNil(towards.vehicleContact(car, x: 2, y: 9, z: 0, footprint: bus))
+        XCTAssertNil(towards.vehicleContact(car, x: 0, y: 9, z: 3, footprint: bus))
+        XCTAssertNil(RoadFootprint(minimum: .zero, maximum: .zero))
+        XCTAssertNil(RoadFootprint(minimum: SIMD2(-1, -1), maximum: SIMD2(2, .infinity)))
+        XCTAssertNil(RoadFootprint(minimum: SIMD2(-1, -1), maximum: SIMD2(1, 100)))
+    }
+
+    #if canImport(SceneKit)
+    func testVehiclePrototypeUsesNestedSourceFramesAndIgnoresSceneRotation() throws {
+        let root = SCNNode()
+        root.eulerAngles.x = -.pi / 2
+        let mount = SCNNode()
+        mount.simdPosition = SIMD3(0, 0.6, 0)
+        root.addChildNode(mount)
+        let xyz: [Float] = [-1, -2, 0, 1, -2, 0, 0, 2, 1]
+        let data = xyz.withUnsafeBytes { Data($0) }
+        let vertices = SCNGeometrySource(data: data, semantic: .vertex, vectorCount: 3,
+                                         usesFloatComponents: true, componentsPerVector: 3,
+                                         bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+        let triangle = SCNGeometryElement(indices: [Int32(0), 1, 2], primitiveType: .triangles)
+        let part = SCNNode(geometry: SCNGeometry(sources: [vertices], elements: [triangle]))
+        mount.addChildNode(part)
+        let shape = try XCTUnwrap(RoadFootprint(prototype: root))
+        XCTAssertEqual(shape.half.x, 1, accuracy: 0.0001)
+        XCTAssertEqual(shape.half.y, 2, accuracy: 0.0001)
+        XCTAssertEqual(shape.offset, 0.6, accuracy: 0.0001)
+        XCTAssertNil(RoadFootprint(prototype: SCNNode()))
+    }
+    #endif
 
     func testCarSweepAccountsForCrosswiseBusAndReverse() throws {
         let car = roadCar(1, 0, 0)

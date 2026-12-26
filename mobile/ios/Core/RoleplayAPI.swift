@@ -1723,6 +1723,55 @@ struct MovementRelease {
     }
 }
 
+// In the source model +Y is forward. The pivot is not necessarily
+// halfway between the front and rear bumpers.
+struct RoadFootprint: Equatable {
+    let half: SIMD2<Double>
+    let offset: Double
+
+    init?(minimum: SIMD2<Double>, maximum: SIMD2<Double>) {
+        guard minimum.x < 0, maximum.x > 0, minimum.y < 0, maximum.y > 0,
+              minimum.x.isFinite, minimum.y.isFinite, maximum.x.isFinite, maximum.y.isFinite else { return nil }
+        half = SIMD2(max(-minimum.x, maximum.x), (maximum.y - minimum.y) * 0.5)
+        offset = (maximum.y + minimum.y) * 0.5
+        guard (0.1...2.6).contains(half.x), (0.4...10).contains(half.y),
+              abs(offset) <= 0.7 * half.y else { return nil }
+    }
+
+    #if canImport(SceneKit)
+    // Scan the vehicle on the asset reader before publishing it. The root
+    // rotation converts Z-up to Y-up, so only apply the child transforms.
+    init?(prototype: SCNNode) {
+        var low = SIMD2<Float>(repeating: .infinity)
+        var high = -low
+        var valid = true
+        func visit(_ node: SCNNode, _ transform: simd_float4x4) {
+            if let source = node.geometry?.sources(for: .vertex).first {
+                guard source.usesFloatComponents, source.bytesPerComponent == 4,
+                      source.componentsPerVector == 3, source.dataStride == 12, source.dataOffset == 0,
+                      source.vectorCount <= source.data.count / 12 else { valid = false; return }
+                source.data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                    for i in 0..<source.vectorCount {
+                        let x = bytes.loadUnaligned(fromByteOffset: i * 12, as: Float.self)
+                        let y = bytes.loadUnaligned(fromByteOffset: i * 12 + 4, as: Float.self)
+                        let z = bytes.loadUnaligned(fromByteOffset: i * 12 + 8, as: Float.self)
+                        let p = transform * SIMD4<Float>(x, y, z, 1)
+                        guard p.x.isFinite, p.y.isFinite else { valid = false; return }
+                        low = simd_min(low, SIMD2(p.x, p.y))
+                        high = simd_max(high, SIMD2(p.x, p.y))
+                    }
+                }
+            }
+            for child in node.childNodes { visit(child, transform * child.simdTransform) }
+        }
+        visit(prototype, matrix_identity_float4x4)
+        guard valid else { return nil }
+        self.init(minimum: SIMD2(Double(low.x), Double(low.y)),
+                  maximum: SIMD2(Double(high.x), Double(high.y)))
+    }
+    #endif
+}
+
 // Ground vehicles share their footprint with the pedestrian sweep.
 extension VehicleSilhouette {
     var roadHalfSize: SIMD2<Double>? {
@@ -1879,15 +1928,17 @@ struct RoadPath {
     }
     private let course, timedCourse: [Pose]
     private static let prediction = 0.75
-    private let curvature, arc, lead: Double
+    private let curvature, arc, lead, pivotOffset: Double
 
     init?(_ car: NearbyVehicle, pedal: Double, sampleInterval: TimeInterval = 0.18,
-          steer: Double = 0, speed: Double? = nil, movingTraffic: Bool = true) {
+          steer: Double = 0, speed: Double? = nil, movingTraffic: Bool = true,
+          footprint: RoadFootprint? = nil) {
         guard pedal.isFinite, pedal != 0, car.isValid,
               let size = VehicleSilhouette(model: car.model).roadHalfSize else { return nil }
         self.car = car
-        half = size
+        half = footprint?.half ?? size
         reverse = pedal < 0
+        pivotOffset = (footprint?.offset ?? 0) * (pedal < 0 ? -1.0 : 1.0)
         let yaw = Double(car.heading)
         right = SIMD2(cos(yaw), sin(yaw))
         direction = SIMD2(-right.y, right.x) * (pedal < 0 ? -1.0 : 1.0)
@@ -1912,15 +1963,17 @@ struct RoadPath {
         // sum by adding half of a 20 ms reference step times the change
         // in direction. No offset along a straight or at rest.
         lead = arc == 0 ? 0 : velocity * 0.01
-        var poses = [Pose(center: SIMD2(car.x, car.y), right: right, direction: direction, travel: 0)]
+        let center = SIMD2(car.x, car.y) + direction * pivotOffset
+        var poses = [Pose(center: center, right: right, direction: direction, travel: 0)]
         if arc > 0 {
             let count = Int(ceil(arc / 0.4))
             poses.reserveCapacity(count + 2)
             for i in 1...count {
                 let s = arc * Double(i) / Double(count)
                 let c = cos(k * s), t = sin(k * s)
-                let forward = t / k + lead * (c - 1)
-                let lateral = (1 - c) / k + lead * t
+                // The offset between the pivot and the box rotates with the vehicle.
+                let forward = t / k + (lead + pivotOffset) * (c - 1)
+                let lateral = (1 - c) / k + (lead + pivotOffset) * t
                 let offset = direction * forward + right * lateral
                 poses.append(Pose(center: poses[0].center + offset, right: right * c - direction * t,
                                   direction: direction * c + right * t, travel: s))
@@ -1973,7 +2026,7 @@ struct RoadPath {
     }
 
     func bumper(side: Double) -> SIMD2<Double> {
-        SIMD2(car.x, car.y) + direction * half.y + right * (half.x * side)
+        course[0].center + direction * half.y + right * (half.x * side)
     }
 
     private func dot(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double {
@@ -1990,7 +2043,7 @@ struct RoadPath {
         let offset = center - path[0].center
         let along = dot(offset, direction)
         let side = abs(dot(offset, right))
-        let radius = half.x + half.y + size.x + size.y
+        let radius = half.x + half.y + size.x + size.y + abs(lead + pivotOffset) * abs(curvature) * arc
         let reach = radius + speed * Self.prediction
         guard along > -reach, along < horizon + reach,
               side < reach + horizon * min(1, abs(curvature) * arc) else { return nil }
@@ -2067,12 +2120,14 @@ struct RoadPath {
         return nil
     }
 
-    func gap(to other: NearbyVehicle, velocity: SIMD2<Double> = .zero) -> Double? {
+    func gap(to other: NearbyVehicle, velocity: SIMD2<Double> = .zero,
+             footprint: RoadFootprint? = nil) -> Double? {
         guard other.id != car.id, abs(other.z - car.z) < 1.8,
               other.isValid, let size = VehicleSilhouette(model: other.model).roadHalfSize else { return nil }
         let yaw = Double(other.heading)
-        return gap(center: SIMD2(other.x, other.y), across: SIMD2(cos(yaw), sin(yaw)),
-                   size: size, velocity: velocity)
+        let across = SIMD2(cos(yaw), sin(yaw))
+        let center = SIMD2(other.x, other.y) + SIMD2(-across.y, across.x) * (footprint?.offset ?? 0)
+        return gap(center: center, across: across, size: footprint?.half ?? size, velocity: velocity)
     }
 
     func gap(to player: NearbyPlayer, velocity: SIMD2<Double> = .zero) -> Double? {
@@ -2083,7 +2138,7 @@ struct RoadPath {
 
     func covers(_ path: RoadPath) -> Bool {
         reverse == path.reverse && horizon >= path.horizon && curvature == path.curvature && arc == path.arc
-            && lead == path.lead
+            && lead == path.lead && half == path.half && pivotOffset == path.pivotOffset
             && car.id == path.car.id && car.model == path.car.model && car.x == path.car.x
             && car.y == path.car.y && car.z == path.car.z && car.angle == path.car.angle
     }
@@ -2107,7 +2162,7 @@ struct RoadPath {
         let bend = course.count - 2
         if bend > 0 {
             let edge = (curvature > 0 ? -1.0 : 1.0) * half.x * 0.98
-            let rear = max(1, Int((Double(bend) * min(1, half.y / arc)).rounded()))
+            let rear = max(1, Int((Double(bend) * min(1, (half.y - pivotOffset) / arc)).rounded()))
             probe(course[0], course[rear], side: edge, tail: true)
         }
         var start = 0
@@ -2395,14 +2450,16 @@ struct WalkIntent: Equatable {
 
     // Sweep the pedestrian centre through a vehicle's horizontal footprint.
     // The local axes match the renderer, with positive heading turning west.
-    func vehicleContact(_ car: NearbyVehicle, x: Double, y: Double, z: Double) -> Contact? {
+    func vehicleContact(_ car: NearbyVehicle, x: Double, y: Double, z: Double,
+                        footprint: RoadFootprint? = nil) -> Contact? {
         let east = x - car.x, north = y - car.y
-        guard abs(z - car.z) < 1.65, east * east + north * north < 64, car.isValid else { return nil }
-        guard let half = VehicleSilhouette(model: car.model).roadHalfSize else { return nil }
-        let extent = half + SIMD2(repeating: Self.clearance)
+        let reach = footprint.map { $0.half.x + $0.half.y + abs($0.offset) + probeLength + Self.clearance } ?? 8
+        guard abs(z - car.z) < 1.65, east * east + north * north < reach * reach, car.isValid else { return nil }
+        guard let size = VehicleSilhouette(model: car.model).roadHalfSize else { return nil }
+        let extent = (footprint?.half ?? size) + SIMD2(repeating: Self.clearance)
         let yaw = Double(car.heading)
         let c = cos(yaw), s = sin(yaw)
-        let point = SIMD2(east * c + north * s, north * c - east * s)
+        let point = SIMD2(east * c + north * s, north * c - east * s - (footprint?.offset ?? 0))
         let direction = SIMD2(dx * c + dy * s, dy * c - dx * s) / hypot(dx, dy)
         let margin = extent - SIMD2(abs(point.x), abs(point.y))
         let epsilon = 0.000001

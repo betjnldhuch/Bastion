@@ -16,14 +16,15 @@ private actor LocalMapReader {
                    interiorTextures: files.hasInteriorTextures, vehicleTextures: files.hasVehicleTextures)
     }
 
-    func load(_ model: StreamedModel) -> SCNNode? {
+    func load(_ model: StreamedModel) -> (node: SCNNode, footprint: RoadFootprint?)? {
         switch model {
         case .vehicle(let id):
-            guard let id = Int32(exactly: id) else { return nil }
-            return files.vehicle(modelID: id)
+            guard let number = Int32(exactly: id), let node = files.vehicle(modelID: number) else { return nil }
+            let road = VehicleSilhouette(model: id).roadHalfSize != nil
+            return (node, road ? RoadFootprint(prototype: node) : nil)
         case .pedestrian(let id):
-            guard let id = Int32(exactly: id) else { return nil }
-            return files.pedestrian(modelID: id)
+            guard let id = Int32(exactly: id), let node = files.pedestrian(modelID: id) else { return nil }
+            return (node, nil)
         }
     }
 
@@ -78,6 +79,7 @@ final class LocalMapSession: ObservableObject {
     @Published private(set) var hasError = false
     @Published private(set) var damaged = false
     @Published private(set) var models: [StreamedModel: SCNNode] = [:]
+    private(set) var roadFootprints: [Int: RoadFootprint] = [:]
     private var reader: LocalMapReader?
     private var selection = UUID()
     private var restored = false
@@ -431,16 +433,24 @@ final class LocalMapSession: ObservableObject {
         guard let reader else { return }
         let current = selection
         var visible = models.filter { ids.contains($0.key) }
+        var sizes = roadFootprints
         for id in ids where visible[id] == nil {
             guard !Task.isCancelled, current == selection else { return }
-            visible[id] = await reader.load(id)
+            let loaded = await reader.load(id)
+            visible[id] = loaded?.node
+            if case .vehicle(let number) = id, let footprint = loaded?.footprint {
+                sizes[number] = footprint
+            }
         }
         guard !Task.isCancelled, current == selection else { return }
+        // Retain dimensions after eviction without holding the vehicle meshes.
+        roadFootprints = sizes
         models = visible
     }
 
     // The launcher retains the index between sessions, but not the last scene.
     func releaseScene() {
+        roadFootprints.removeAll()
         models.removeAll()
         region = nil
         regionKey = nil
