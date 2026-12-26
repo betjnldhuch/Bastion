@@ -233,15 +233,30 @@ final class InteractionTests: XCTestCase {
         scene.rootNode.addChildNode(region)
         region.eulerAngles.x = -.pi / 2
         region.simdPosition = SIMD3(-17, 3, 12)
+        // Build the same indexed Float mesh as the map loader. This
+        // test runs without rendering a frame to prepare an SCNPlane.
         func face(_ y: Float, slope: Bool = false) -> SCNNode {
-            let plane = SCNPlane(width: 8, height: 8)
-            plane.firstMaterial?.isDoubleSided = true
-            let node = SCNNode(geometry: plane)
-            node.eulerAngles.x = slope ? .pi / 6 : .pi / 2
+            let depth: Float = slope ? 4 : 0.001
+            let points: [Float] = [-4, -depth, -2, 4, -depth, -2, 0, depth, 2]
+            let length = hypot(Float(2), depth)
+            let normals: [Float] = Array(repeating: [0, -2 / length, depth / length], count: 3).flatMap { $0 }
+            func source(_ values: [Float], _ semantic: SCNGeometrySource.Semantic) -> SCNGeometrySource {
+                SCNGeometrySource(data: values.withUnsafeBytes { Data($0) }, semantic: semantic,
+                                  vectorCount: 3, usesFloatComponents: true, componentsPerVector: 3,
+                                  bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+            }
+            let mesh = SCNGeometry(sources: [source(points, .vertex), source(normals, .normal)],
+                                   elements: [SCNGeometryElement(indices: [Int32(0), 1, 2], primitiveType: .triangles)])
+            let material = SCNMaterial()
+            material.isDoubleSided = true
+            mesh.materials = [material]
+            let node = SCNNode(geometry: mesh)
             node.simdPosition = SIMD3(0, y, 0.25)
             region.addChildNode(node)
+            SCNTransaction.flush()
             return node
         }
+        defer { withExtendedLifetime(scene) {} }
         func contact(_ from: Double, _ to: Double) -> WalkIntent.Contact? {
             var a = SCNVector3Zero
             a.x = 0.2
@@ -249,11 +264,21 @@ final class InteractionTests: XCTestCase {
             a.z = 0.25
             var b = a
             b.y = .init(to)
+            SCNTransaction.flush()
             return MapWall.contact(in: region, from: a, to: b)
         }
         let ramp = face(3, slope: true)
-        XCTAssertFalse(region.hitTestWithSegment(from: SCNVector3(0.2, 0, 0.25), to: SCNVector3(0.2, 10, 0.25),
-                                                 options: [SCNHitTestOption.backFaceCulling.rawValue: false]).isEmpty)
+        let a = SCNVector3(0.2, 0, 0.25)
+        let b = SCNVector3(0.2, 10, 0.25)
+        let options = [SCNHitTestOption.backFaceCulling.rawValue: false]
+        let raw = region.hitTestWithSegment(from: a, to: b, options: options)
+        if raw.isEmpty {
+            let p = scene.rootNode.convertPosition(a, from: region)
+            let q = scene.rootNode.convertPosition(b, from: region)
+            let rootHits = scene.rootNode.hitTestWithSegment(from: p, to: q, options: options)
+            print("Ramp fixture", region.boundingBox, ramp.boundingBox, a, b, p, q, rootHits.count)
+        }
+        XCTAssertTrue(raw.first?.node === ramp)
         XCTAssertNil(contact(0, 10))
         let far = face(8)
         let wall = face(6)
