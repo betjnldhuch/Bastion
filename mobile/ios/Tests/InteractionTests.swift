@@ -1119,6 +1119,32 @@ final class InteractionTests: XCTestCase {
         for id in 1...4 { XCTAssertGreaterThanOrEqual(count[id, default: 0], 9) }
     }
 
+    func testRunningPeersKeepSupportBetweenProbesButDropItAfterRealMiss() throws {
+        var ground = PeerGround()
+        for step in Array(stride(from: 0, through: 16, by: 2)) + Array(stride(from: 14, through: 0, by: -2)) {
+            let stream = try staircase(step, ids: [1,2,3,4])
+            let height = 14.0 + Double(step) * 0.18
+            var rays = 0
+            ground.update(stream, defaultZ: 14) { _, center, reach in
+                rays += 1
+                return abs(height - 1 - center) <= reach ? height - 1 : nil
+            }
+            XCTAssertEqual(rays, 3)
+            for peer in stream.peers {
+                XCTAssertEqual(ground.height(for: peer.key) ?? 14, height, accuracy: 0.360001)
+            }
+        }
+        var track = GroundTrack()
+        var budget = 2
+        _ = track.peerHeight(x: 0, y: 0, z: 14, budget: &budget) { _, _ in 13.4 }
+        _ = track.peerHeight(x: 0, y: 0.1, z: 14, budget: &budget) { _, _ in nil }
+        XCTAssertEqual(budget, 0)
+        XCTAssertEqual(track.peerHeight(x: 0, y: 0.66, z: 14, budget: &budget) { _, _ in
+            XCTFail("No spare probe")
+            return nil
+        }, 14)
+    }
+
     func testFloorQueueReleasesSeatsAndDepartedPeersAndDoesNotReprobeIdle() throws {
         var ground = PeerGround()
         let all = try staircase(0, ids: [1,2,3,4,5,6,7,8,9])

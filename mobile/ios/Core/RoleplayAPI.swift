@@ -2538,7 +2538,12 @@ struct GroundTrack {
         if let last {
             if last == SIMD3(x, y, z) { return height ?? z }
             if budget == 0 {
-                guard hypot(x - last.x, y - last.y) <= 0.48, abs(z - last.z) <= 0.3 else {
+                // A deferred ray isn't a hole in the mesh. A runner can
+                // cover two steps (56 cm) per reply. Keep a confirmed
+                // support for up to half the 1.8 m continuity distance.
+                // Actual misses still obey the shorter mesh-seam limit.
+                let hold = height != nil && misses == 0 ? 0.90 : 0.48
+                guard hypot(x - last.x, y - last.y) <= hold, abs(z - last.z) <= 0.3 else {
                     self = Self()
                     return z
                 }
