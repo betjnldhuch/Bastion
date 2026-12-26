@@ -250,6 +250,136 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(meter.riding.seconds, 1)
     }
 
+    private func trafficWorld(_ x: Double, walker: Double = -1.75, model: Int = 420,
+                              occupied: Bool = true, seated: Bool = false,
+                              world: Int = 0, observerY: Double = 0) throws -> WorldSnapshot {
+        let json = #"""
+        {"nick":"Driver_Test","x":0,"y":\#(observerY),"z":0,"spawned":true,"sequence":5,"messages":[],
+         "virtualWorld":\#(world),"interior":0,
+         "drive":{"vehicleID":1,"seat":0,"canControl":true,"canEnter":false},
+         "vehicles":[{"id":1,"model":420,"x":0,"y":\#(observerY),"z":0,"angle":0,"occupied":true},
+                     {"id":2,"model":\#(model),"x":\#(x),"y":5.5,"z":0,"angle":90,"occupied":\#(occupied)}],
+         "nearby":[{"id":42,"name":"Walker","x":\#(walker),"y":5,"z":0,"vehicleID":\#(seated ? "2" : "null")}]}
+        """#
+        return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+    }
+
+    func testCrossingTrafficUsesWorldVelocityAndTimeOfImpact() throws {
+        var traffic = RoadTraffic()
+        let old = try trafficWorld(8.4, walker: -2.35, observerY: -2)
+        let world = try trafficWorld(6)
+        let stream = WorldStream(world)
+        traffic.observe(old, stream: WorldStream(old), at: 1)
+        XCTAssertFalse(traffic.hasMotion)
+        traffic.observe(world, stream: stream, at: 1.2)
+        let car = try XCTUnwrap(stream.cars.first { $0.id == 2 })
+        let speed = traffic.velocity(of: car, at: 1.28)
+        XCTAssertEqual(speed.x, -12, accuracy: 0.001)
+        XCTAssertEqual(speed.y, 0)
+        let walker = world.nearby[0]
+        let foot = traffic.velocity(of: walker, at: 1.28)
+        XCTAssertEqual(foot.x, 3, accuracy: 0.001)
+        XCTAssertEqual(foot.y, 0)
+
+        let path = try XCTUnwrap(RoadPath(try XCTUnwrap(stream.currentCar), pedal: 1, speed: 10))
+        XCTAssertNil(path.gap(to: car))
+        let hit = try XCTUnwrap(path.gap(to: car, velocity: speed))
+        XCTAssertEqual(hit, 2.92, accuracy: 0.09)
+        XCTAssertLessThan(path.limitedPedal(1, gap: hit), 0.5)
+        XCTAssertNil(path.gap(to: roadCar(2, 6, 14, angle: 90), velocity: speed))
+        XCTAssertNil(path.gap(to: car, velocity: -speed))
+        XCTAssertNil(path.gap(to: walker))
+        XCTAssertNotNil(path.gap(to: walker, velocity: foot))
+        XCTAssertNil(path.gap(to: walker, velocity: -foot))
+        XCTAssertEqual(traffic.velocity(of: car, at: 1.60), .zero)
+    }
+
+    func testTrafficPredictionDropsOldOccupantsAndReusedIDs() throws {
+        var traffic = RoadTraffic()
+        func record(_ world: WorldSnapshot, _ time: Double) {
+            traffic.observe(world, stream: WorldStream(world), at: time)
+        }
+        let base = try trafficWorld(8.4, walker: -2.35)
+        let current = try trafficWorld(6)
+        let car = try XCTUnwrap(current.vehicles?.last)
+        record(base, 0)
+        record(current, 0.2)
+        record(current, 0.28)
+        XCTAssertEqual(traffic.velocity(of: car, at: 0.29).x, -12, accuracy: 0.001)
+        record(try trafficWorld(5, model: 431, seated: true), 0.4)
+        XCTAssertFalse(traffic.hasMotion)
+        record(try trafficWorld(4, occupied: false), 0.6)
+        XCTAssertFalse(traffic.hasMotion)
+        record(current, 0.8)
+        XCTAssertFalse(traffic.hasMotion)
+        record(try trafficWorld(5, walker: -2.35, world: 1), 1)
+        XCTAssertFalse(traffic.hasMotion)
+        record(current, 1.2)
+        record(try trafficWorld(50, walker: 10), 1.4)
+        XCTAssertFalse(traffic.hasMotion)
+        record(current, 2.5)
+        XCTAssertFalse(traffic.hasMotion)
+        record(try trafficWorld(5, walker: -1.5), 2.7)
+        XCTAssertTrue(traffic.hasMotion)
+        traffic.observe(nil, stream: WorldStream(), at: 2.8)
+        XCTAssertFalse(traffic.hasMotion)
+        record(base, 2.9)
+        XCTAssertFalse(traffic.hasMotion)
+    }
+
+    func testMovingTargetsRespectReverseTurnsAndVerticalSeparation() throws {
+        let reverse = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: -1, speed: 5))
+        let crossing = roadCar(3, 5, -5, angle: 90)
+        let velocity = SIMD2<Double>(-8, 0)
+        XCTAssertNil(reverse.gap(to: crossing))
+        XCTAssertNotNil(reverse.gap(to: crossing, velocity: velocity))
+        XCTAssertNil(reverse.gap(to: roadCar(3, 5, -5, z: 4, angle: 90), velocity: velocity))
+        XCTAssertNil(reverse.gap(to: roadCar(3, 5, 5, angle: 90), velocity: velocity))
+        let turn = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: 1, steer: 1, speed: 5))
+        let entering = roadCar(3, 6, 5, angle: 90)
+        XCTAssertNotNil(turn.gap(to: entering, velocity: velocity))
+        XCTAssertNil(turn.gap(to: entering, velocity: -velocity))
+    }
+
+    func testDuplicateTrafficUpdatesExpireWithoutMultiplyingVelocity() throws {
+        var traffic = RoadTraffic()
+        let a = try trafficWorld(6), b = try trafficWorld(5), c = try trafficWorld(2.5)
+        traffic.observe(a, stream: WorldStream(a), at: 0)
+        traffic.observe(b, stream: WorldStream(b), at: 0.1)
+        traffic.observe(b, stream: WorldStream(b), at: 0.3)
+        XCTAssertFalse(traffic.hasMotion)
+        traffic.observe(c, stream: WorldStream(c), at: 0.35)
+        let car = try XCTUnwrap(c.vehicles?.last)
+        XCTAssertEqual(traffic.velocity(of: car, at: 0.36).x, -10, accuracy: 0.001)
+    }
+
+    func testFrameMeterExcludesMenuTimeAndTracksGapsDuringMotion() throws {
+        var meter = MotionFrames()
+        for i in 0..<12 {
+            let time = Double(i)
+            meter.pause()
+            meter.observe(point: .zero, vehicle: nil, at: time, observedAt: time + 0.4)
+            for draw in 1...6 {
+                meter.rendered(at: time + 0.4 + Double(draw) / 60)
+                // A gesture or model refresh with the same packet is not a new sample.
+                meter.observe(point: .zero, vehicle: nil, at: time, observedAt: time + 0.48)
+            }
+            meter.observe(point: SIMD3(0, 0, 0.3), vehicle: nil, at: time + 0.5, observedAt: time + 0.5)
+        }
+        XCTAssertEqual(try XCTUnwrap(meter.walking.rate), 60, accuracy: 0.001)
+        XCTAssertEqual(meter.walking.seconds, 1.2, accuracy: 0.001)
+        XCTAssertEqual(meter.walking.longest, 1.0 / 60, accuracy: 0.00001)
+        meter.pause()
+        meter.observe(point: .zero, vehicle: 2, at: 14)
+        meter.rendered(at: 14.01)
+        meter.rendered(at: 14.11)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: 2, at: 14.15)
+        XCTAssertEqual(meter.riding.longest, 0.10, accuracy: 0.00001)
+        meter.rendered(at: 14.58)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: 2, at: 14.6)
+        XCTAssertEqual(meter.riding.longest, 0.10, accuracy: 0.00001)
+    }
+
     func testRoadSpeedIgnoresReusePausesAndJumps() throws {
         var meter = RoadSpeed()
         meter.observe(roadCar(7, 0, 0), at: 0)

@@ -698,42 +698,65 @@ struct MotionFrames {
     struct Sample {
         var frames = 0
         var seconds: TimeInterval = 0
+        var longest: TimeInterval = 0
         var rate: Double? { seconds >= 1 ? Double(frames) / seconds : nil }
     }
 
     private(set) var walking = Sample()
     private(set) var riding = Sample()
-    private var previous: (point: SIMD3<Float>, vehicle: Int?, time: TimeInterval)?
+    private var previous: (point: SIMD3<Float>, vehicle: Int?, sample: TimeInterval, started: TimeInterval)?
     private var pending = 0
+    private var lastDraw: TimeInterval?
+    private var longest: TimeInterval = 0
 
-    mutating func rendered() {
-        if previous != nil { pending += 1 }
+    mutating func rendered(at time: TimeInterval? = nil) {
+        guard previous != nil else { return }
+        pending += 1
+        guard let time, time.isFinite else { return }
+        if let lastDraw, time >= lastDraw { longest = max(longest, time - lastDraw) }
+        lastDraw = time
     }
 
     mutating func pause() {
         pending = 0
         previous = nil
+        lastDraw = nil
+        longest = 0
     }
 
-    mutating func observe(point: SIMD3<Float>, vehicle: Int?, at now: TimeInterval) {
-        guard now.isFinite, point.x.isFinite, point.y.isFinite, point.z.isFinite else { pause(); return }
-        if previous?.time == now { return }
+    // The sample identifies duplicates, but the counters span actual
+    // renderer observation times. On resume the last packet may be old.
+    mutating func observe(point: SIMD3<Float>, vehicle: Int?, at sample: TimeInterval,
+                          observedAt clock: TimeInterval? = nil) {
+        let now = clock ?? sample
+        guard now.isFinite, sample.isFinite, point.x.isFinite, point.y.isFinite, point.z.isFinite
+            else { pause(); return }
+        if previous?.sample == sample { return }
         defer {
             pending = 0
-            previous = (point, vehicle, now)
+            longest = 0
+            previous = (point, vehicle, sample, now)
         }
-        guard let last = previous, last.vehicle == vehicle else { return }
-        let elapsed = now - last.time
+        guard let last = previous, last.vehicle == vehicle, sample > last.sample else {
+            lastDraw = nil
+            return
+        }
+        let elapsed = now - last.started
         guard (0.035...0.65).contains(elapsed),
               abs(point.x - last.point.x) + abs(point.z - last.point.z) > 0.002,
               !SceneMotion.jumped(from: last.point, to: point, vehicle: vehicle != nil,
-                                  elapsed: elapsed) else { return }
+                                  elapsed: elapsed) else {
+            lastDraw = nil
+            return
+        }
         if vehicle == nil {
             walking.seconds += elapsed
             walking.frames += pending
+            walking.longest = max(walking.longest, longest)
         } else {
             riding.seconds += elapsed
             riding.frames += pending
+            riding.longest = max(riding.longest, longest)
         }
     }
 }
@@ -1734,6 +1757,105 @@ struct RoadSpeed {
     }
 }
 
+// Only the driver's confirmed stream contributes to the short prediction.
+// Track positions in world space so the observer's motion is not counted twice.
+struct RoadTraffic {
+    private enum Key: Hashable {
+        case car(Int, Int)
+        case person(Int, String)
+    }
+
+    private struct Track {
+        var point: SIMD2<Double>
+        var height: Double
+        var changed: TimeInterval
+        var velocity = SIMD2<Double>.zero
+        var expires: TimeInterval = 0
+
+        init(_ previous: Track?, point: SIMD2<Double>, height: Double,
+             time: TimeInterval, maxSpeed: Double) {
+            self.point = point
+            self.height = height
+            changed = time
+            guard let previous, abs(previous.height - height) < 1.5 else { return }
+            let elapsed = time - previous.changed
+            guard elapsed >= 0 && elapsed <= 0.55 else { return }
+            let delta = point - previous.point
+            let distance = hypot(delta.x, delta.y)
+            if distance < 0.01 {
+                // A faster local poll may repeat the remote player's last
+                // position. Keep the last distinct timestamp only briefly.
+                if time <= previous.expires {
+                    self = previous
+                } else if previous.expires > 0 && elapsed <= 0.35 {
+                    // Stop projecting without making the next distinct
+                    // displacement look like it occurred in just one poll.
+                    self = previous
+                    velocity = .zero
+                }
+                return
+            }
+            guard elapsed >= 0.04, distance <= maxSpeed * elapsed else { return }
+            velocity = delta / elapsed
+            expires = time + min(0.35, max(0.16, elapsed * 1.4))
+        }
+    }
+
+    private var context: MovementContext?
+    private var driverModel: Int?
+    private var tracks: [Key: Track] = [:]
+    private(set) var hasMotion = false
+
+    mutating func observe(_ world: WorldSnapshot?, stream: WorldStream, at time: TimeInterval) {
+        guard let world, let own = stream.currentCar, time.isFinite,
+              MovementContext(world).mode == .buttons else {
+            if context != nil { self = Self() }
+            return
+        }
+        let current = MovementContext(world)
+        if current != context || driverModel != own.model {
+            tracks.removeAll(keepingCapacity: true)
+            context = current
+            driverModel = own.model
+        }
+        var fresh = [Key: Track](minimumCapacity: stream.cars.count + stream.peers.count)
+        hasMotion = false
+        for car in stream.cars where car.id != own.id && car.occupied == true {
+            let key = Key.car(car.id, car.model)
+            let sample = Track(tracks[key], point: SIMD2(car.x, car.y), height: car.z,
+                               time: time, maxSpeed: 55)
+            fresh[key] = sample
+            if sample.velocity != .zero { hasMotion = true }
+        }
+        for item in stream.peers {
+            let player = item.player
+            guard player.vehicleID == nil, let id = player.id else { continue }
+            let key = Key.person(id, player.name)
+            let sample = Track(tracks[key], point: SIMD2(player.x, player.y), height: player.z ?? world.z,
+                               time: time, maxSpeed: 9)
+            fresh[key] = sample
+            if sample.velocity != .zero { hasMotion = true }
+        }
+        tracks = fresh
+    }
+
+    private func velocity(_ key: Key, at time: TimeInterval) -> SIMD2<Double> {
+        guard hasMotion, let track = tracks[key], time >= track.changed,
+              time <= track.expires else { return .zero }
+        return track.velocity
+    }
+
+    func velocity(of car: NearbyVehicle, at time: TimeInterval) -> SIMD2<Double> {
+        guard car.occupied == true else { return .zero }
+        return velocity(.car(car.id, car.model), at: time)
+    }
+
+    func velocity(of person: NearbyPlayer, at time: TimeInterval) -> SIMD2<Double> {
+        guard person.vehicleID == nil, let id = person.id else { return .zero }
+        return velocity(.person(id, person.name), at: time)
+    }
+}
+
 // The server drives the car. Reduce requested thrust before an obstacle,
 // never send invented positions or apply reverse as an automatic brake.
 struct RoadPath {
@@ -1745,12 +1867,14 @@ struct RoadPath {
     private struct Pose {
         let center, right, direction: SIMD2<Double>
         let travel: Double
+        var seconds: Double = 0
     }
-    private let course: [Pose]
+    private let course, timedCourse: [Pose]
+    private static let prediction = 0.75
     private let curvature, arc, lead: Double
 
     init?(_ car: NearbyVehicle, pedal: Double, sampleInterval: TimeInterval = 0.18,
-          steer: Double = 0, speed: Double? = nil) {
+          steer: Double = 0, speed: Double? = nil, movingTraffic: Bool = true) {
         guard pedal.isFinite, pedal != 0, car.isValid,
               let size = VehicleSilhouette(model: car.model).roadHalfSize else { return nil }
         self.car = car
@@ -1798,6 +1922,46 @@ struct RoadPath {
         poses.append(Pose(center: last.center + last.direction * (horizon - last.travel),
                           right: last.right, direction: last.direction, travel: horizon))
         course = poses
+        timedCourse = movingTraffic ? Self.timed(poses, speed: velocity, top: top) : []
+    }
+
+    // One timing pass for all moving obstacles. Project at constant observed
+    // velocity for at most 750 ms, then hold the endpoint. Split the long
+    // tangent as well as the bend, including acceleration from a standstill.
+    private static func timed(_ poses: [Pose], speed: Double, top: Double) -> [Pose] {
+        let ramp = (top - speed) / 6
+        let rampLength = (top + speed) * ramp / 2
+        func distance(_ time: Double) -> Double {
+            let t = min(time, ramp)
+            return (speed + 3 * t) * t + top * (time - t)
+        }
+        func seconds(_ travel: Double) -> Double {
+            let time = travel < rampLength ? (sqrt(speed * speed + 12 * travel) - speed) / 6
+                : ramp + (travel - rampLength) / top
+            return min(prediction, time)
+        }
+        var result = [poses[0]]
+        result.reserveCapacity(poses.count + 6)
+        var sample = 1
+        for index in 1..<poses.count {
+            let a = poses[index - 1]
+            var b = poses[index]
+            b.seconds = seconds(b.travel)
+            while sample <= 6 {
+                let t = prediction * Double(sample) / 6
+                let s = distance(t)
+                if s >= b.travel { break }
+                sample += 1
+                guard s > a.travel else { continue }
+                let f = (s - a.travel) / (b.travel - a.travel)
+                result.append(Pose(center: a.center + (b.center - a.center) * f,
+                                   right: a.right + (b.right - a.right) * f,
+                                   direction: a.direction + (b.direction - a.direction) * f,
+                                   travel: s, seconds: t))
+            }
+            result.append(b)
+        }
+        return result
     }
 
     func bumper(side: Double) -> SIMD2<Double> {
@@ -1810,20 +1974,27 @@ struct RoadPath {
 
     // Clip the travel interval against a separating axis at both ends
     // of each short chord. The straight case remains an exact box sweep.
-    private func gap(center: SIMD2<Double>, across: SIMD2<Double>?, size: SIMD2<Double>) -> Double? {
-        let offset = center - course[0].center
+    private func gap(center: SIMD2<Double>, across: SIMD2<Double>?, size: SIMD2<Double>,
+                     velocity: SIMD2<Double>) -> Double? {
+        let moving = !timedCourse.isEmpty && velocity != .zero && velocity.x.isFinite && velocity.y.isFinite
+        let path = moving ? timedCourse : course
+        let speed = moving ? hypot(velocity.x, velocity.y) : 0
+        let offset = center - path[0].center
         let along = dot(offset, direction)
         let side = abs(dot(offset, right))
         let radius = half.x + half.y + size.x + size.y
-        guard along > -radius, along < horizon + radius,
-              side < radius + horizon * min(1, abs(curvature) * arc) else { return nil }
+        let reach = radius + speed * Self.prediction
+        guard along > -reach, along < horizon + reach,
+              side < reach + horizon * min(1, abs(curvature) * arc) else { return nil }
         if arc == 0 && along <= 0.00001 { return nil }
         let forward = across.map { SIMD2(-$0.y, $0.x) }
         let distanceSquared = dot(offset, offset)
-        for index in 1..<course.count {
-            let a = course[index - 1], b = course[index]
-            let reach = radius + b.travel
-            if distanceSquared > reach * reach { continue }
+        for index in 1..<path.count {
+            let a = path[index - 1], b = path[index]
+            let range = radius + b.travel + speed * b.seconds
+            if distanceSquared > range * range { continue }
+            let start = moving ? center + velocity * a.seconds - a.center : center - a.center
+            let end = moving ? center + velocity * b.seconds - b.center : center - b.center
             var entry = 0.0, exit = 1.0
             func clip(_ start: Double, _ end: Double) -> Bool {
                 if start >= 0 && end >= 0 { return false }
@@ -1838,12 +2009,12 @@ struct RoadPath {
                 } else { other = size.x } // Pedestrian radius.
                 let r0 = other + half.x * abs(dot(a.right, axis)) + half.y * abs(dot(a.direction, axis))
                 let r1 = other + half.x * abs(dot(b.right, axis)) + half.y * abs(dot(b.direction, axis))
-                let p = dot(center - a.center, axis), q = dot(center - b.center, axis)
+                let p = dot(start, axis), q = dot(end, axis)
                 return clip(p - r0, q - r1) && clip(-p - r0, -q - r1)
             }
             guard overlaps(a.right), overlaps(a.direction) else { continue }
             if let across, let forward, !(overlaps(across) && overlaps(forward)) { continue }
-            if index < course.count - 1 && !(overlaps(b.right) && overlaps(b.direction)) { continue }
+            if a.right != b.right && !(overlaps(b.right) && overlaps(b.direction)) { continue }
             // Permit leaving an already overlapping vehicle behind us.
             if index == 1 && entry == 0 && along <= 0.00001 { return nil }
             return a.travel + (b.travel - a.travel) * entry
@@ -1851,16 +2022,18 @@ struct RoadPath {
         return nil
     }
 
-    func gap(to other: NearbyVehicle) -> Double? {
+    func gap(to other: NearbyVehicle, velocity: SIMD2<Double> = .zero) -> Double? {
         guard other.id != car.id, abs(other.z - car.z) < 1.8,
               other.isValid, let size = VehicleSilhouette(model: other.model).roadHalfSize else { return nil }
         let yaw = Double(other.heading)
-        return gap(center: SIMD2(other.x, other.y), across: SIMD2(cos(yaw), sin(yaw)), size: size)
+        return gap(center: SIMD2(other.x, other.y), across: SIMD2(cos(yaw), sin(yaw)),
+                   size: size, velocity: velocity)
     }
 
-    func gap(to player: NearbyPlayer) -> Double? {
+    func gap(to player: NearbyPlayer, velocity: SIMD2<Double> = .zero) -> Double? {
         guard player.vehicleID == nil, abs((player.z ?? car.z) - car.z) < 1.8 else { return nil }
-        return gap(center: SIMD2(player.x, player.y), across: nil, size: SIMD2(repeating: 0.25))
+        return gap(center: SIMD2(player.x, player.y), across: nil, size: SIMD2(repeating: 0.25),
+                   velocity: velocity)
     }
 
     func covers(_ path: RoadPath) -> Bool {

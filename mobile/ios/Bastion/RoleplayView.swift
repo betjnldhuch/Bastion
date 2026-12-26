@@ -9,6 +9,7 @@ import ImageIO
 final class RoleplaySession: ObservableObject {
     private(set) var stream = WorldStream()
     private(set) var roadSpeed = RoadSpeed()
+    private(set) var traffic = RoadTraffic()
     private(set) var pollClock = WorldPollClock()
     private(set) var pollInterval: TimeInterval = 1
     @Published var state: WorldSnapshot? {
@@ -19,6 +20,7 @@ final class RoleplaySession: ObservableObject {
                 roadSpeed = RoadSpeed()
             }
             roadSpeed.observe(stream.currentCar, at: stream.sampledAt)
+            traffic.observe(active ? state : nil, stream: stream, at: stream.sampledAt)
             pollInterval = state?.pollInterval ?? 1
             if let state, let oldValue, state.startsNewView(after: oldValue) {
                 controls.invalidate()
@@ -113,6 +115,39 @@ final class RoleplaySession: ObservableObject {
         }
     }
 
+    // Offline integration fixture only. Responses advance on actual drive
+    // packets from the button, never from a UI timer or a real connection.
+    private func trafficReply(_ command: DriveRequest) -> WorldSnapshot? {
+        let env = ProcessInfo.processInfo.environment
+        guard api == nil, token == nil, let run = env["BASTION_UI_RUN"],
+              env["BASTION_UI_CROSSING"] == run, let state, state.drive?.vehicleID == 12,
+              let source = env["BASTION_UI_WORLD"],
+              var json = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
+              var cars = json["vehicles"] as? [[String: Any]], cars.count == 2,
+              command.action == "step", command.sequence == state.sequence + 1,
+              command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
+
+        let tick = command.sequence - 5
+        let y = state.y + command.dy * 1.8
+        cars[0]["y"] = y
+        cars[1]["x"] = state.x + 6 - Double(tick - 2) * 3.2
+        json["vehicles"] = cars
+        json["y"] = y
+        json["sequence"] = command.sequence
+        var messages = state.messages
+        // At tick 3 the obstacle is still outside the parked-car corridor.
+        if tick == 3 && command.dy > 0 && command.dy < 0.95 {
+            messages.append("Снижение тяги")
+        } else if tick > 5 && command.dy == 1 && messages.last == "Снижение тяги" {
+            messages.append("Проезд свободен")
+        } else if tick > 7 && command.dy == 0 && messages.last == "Проезд свободен" {
+            messages.append("Газ отпущен")
+        }
+        json["messages"] = messages
+        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
+    }
+
     private func stationReply<Body>(_ name: String, _ body: Body) -> WorldSnapshot? {
         let env = ProcessInfo.processInfo.environment
         guard api == nil, token == nil, let state, let run = env["BASTION_SKIN_CHECK"],
@@ -198,6 +233,8 @@ final class RoleplaySession: ObservableObject {
     }
 
     func pause(moving: Bool, background: Bool) {
+        traffic = RoadTraffic()
+        roadSpeed = RoadSpeed()
         controls.invalidate()
         active = false
         guard let state, state.spawned, token != nil else {
@@ -329,6 +366,11 @@ final class RoleplaySession: ObservableObject {
             #if DEBUG && targetEnvironment(simulator)
             if name == "drive", let drive = body as? DriveRequest, let reply = boardingReply(drive) {
                 request = reply
+            } else if name == "drive", let drive = body as? DriveRequest, let reply = trafficReply(drive) {
+                request = {
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                    return reply
+                }
             } else {
                 guard let reply = stationReply(name, body) else { return false }
                 request = {
@@ -1011,15 +1053,20 @@ struct RoleplayView: View {
         let stream = session.stream
         guard let car = stream.currentCar, VehicleSilhouette(model: car.model).roadHalfSize != nil else { return packet }
         let steer = RoadPath.steering(packet.steer, speed: session.roadSpeed.metresPerSecond)
+        let traffic = session.traffic
+        let now = ProcessInfo.processInfo.systemUptime
         guard let path = RoadPath(car, pedal: packet.pedal,
                                   sampleInterval: session.roadSpeed.sampleInterval,
-                                  steer: steer, speed: session.roadSpeed.metresPerSecond) else { return (steer, 0) }
+                                  steer: steer, speed: session.roadSpeed.metresPerSecond,
+                                  movingTraffic: traffic.hasMotion) else { return (steer, 0) }
         var gap = path.horizon
-        for other in stream.cars {
-            if let d = path.gap(to: other) { gap = min(gap, d) }
+        for other in stream.cars where gap > 0.2 {
+            let velocity = traffic.velocity(of: other, at: now)
+            if let d = path.gap(to: other, velocity: velocity) { gap = min(gap, d) }
         }
-        for peer in stream.peers {
-            if let d = path.gap(to: peer.player) { gap = min(gap, d) }
+        for peer in stream.peers where gap > 0.2 {
+            let velocity = traffic.velocity(of: peer.player, at: now)
+            if let d = path.gap(to: peer.player, velocity: velocity) { gap = min(gap, d) }
         }
         if gap > 0.2, let region = localMap.visibleRegion(for: world), region.drawn > 0,
            let d = probe.distance(path, in: region.node) { gap = min(gap, d) }
@@ -3061,12 +3108,13 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
             quality = Int(smoothing)
         }
         counter.observe(point: SceneMotion.position(x: world.x, y: world.y, z: world.z),
-                        vehicle: world.vehicleControl?.vehicleID, at: time)
+                        vehicle: world.vehicleControl?.vehicleID, at: time,
+                        observedAt: CACurrentMediaTime())
     }
 
     func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
         lock.lock()
-        if owner == ObjectIdentifier(renderer as AnyObject) { counter.rendered() }
+        if owner == ObjectIdentifier(renderer as AnyObject) { counter.rendered(at: CACurrentMediaTime()) }
         lock.unlock()
     }
 
@@ -3077,7 +3125,11 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
         var lines = [String]()
         for (label, sample) in [("Пешком", stats.walking), ("Транспорт", stats.riding)] {
             if let fps = sample.rate {
-                lines.append(String(format: "%@ — %.1f FPS за %.1f с (лимит %d)", label, fps, sample.seconds, limit))
+                var line = String(format: "%@ — %.1f FPS за %.1f с (лимит %d)", label, fps, sample.seconds, limit)
+                if sample.longest > 0 {
+                    line += String(format: ", макс. интервал %.0f мс", sample.longest * 1000)
+                }
+                lines.append(line)
             }
         }
         return lines
