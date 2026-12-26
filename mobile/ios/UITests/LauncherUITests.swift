@@ -453,6 +453,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(finish.hasPrefix(prefix), finish)
         XCTAssertNotEqual(start, finish)
         XCTAssertTrue(finish.contains(crowd ? "probed=4/4" : "probed=1/1"), finish)
+        XCTAssertTrue(finish.contains("floors=ok 24/24"), finish)
         print("Bastion road test", route, finish, line.label)
         capture(route + "-stop")
         XCUIDevice.shared.orientation = .portrait

@@ -330,6 +330,53 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    #if canImport(SceneKit)
+    func testIndexedFloorsKeepRotatedLongMeshesStackedRoadsAndEmptySpace() throws {
+        let scene = SCNScene()
+        let root = SCNNode()
+        scene.rootNode.addChildNode(root)
+        root.eulerAngles.x = -.pi / 2
+        let points: [Float] = [-4,-3,-0.1, 4,-3,0.1, 0,3,0]
+        let vertices = SCNGeometrySource(data: points.withUnsafeBytes { Data($0) }, semantic: .vertex,
+                                         vectorCount: 3, usesFloatComponents: true, componentsPerVector: 3,
+                                         bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+        let normals = SCNGeometrySource(normals: [SCNVector3](repeating: SCNVector3(0,0,1), count: 3))
+        let triangle = SCNGeometryElement(indices: [Int32(0), 1, 2], primitiveType: .triangles)
+        let mesh = SCNGeometry(sources: [vertices, normals], elements: [triangle])
+        func place(_ x: Float, _ height: Float) {
+            let item = SCNNode()
+            item.simdPosition = SIMD3(x, 12, height)
+            item.eulerAngles.z = .pi / 2
+            let nested = SCNNode(geometry: mesh)
+            nested.simdPosition = SIMD3(26, 0, 0)
+            item.addChildNode(nested)
+            root.addChildNode(item)
+        }
+        place(30, 2)
+        place(30, 2.75)
+        for i in 1...40 { place(30 + Float(i) * 8, 2) }
+        SCNTransaction.flush()
+        let floors = MapFloors(root)
+        defer { withExtendedLifetime(scene) {} }
+        for shift: Float in [0, -1800] {
+            root.simdPosition = SIMD3(shift, 2, 1)
+            SCNTransaction.flush()
+            for center in [2.05, 2.80] {
+                let a = floors.probe(x: 30.1, y: 38.5, center: center, reach: 1)
+                let b = floors.probe(x: 30.1, y: 38.5, center: center, reach: 1, indexed: false)
+                XCTAssertEqual(try XCTUnwrap(a.height), try XCTUnwrap(b.height), accuracy: 0.002)
+                XCTAssertEqual(try XCTUnwrap(a.height), center - 0.0375, accuracy: 0.003)
+                XCTAssertEqual(a.candidates, 2)
+                XCTAssertEqual(b.candidates, 42)
+            }
+        }
+        let clear = floors.probe(x: 30, y: 12, center: 2, reach: 1)
+        XCTAssertNil(clear.height)
+        XCTAssertEqual(clear.candidates, 0)
+        XCTAssertNil(floors.probe(x: 30, y: 38.5, center: 4, reach: 0.5).height)
+    }
+    #endif
+
     func testWallProbeUsesBumperTravelAndInvalidatesAfterSteering() throws {
         let car = roadCar(1, 0, 0)
         let straight = try XCTUnwrap(RoadPath(car, pedal: 1))
@@ -855,6 +902,70 @@ final class InteractionTests: XCTestCase {
         XCTAssertNil(meter.metresPerSecond)
         meter.observe(roadCar(7, 0, 10.4, z: 5), at: 0.80)
         XCTAssertEqual(try XCTUnwrap(meter.metresPerSecond), 20, accuracy: 0.0001)
+    }
+
+    func testTurnWhileBrakingSweepsOldGearBeforeReversal() throws {
+        for sign in [1.0, -1.0] {
+            for speed in [10.0, -5.0] {
+                var meter = RoadSpeed()
+                let own = roadCar(7, 0, 0)
+                meter.observe(roadCar(7, 0, -0.2 * speed), at: 0)
+                meter.observe(own, at: 0.2)
+                meter.observe(own, at: 0.28)
+                XCTAssertEqual(try XCTUnwrap(meter.rollingSpeed), speed, accuracy: 0.0001)
+                let peer = NearbyPlayer(id: 8, name: "Side", markerVisible: true, rgb: nil,
+                                        x: sign * (speed > 0 ? 1.6 : 1.3), y: speed > 0 ? 4 : -2.5,
+                                        z: 0, heading: nil, skin: 1, vehicleID: nil, seat: nil)
+                for pedal in [0.0, speed > 0 ? -1.0 : 1.0] {
+                    var passes = 0
+                    let input = meter.constrained(own, steer: sign, pedal: pedal,
+                                                  movingTraffic: true, footprint: nil) { path in
+                        passes += 1
+                        if passes <= 2 {
+                            XCTAssertEqual(path.reverse, speed < 0)
+                            XCTAssertEqual(path.horizon, speed * speed / 28, accuracy: 0.0001)
+                        } else { XCTAssertEqual(path.reverse, pedal < 0) }
+                        let d = path.gap(to: peer)
+                        if passes == 1 {
+                            XCTAssertEqual(d ?? -1, speed > 0 ? 2.11 : 0.46, accuracy: 0.06)
+                            XCTAssertNotNil(path.gap(to: peer, velocity: SIMD2(-0.2 * sign, 0)))
+                        } else { XCTAssertNil(d) }
+                        return d
+                    }
+                    XCTAssertEqual(passes, pedal == 0 ? 2 : 3)
+                    XCTAssertEqual(input.steer, 0)
+                    XCTAssertEqual(input.pedal, pedal)
+                    let avoid = meter.constrained(own, steer: sign, pedal: pedal,
+                                                  movingTraffic: false, footprint: nil) { _ in 0.1 }
+                    XCTAssertEqual(avoid.steer, RoadPath.steering(sign, speed: abs(speed)))
+                    XCTAssertEqual(avoid.pedal, 0)
+                    let free = meter.constrained(own, steer: sign, pedal: pedal,
+                                                 movingTraffic: false, footprint: nil) { _ in nil }
+                    XCTAssertEqual(free.steer, avoid.steer)
+                    XCTAssertEqual(free.pedal, pedal)
+                }
+            }
+        }
+    }
+
+    func testRollingDirectionResetsForStopSidewaysCorrectionAndSeatChange() throws {
+        var meter = RoadSpeed()
+        meter.observe(roadCar(1, 0, 0, angle: 270), at: 0)
+        meter.observe(roadCar(1, 2, 0, angle: 270), at: 0.2)
+        XCTAssertEqual(try XCTUnwrap(meter.rollingSpeed), 10, accuracy: 0.0001)
+        meter.observe(roadCar(1, 1.5, 0, angle: 270), at: 0.3)
+        XCTAssertEqual(try XCTUnwrap(meter.rollingSpeed), -5, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(meter.metresPerSecond), 5, accuracy: 0.0001)
+        meter.observe(roadCar(1, 1.5, 0, angle: 270), at: 0.5)
+        XCTAssertNil(meter.rollingSpeed)
+        meter.observe(roadCar(1, 1.5, 1, angle: 270), at: 0.6)
+        XCTAssertNil(meter.rollingSpeed)
+        meter.observe(roadCar(1, 2.5, 1, angle: 270), at: 0.7)
+        XCTAssertNotNil(meter.rollingSpeed)
+        meter.observe(roadCar(2, 3.5, 1, angle: 270), at: 0.8)
+        XCTAssertNil(meter.rollingSpeed)
+        meter.observe(nil, at: 0.9)
+        XCTAssertNil(meter.rollingSpeed)
     }
 
     func testRoadSpeedIgnoresReusePausesAndJumps() throws {

@@ -1090,28 +1090,32 @@ struct RoleplayView: View {
                               probe: inout BumperProbe) -> (steer: Double, pedal: Double) {
         let stream = session.stream
         guard let car = stream.currentCar, VehicleSilhouette(model: car.model).roadHalfSize != nil else { return packet }
-        let steer = RoadPath.steering(packet.steer, speed: session.roadSpeed.metresPerSecond)
         let traffic = session.traffic
         let now = ProcessInfo.processInfo.systemUptime
-        guard let path = RoadPath(car, pedal: packet.pedal,
-                                  sampleInterval: session.roadSpeed.sampleInterval,
-                                  steer: steer, speed: session.roadSpeed.metresPerSecond,
-                                  movingTraffic: traffic.hasMotion,
-                                  footprint: localMap.roadFootprints[car.model]) else { return (steer, 0) }
-        var gap = path.horizon
-        for other in stream.cars where gap > 0.2 {
-            let velocity = traffic.velocity(of: other, at: now)
-            if let d = path.gap(to: other, velocity: velocity, footprint: localMap.roadFootprints[other.model]) {
-                gap = min(gap, d)
+        let region = localMap.visibleRegion(for: world)
+        return session.roadSpeed.constrained(car, steer: packet.steer, pedal: packet.pedal,
+                                            movingTraffic: traffic.hasMotion,
+                                            footprint: localMap.roadFootprints[car.model]) { path in
+            var gap: Double?
+            for other in stream.cars {
+                let velocity = traffic.velocity(of: other, at: now)
+                if let d = path.gap(to: other, velocity: velocity, footprint: localMap.roadFootprints[other.model]) {
+                    if d <= 0.2 { return d }
+                    gap = min(gap ?? d, d)
+                }
             }
+            for peer in stream.peers {
+                let velocity = traffic.velocity(of: peer.player, at: now)
+                if let d = path.gap(to: peer.player, velocity: velocity) {
+                    if d <= 0.2 { return d }
+                    gap = min(gap ?? d, d)
+                }
+            }
+            if let region, region.drawn > 0, let d = probe.distance(path, in: region.node) {
+                gap = min(gap ?? d, d)
+            }
+            return gap
         }
-        for peer in stream.peers where gap > 0.2 {
-            let velocity = traffic.velocity(of: peer.player, at: now)
-            if let d = path.gap(to: peer.player, velocity: velocity) { gap = min(gap, d) }
-        }
-        if gap > 0.2, let region = localMap.visibleRegion(for: world), region.drawn > 0,
-           let d = probe.distance(path, in: region.node) { gap = min(gap, d) }
-        return (steer, path.limitedPedal(packet.pedal, gap: gap))
     }
 
     @MainActor private func runSession() async {
@@ -1460,7 +1464,7 @@ struct RoleplayView: View {
                                 freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 facing: followCamera && world.vehicleControl?.vehicleID == nil ? walkingIntent?.facingDegrees : nil,
                                 orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
-                                region: localMap.visibleRegion(for: world), models: localMap.models)
+                                region: localMap.visibleRegion(for: world), floors: localMap.floors, models: localMap.models)
                 .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
                     .updating($cameraGestureActive) { _, active, _ in active = true },
                     including: followCamera ? .all : .subviews)
@@ -3224,6 +3228,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     let orbit: CameraOrbit?
     let zoom: FollowZoom
     let region: BastionMapRegion?
+    let floors: MapFloors?
     let models: [StreamedModel: SCNNode]
 
     var rendering = RenderSettings()
@@ -3263,7 +3268,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         if visible { rendering.apply(to: uiView) }
         WorldFrameMeter.shared.observe(uiView, active: measuring, world: world, stream: stream)
         guard visible else { return }
-        context.coordinator.update(world, support: freeCamera, stream: stream, aspect: aspect, gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom, region: region, models: models)
+        context.coordinator.update(world, support: freeCamera, stream: stream, aspect: aspect, gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom, region: region, floors: floors, models: models)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
             uiView.isAccessibilityElement = true
@@ -3281,26 +3286,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var placedModels: SCNNode?
         private var peerGround = PeerGround()
 
-        private let surfaceOptions: [String: Any] = [
-            SCNHitTestOption.backFaceCulling.rawValue: false,
-            SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
-        ]
-
-        private func surfaceHeight(_ geometry: SCNNode, x: Double, y: Double,
-                                   center: Double, reach: Double) -> Double? {
-            // The region has its own rotation and floating origin. Work
-            // in its native Z-up space even during an animated map pan.
-            let start = SCNVector3(Float(x), Float(y), Float(center + reach))
-            let end = SCNVector3(start.x, start.y, Float(center - reach))
-            var best: Double?
-            for hit in geometry.hitTestWithSegment(from: start, to: end, options: surfaceOptions) {
-                let n = geometry.convertVector(hit.localNormal, from: hit.node)
-                guard GroundTrack.walkable(normal: SIMD3(n.x, n.y, n.z)) else { continue }
-                let h = Double(geometry.convertPosition(hit.localCoordinates, from: hit.node).z)
-                if best.map({ abs(h - center) < abs($0 - center) }) ?? true { best = h }
-            }
-            return best
-        }
+        private var surfaces: MapFloors?
 
         private struct CameraQuery: Equatable {
             let origin: SIMD3<Float>
@@ -3405,6 +3391,41 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         // imported materials once per body without forcing extra draws.
         private var texturedBodies = Set<ObjectIdentifier>()
         private var lostPassenger = false
+        private var floorCheck: String?
+
+        // Simulator fixture only. Measure before touching the gas. Alternate
+        // order so the full scan does not always pay the first-query cost.
+        private func compareFloors(_ floors: MapFloors) -> String {
+            var matches = 0, found = 0, selected = 0, total = 0
+            var fast = [Double](), full = [Double]()
+            for i in 0..<24 {
+                let x = 1738.15 + Double(i / 2) * 1.65
+                let y = i.isMultiple(of: 2) ? -1862.7 : -1859.0
+                func measure(_ indexed: Bool) -> MapFloors.Result {
+                    let before = CACurrentMediaTime()
+                    let result = floors.probe(x: x, y: y, center: 12.58, reach: 1.05, indexed: indexed)
+                    let micros = (CACurrentMediaTime() - before) * 1e6
+                    if indexed { fast.append(micros) } else { full.append(micros) }
+                    return result
+                }
+                let first = (i / 2).isMultiple(of: 2)
+                let a = measure(first)
+                let b = measure(!first)
+                selected += first ? a.candidates : b.candidates
+                total += first ? b.candidates : a.candidates
+                if let p = a.height, let q = b.height {
+                    found += 1
+                    if abs(p - q) <= 0.003 { matches += 1 }
+                } else if a.height == nil && b.height == nil { matches += 1 }
+            }
+            let ok = matches == 24 && found > 0 && selected > 0 && selected < total
+            func median(_ samples: [Double]) -> Double {
+                let sorted = samples.sorted()
+                return (sorted[11] + sorted[12]) / 2
+            }
+            return String(format: "floors=%@ %d/24, present=%d, candidates=%d/%d, median-us=%.1f/%.1f",
+                          ok ? "ok" : "failed", matches, found, selected, total, median(fast), median(full))
+        }
 
         func roadReport(_ stream: WorldStream) -> String {
             guard placedModels != nil, let driver = stream.currentCar,
@@ -3446,10 +3467,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard !plate.isHidden, (1.7...2.1).contains(plate.simdPosition.y) else {
                 return "missing ambulance roof label"
             }
+            if floorCheck == nil, let surfaces { floorCheck = compareFloors(surfaces) }
             let walkers = stream.peers.filter { $0.player.vehicleID == nil }
             let supported = walkers.filter { peerGround.sampled($0.key) }.count
-            return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d",
-                          driver.x, plate.simdPosition.y, supported, walkers.count)
+            return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d, %@",
+                          driver.x, plate.simdPosition.y, supported, walkers.count, floorCheck ?? "no floors")
         }
 
         // Read the actual imported mesh after cloning, joints, axis conversion
@@ -3506,7 +3528,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
         }
 
-        func update(_ world: WorldSnapshot, support: FreeCameraView, stream: WorldStream, aspect: Float, gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
+        func update(_ world: WorldSnapshot, support: FreeCameraView, stream: WorldStream, aspect: Float, gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, floors: MapFloors?, models: [StreamedModel: SCNNode]) {
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
             let observer = stream.observer(in: world)
             let newSnapshot = cadence.last != stream.sampledAt
@@ -3530,6 +3552,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if regionChanged {
                 placedModels?.removeFromParentNode()
                 placedModels = selected
+                surfaces = selected.flatMap { node in
+                    if let floors, floors.region === node { return floors }
+                    return MapFloors(node)
+                }
                 if let selected { scene.rootNode.addChildNode(selected) }
             }
             let sceneChanged = previousInterior != world.interior || previousWorld != world.virtualWorld
@@ -3548,9 +3574,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             if teleported || regionChanged { peerGround = PeerGround() }
             let renderZ: Double
-            if let selected, world.vehicleControl?.vehicleID == nil {
+            if let surfaces, world.vehicleControl?.vehicleID == nil {
                 renderZ = support.ground.resolve(x: world.x, y: world.y, z: world.z) { center, reach in
-                    surfaceHeight(selected, x: world.x, y: world.y, center: center, reach: reach)
+                    surfaces.probe(x: world.x, y: world.y, center: center, reach: reach).height
                 }
             } else { renderZ = observer.z }
             let origin = -SceneMotion.position(x: observer.x, y: observer.y, z: renderZ)
@@ -3683,9 +3709,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 carMotion.removeValue(forKey: id)
                 cars.removeValue(forKey: id)?.node.removeFromParentNode()
             }
-            if let selected {
+            if let surfaces {
                 peerGround.update(stream, defaultZ: world.z) { player, center, reach in
-                    surfaceHeight(selected, x: player.x, y: player.y, center: center, reach: reach)
+                    surfaces.probe(x: player.x, y: player.y, center: center, reach: reach).height
                 }
             }
             for peer in stream.peers {

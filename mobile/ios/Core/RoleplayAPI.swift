@@ -1925,6 +1925,12 @@ struct RoadSpeed {
     private var time: TimeInterval?
     private var positionTime: TimeInterval?
     private(set) var metresPerSecond: Double?
+    private var direction: Double?
+    // Derive direction from confirmed movement, never from the pedal.
+    var rollingSpeed: Double? {
+        guard let speed = metresPerSecond, speed > 0, let direction else { return nil }
+        return speed * direction
+    }
     // The next drive command is based on the previous reply. Track the
     // whole interval (including the input loop sleep), not just network RTT.
     private(set) var sampleInterval: TimeInterval = 0.18
@@ -1959,8 +1965,43 @@ struct RoadSpeed {
         let speed = distance / elapsed
         guard speed <= 55 else { metresPerSecond = nil; return }
         if speed < 0.2 { metresPerSecond = 0; return }
-        let last = metresPerSecond ?? speed
+        let yaw = Double(car.heading)
+        let forward = (car.y - old.y) * cos(yaw) - (car.x - old.x) * sin(yaw)
+        // Reject sideways corrections. A real gear change must pass
+        // through zero rather than carrying smoothing from the old gear.
+        let sign: Double? = abs(forward) >= distance * 0.5 ? (forward > 0 ? 1 : -1) : nil
+        let last = direction == sign ? (metresPerSecond ?? speed) : speed
+        direction = sign
         metresPerSecond = last + (speed - last) * min(1, elapsed / 0.22)
+    }
+
+    func constrained(_ car: NearbyVehicle, steer raw: Double, pedal: Double,
+                     movingTraffic: Bool, footprint: RoadFootprint?,
+                     contact: (RoadPath) -> Double?) -> (steer: Double, pedal: Double) {
+        var steer = RoadPath.steering(raw, speed: metresPerSecond)
+        var speed = metresPerSecond
+        if let signed = rollingSpeed, signed * pedal <= 0 {
+            // Peace still applies steering while slowing in the old gear.
+            // Straighten only if the existing sweep would make contact
+            // before stopping and the straight escape is clear.
+            let gear = signed < 0 ? -1.0 : 1.0
+            if steer != 0,
+               let turn = RoadPath(car, pedal: gear, steer: steer, speed: abs(signed),
+                                   movingTraffic: movingTraffic, footprint: footprint, braking: true),
+               contact(turn) != nil,
+               let straight = RoadPath(car, pedal: gear, speed: abs(signed),
+                                       movingTraffic: movingTraffic, footprint: footprint, braking: true),
+               contact(straight) == nil {
+                steer = 0
+            }
+            // A request in the opposite direction starts from rest.
+            speed = 0
+        }
+        guard let path = RoadPath(car, pedal: pedal, sampleInterval: sampleInterval,
+                                  steer: steer, speed: speed, movingTraffic: movingTraffic,
+                                  footprint: footprint) else { return (steer, 0) }
+        guard let gap = contact(path) else { return (steer, pedal) }
+        return (steer, path.limitedPedal(pedal, gap: gap))
     }
 }
 
@@ -2082,7 +2123,7 @@ struct RoadPath {
 
     init?(_ car: NearbyVehicle, pedal: Double, sampleInterval: TimeInterval = 0.18,
           steer: Double = 0, speed: Double? = nil, movingTraffic: Bool = true,
-          footprint: RoadFootprint? = nil) {
+          footprint: RoadFootprint? = nil, braking: Bool = false) {
         guard pedal.isFinite, pedal != 0, car.isValid,
               let size = VehicleSilhouette(model: car.model).roadHalfSize else { return nil }
         self.car = car
@@ -2098,17 +2139,20 @@ struct RoadPath {
         let interval = sampleInterval.isFinite ? sampleInterval : 0.18
         reactionTime = 4 * min(0.43, max(0.16, interval + 0.03))
         let top = pedal < 0 ? 5.0 : 20.0
-        horizon = ceil(0.20 + top * reactionTime + top * top / 28)
+        let velocity = min(top, max(0, speed ?? 0))
+        guard !braking || velocity >= 0.2 else { return nil }
+        // The stopping sweep ends at zero speed. A speed cap should
+        // never prevent an emergency brake or stop a later reversal.
+        horizon = braking ? velocity * velocity / 28 : ceil(0.20 + top * reactionTime + top * top / 28)
 
         // Peace driveTick changes yaw by up to 8 degrees per metre,
         // capped at 60 degrees per second. Reverse flips the travel axis.
-        let velocity = min(top, max(0, speed ?? 0))
         let input = steer.isFinite ? min(1, max(-1, steer)) : 0
         let k = input * min(8, 60 / max(7.5, velocity)) * Double.pi / 180
         curvature = abs(k) > 0.001 ? k : 0
         // Predict only the nearby bend. Do not extrapolate a held turn
         // across the entire braking distance or around a full circle.
-        arc = curvature == 0 ? 0 : min(0.46 / abs(k), max(3, velocity * 0.38))
+        arc = curvature == 0 ? 0 : min(horizon, 0.46 / abs(k), max(3, velocity * 0.38))
         // driveTick turns before translating. Approximate a right-endpoint
         // sum by adding half of a 20 ms reference step times the change
         // in direction. No offset along a straight or at rest.
@@ -2133,20 +2177,28 @@ struct RoadPath {
         poses.append(Pose(center: last.center + last.direction * (horizon - last.travel),
                           right: last.right, direction: last.direction, travel: horizon))
         course = poses
-        timedCourse = movingTraffic ? Self.timed(poses, speed: velocity, top: top) : []
+        timedCourse = movingTraffic ? Self.timed(poses, speed: velocity, top: top, braking: braking) : []
     }
 
     // One timing pass for all moving obstacles. Project at constant observed
     // velocity for at most 750 ms, then hold the endpoint. Split the long
     // tangent as well as the bend, including acceleration from a standstill.
-    private static func timed(_ poses: [Pose], speed: Double, top: Double) -> [Pose] {
+    private static func timed(_ poses: [Pose], speed: Double, top: Double, braking: Bool) -> [Pose] {
         let ramp = (top - speed) / 6
         let rampLength = (top + speed) * ramp / 2
         func distance(_ time: Double) -> Double {
+            if braking {
+                let t = min(time, speed / 14)
+                return (speed - 7 * t) * t
+            }
             let t = min(time, ramp)
             return (speed + 3 * t) * t + top * (time - t)
         }
         func seconds(_ travel: Double) -> Double {
+            if braking {
+                let remaining = sqrt(max(0, speed * speed - 28 * travel))
+                return min(prediction, 2 * travel / (speed + remaining))
+            }
             let time = travel < rampLength ? (sqrt(speed * speed + 12 * travel) - speed) / 6
                 : ramp + (travel - rampLength) / top
             return min(prediction, time)
@@ -2460,6 +2512,94 @@ struct BoardingState {
 }
 
 #if canImport(SceneKit)
+// An immutable region consists of placed models, each with its own
+// transformed frame hierarchy. Build this on the reader before publication.
+// Never index the moving floating origin or cull by model pivot alone.
+final class MapFloors {
+    struct Result {
+        let height: Double?
+        let candidates: Int
+    }
+    private struct Placement {
+        let node: SCNNode
+        var low = SIMD3<Float>(repeating: -.infinity)
+        var high = SIMD3<Float>(repeating: .infinity)
+
+        private static func finite(_ p: SIMD3<Float>) -> Bool {
+            p.x.isFinite && p.y.isFinite && p.z.isFinite
+        }
+
+        init(_ node: SCNNode) {
+            self.node = node
+            let box = node.boundingBox
+            let a = SIMD3(Float(box.min.x), Float(box.min.y), Float(box.min.z))
+            let b = SIMD3(Float(box.max.x), Float(box.max.y), Float(box.max.z))
+            // Unknown or degenerate bounds must never suppress a hit.
+            guard a.x <= b.x, a.y <= b.y, a.z <= b.z, a != b,
+                  Self.finite(a), Self.finite(b) else { return }
+            let m = node.simdTransform
+            let mid = (a + b) * 0.5
+            let transformed = m * SIMD4<Float>(mid, 1)
+            let center = SIMD3(transformed.x, transformed.y, transformed.z)
+            let half = (b - a) * 0.5
+            func extent(_ axis: SIMD4<Float>) -> SIMD3<Float> {
+                SIMD3(abs(axis.x), abs(axis.y), abs(axis.z))
+            }
+            let u = extent(m.columns.0) * half.x
+            let v = extent(m.columns.1) * half.y
+            let span = u + v + extent(m.columns.2) * half.z
+            let radius = span + SIMD3<Float>(repeating: 0.04)
+            guard Self.finite(center), Self.finite(radius) else { return }
+            low = center - radius
+            high = center + radius
+        }
+
+        func intersects(_ x: Float, _ y: Float, _ bottom: Float, _ top: Float) -> Bool {
+            x >= low.x && x <= high.x && y >= low.y && y <= high.y && top >= low.z && bottom <= high.z
+        }
+    }
+
+    private let entries: [Placement]
+    let region: SCNNode
+    private static let options: [String: Any] = [
+        SCNHitTestOption.backFaceCulling.rawValue: false,
+        SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
+    ]
+
+    init(_ region: SCNNode) {
+        self.region = region
+        entries = region.childNodes.map(Placement.init)
+    }
+
+    func probe(x: Double, y: Double, center: Double, reach: Double, indexed: Bool = true) -> Result {
+        let px = Float(x), py = Float(y)
+        let top = Float(center + reach), bottom = Float(center - reach)
+        let start = SCNVector3(px, py, top)
+        let end = SCNVector3(px, py, bottom)
+        var best: Double?
+        var tested = 0
+        func search(_ node: SCNNode, _ a: SCNVector3, _ b: SCNVector3) {
+            for hit in node.hitTestWithSegment(from: a, to: b, options: Self.options) {
+                let n = region.convertVector(hit.localNormal, from: hit.node)
+                guard GroundTrack.walkable(normal: SIMD3(Float(n.x), Float(n.y), Float(n.z))) else { continue }
+                let h = Double(region.convertPosition(hit.localCoordinates, from: hit.node).z)
+                if best.map({ abs(h - center) < abs($0 - center) }) ?? true { best = h }
+            }
+        }
+        if indexed && region.geometry == nil && !entries.isEmpty {
+            for item in entries where item.intersects(px, py, bottom, top) {
+                tested += 1
+                let node = item.node
+                search(node, node.convertPosition(start, from: region), node.convertPosition(end, from: region))
+            }
+        } else {
+            tested = entries.count
+            search(region, start, end)
+        }
+        return Result(height: best, candidates: tested)
+    }
+}
+
 // Query in the static region's own Z-up coordinates. The parent may be
 // rotating or interpolating relative to a moving driver.
 enum MapWall {

@@ -28,10 +28,12 @@ private actor LocalMapReader {
         }
     }
 
-    func region(_ key: MapRegionKey) throws -> BastionMapRegion {
+    func region(_ key: MapRegionKey) throws -> (BastionMapRegion, MapFloors) {
         try Task.checkCancellation()
-        return files.region(x: Float(key.x * 64 + 32), y: Float(key.y * 64 + 32),
-                            z: Float(key.z * 32 + 16), interior: key.interior)
+        let map = files.region(x: Float(key.x * 64 + 32), y: Float(key.y * 64 + 32),
+                               z: Float(key.z * 32 + 16), interior: key.interior)
+        try Task.checkCancellation()
+        return (map, MapFloors(map.node))
     }
 }
 
@@ -73,6 +75,7 @@ final class LocalMapSession: ObservableObject {
     @Published private(set) var version = 0
     @Published private(set) var assets: GameAssets?
     @Published private(set) var region: BastionMapRegion?
+    private(set) var floors: MapFloors?
     @Published private(set) var regionKey: MapRegionKey?
     @Published private(set) var message = ""
     @Published private(set) var opening = false
@@ -452,16 +455,17 @@ final class LocalMapSession: ObservableObject {
     func releaseScene() {
         roadFootprints.removeAll()
         models.removeAll()
+        floors = nil
         region = nil
         regionKey = nil
     }
 
     func show(_ key: MapRegionKey?, prepare: @MainActor (SCNNode) async -> Void) async {
-        guard let key, let reader else { region = nil; regionKey = nil; return }
+        guard let key, let reader else { floors = nil; region = nil; regionKey = nil; return }
         if regionKey == key { return }
         let current = selection
         do {
-            let built = try await reader.region(key)
+            let (built, index) = try await reader.region(key)
             try Task.checkCancellation()
             guard current == selection else { return }
             // Keep the previous overlapping cell interactive while streaming.
@@ -471,6 +475,7 @@ final class LocalMapSession: ObservableObject {
                 try Task.checkCancellation()
                 guard current == selection else { return }
             }
+            floors = index
             region = built
             regionKey = key
         } catch { return }
