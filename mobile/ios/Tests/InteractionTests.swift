@@ -131,6 +131,23 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    func testFastTurnUsesHeadingBeforeServerTranslation() throws {
+        for side in [-1.0, 1.0] {
+            let car = roadCar(1, 0, 0)
+            let steer = RoadPath.steering(side, speed: 20)
+            let path = try XCTUnwrap(RoadPath(car, pedal: 1, steer: steer, speed: 20))
+            // A 20 ms driveTick at 20 m/s touches this car just before
+            // leaving its back corner. A continuous circular arc misses.
+            let obstacle = roadCar(2, side * 2.25, 3)
+            let contact = try XCTUnwrap(path.gap(to: obstacle))
+            XCTAssertGreaterThan(contact, 3.9)
+            XCTAssertLessThan(contact, 4.5)
+            let slow = try XCTUnwrap(RoadPath(car, pedal: 1, steer: side, speed: 3))
+            let parked = try XCTUnwrap(RoadPath(car, pedal: 1, steer: side, speed: 0))
+            XCTAssertFalse(slow.covers(parked))
+        }
+    }
+
     func testWallProbeUsesBumperTravelAndInvalidatesAfterSteering() throws {
         let car = roadCar(1, 0, 0)
         let straight = try XCTUnwrap(RoadPath(car, pedal: 1))

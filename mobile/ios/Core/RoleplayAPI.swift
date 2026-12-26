@@ -1747,7 +1747,7 @@ struct RoadPath {
         let travel: Double
     }
     private let course: [Pose]
-    private let curvature, arc: Double
+    private let curvature, arc, lead: Double
 
     init?(_ car: NearbyVehicle, pedal: Double, sampleInterval: TimeInterval = 0.18,
           steer: Double = 0, speed: Double? = nil) {
@@ -1776,6 +1776,10 @@ struct RoadPath {
         // Predict only the nearby bend. Do not extrapolate a held turn
         // across the entire braking distance or around a full circle.
         arc = curvature == 0 ? 0 : min(0.46 / abs(k), max(3, velocity * 0.38))
+        // driveTick turns before translating. Approximate a right-endpoint
+        // sum by adding half of a 20 ms reference step times the change
+        // in direction. No offset along a straight or at rest.
+        lead = arc == 0 ? 0 : velocity * 0.01
         var poses = [Pose(center: SIMD2(car.x, car.y), right: right, direction: direction, travel: 0)]
         if arc > 0 {
             let count = Int(ceil(arc / 0.4))
@@ -1783,7 +1787,9 @@ struct RoadPath {
             for i in 1...count {
                 let s = arc * Double(i) / Double(count)
                 let c = cos(k * s), t = sin(k * s)
-                let offset = direction * (t / k) + right * ((1 - c) / k)
+                let forward = t / k + lead * (c - 1)
+                let lateral = (1 - c) / k + lead * t
+                let offset = direction * forward + right * lateral
                 poses.append(Pose(center: poses[0].center + offset, right: right * c - direction * t,
                                   direction: direction * c + right * t, travel: s))
             }
@@ -1859,6 +1865,7 @@ struct RoadPath {
 
     func covers(_ path: RoadPath) -> Bool {
         reverse == path.reverse && horizon >= path.horizon && curvature == path.curvature && arc == path.arc
+            && lead == path.lead
             && car.id == path.car.id && car.model == path.car.model && car.x == path.car.x
             && car.y == path.car.y && car.z == path.car.z && car.angle == path.car.angle
     }
