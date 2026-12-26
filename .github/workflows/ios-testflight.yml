@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,6 +46,7 @@ jobs:
             /launcher/remote/
             /client-mods/map/preview.png
             /launcher/source/logo-shield.png
+            /mobile/launcher/app/src/main/res/drawable-nodpi/logo_banner.png
             /launcher/source/loadscreens/pier_sunset.jpg
             /mobile/launcher/app/src/main/assets/ui/
             /mobile/launcher/app/src/main/assets/fonts/

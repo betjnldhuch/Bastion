@@ -11,6 +11,68 @@ import Glibc
 #endif
 
 final class BastionCoreTests: XCTestCase {
+    func testNameplateTracksEdgesAndRestoresAfterRotation() throws {
+        func fit(_ x: Float, _ aspect: Float, width: Float = 6) -> NameplateFit? {
+            NameplateFit(x: x, depth: 4, aspect: aspect, verticalFOV: 90, width: width)
+        }
+        let left = try XCTUnwrap(fit(-1.9, 0.5))
+        let right = try XCTUnwrap(fit(1.9, 0.5))
+        XCTAssertGreaterThan(left.shift, 0)
+        XCTAssertEqual(left.shift, -right.shift, accuracy: 0.0001)
+        XCTAssertLessThan(1.9 + right.shift + 3 * right.scale, 2)
+        let wide = try XCTUnwrap(fit(1.9, 2))
+        XCTAssertEqual(wide.shift, 0)
+        XCTAssertEqual(wide.scale, 0.28)
+        let long = try XCTUnwrap(fit(0, 0.5, width: 30))
+        XCTAssertLessThan(long.scale * 30, 4)
+        XCTAssertNil(fit(-2.1, 0.5))
+        XCTAssertNil(fit(2.1, 0.5))
+        XCTAssertNil(fit(.nan, 1))
+        XCTAssertNil(fit(0, 0))
+        XCTAssertNil(NameplateFit(x: 0, depth: -1, aspect: 1, verticalFOV: 65, width: 5))
+    }
+
+    func testDistantRadarMarkersPreserveBearing() {
+        let east = BastionMapProjection.radarOffset(dx: 800, dy: -100, halfWidth: 80, halfHeight: 50)
+        XCTAssertEqual(east.x, 80)
+        XCTAssertEqual(east.y, -10)
+        let south = BastionMapProjection.radarOffset(dx: -200, dy: 500, halfWidth: 80, halfHeight: 50)
+        XCTAssertEqual(south.x, -20)
+        XCTAssertEqual(south.y, 50)
+        let near = BastionMapProjection.radarOffset(dx: 0, dy: -25, halfWidth: 80, halfHeight: 50)
+        XCTAssertEqual(near.x, 0)
+        XCTAssertEqual(near.y, -25)
+    }
+
+    func testLauncherAddressWithPastedPort() {
+        XCTAssertEqual(ServerEndpoint(input: " 192.168.1.10:25015 ", separatePort: "7777")?.address, "192.168.1.10:25015")
+        XCTAssertEqual(ServerEndpoint(input: " Test.LOCAL ", separatePort: "7777")?.address, "test.local:7777")
+        XCTAssertEqual(ServerEndpoint(input: "Test.LOCAL:65535", separatePort: "")?.address, "test.local:65535")
+        for input in ["host:", ":7777", "host:0", "host:65536", "host:port", "host:1:2",
+                      "https://example.org:7777", "192.168.1.256:1", "host:7777/path"] {
+            XCTAssertNil(ServerEndpoint(input: input, separatePort: "7777"), input)
+        }
+        XCTAssertNil(ServerEndpoint(host: "test.local:25015", port: "7777"))
+    }
+
+    func testNicknameFeedbackPreservesAccountIdentity() {
+        for nick in ["Ivan_Petrov", "Ab_Cde", "Alexandrov_Alexandrovich"] {
+            XCTAssertNil(Catalog.nicknameFeedback(nick), nick)
+        }
+        for nick in ["ivan_petrov", "IVAN PETROV", "iVAn PeTROv"] {
+            XCTAssertFalse(Catalog.validNickname(nick))
+            XCTAssertEqual(Catalog.nicknameFeedback(nick), .suggestion("Ivan_Petrov"))
+        }
+        for nick in ["", "I_Petrov", "Aa_Bb", "Alexandrov_Alexandrovicha", "Иван_Петров",
+                     "Ivan__Petrov", "Ivan  Petrov", "IvanPetrov", "Ivan_123", "Ivan_Petrov\n"] {
+            guard case .hint(let message)? = Catalog.nicknameFeedback(nick) else {
+                XCTFail("Expected a hint without renaming \(nick)")
+                continue
+            }
+            XCTAssertFalse(message.isEmpty)
+        }
+    }
+
     func testProjectCatalogAndNickname() {
         let text = "\u{feff}; конфигурация\r\nserver = Мир | 127.0.0.1 | 7777 | Тест\r\n" +
             "link = Форум | https://example.org\nserver = Повтор | 127.0.0.1 | 7777\nserver = Ошибка | host | 70000"
@@ -26,8 +88,8 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertNotNil(ServerEndpoint(host: "test.local", port: "65535"))
     }
 
-    private static func answer(_ header: [UInt8]) -> [UInt8] {
-        var reply = header + [0, 2, 0, 50, 0]
+    private static func answer(_ header: [UInt8], passwordFlag: UInt8 = 0) -> [UInt8] {
+        var reply = header + [passwordFlag, 2, 0, 50, 0]
         for text in ["Bastion Peace", "Roleplay", "Russian"] {
             let b = Array(text.utf8)
             reply += [UInt8(b.count), 0, 0, 0] + b
@@ -161,6 +223,182 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(state.dialog?.rows, ["Вокзал\t0", "Дом\t10"])
     }
 
+    func testRegistrationWindowsKeepOriginalServerRows() throws {
+        func sample(_ title: String, _ style: Int, _ body: String) -> GameDialog {
+            GameDialog(id: 17, revision: 4, style: style, title: title, body: body,
+                       first: "Далее", second: "Пропустить")
+        }
+        let rules = sample("[ui:rules]", 0, #"{"rules":[["Общение","Без рекламы"],["Игра","Веди себя как житель города"]]}"#)
+        XCTAssertEqual(rules.nativePresentation.body, "1. Общение\nБез рекламы\n\n2. Игра\nВеди себя как житель города")
+        let friend = sample("[ui:referral]", 1, #"{"error":"Игрок не найден"}"#)
+        XCTAssertTrue(friend.nativePresentation.body.contains("Игрок не найден"))
+        let skip = try XCTUnwrap(DialogRequest.response(to: friend, current: friend, sequence: 6,
+                                                        accepted: false, row: -1, text: "Ivan_Petrov"))
+        XCTAssertEqual(skip.text, "")
+        let gender = sample("[ui:gender]", 2, "{\"items\":[\n\"Мужской\",\n\"Женский\"]}")
+        XCTAssertEqual(gender.nativePresentation.rows, ["Мужской", "Женский"])
+        for row in 0...1 {
+            let caption = gender.nativePresentation.cells(at: row).first
+            let answer = try XCTUnwrap(DialogRequest.response(to: gender, current: gender, sequence: 7,
+                                                               accepted: true, row: row, text: caption ?? ""))
+            XCTAssertEqual(answer.row, row)
+            XCTAssertEqual(answer.text, row == 0 ? "Мужской" : "Женский")
+        }
+        XCTAssertNil(DialogRequest.response(to: gender, current: gender, sequence: 7,
+                                            accepted: true, row: 2, text: ""))
+        XCTAssertEqual(sample("Где появиться?", 2, "Обычное место появления\nВокзал").nativePresentation.rows.last, "Вокзал")
+    }
+
+    func testAccountWindowsUseServerLimitsAndKeepPasswordOutOfCancellation() throws {
+        func sample(_ title: String, _ body: String, style: Int = 3) -> GameDialog {
+            GameDialog(id: 8, revision: 1, style: style, title: title, body: body, first: "Войти", second: "Выход")
+        }
+        let json = #"{"name":"Ivan_Petrov","min":4,"max":8,"error":"Попробуй ещё раз"}"#
+        let dialog = sample("[ui:register]", json)
+        let account = try XCTUnwrap(AccountWindow(dialog))
+        XCTAssertEqual(account.name, "Ivan_Petrov")
+        XCTAssertEqual(account.error, "Попробуй ещё раз")
+        XCTAssertEqual(account.limits, 4...8)
+        XCTAssertFalse(SharedDialogPayload.canPresent(dialog))
+        for value in ["", "abc", "123456789", "абв🙂"] {
+            XCTAssertNil(DialogRequest.response(to: dialog, current: dialog, sequence: 2,
+                                                accepted: true, row: -1, text: value))
+            let cancel = try XCTUnwrap(DialogRequest.response(to: dialog, current: dialog, sequence: 2,
+                                                               accepted: false, row: -1, text: value))
+            XCTAssertEqual(cancel.text, "")
+        }
+        for value in [" ёж ", "12345678"] {
+            XCTAssertEqual(DialogRequest.response(to: dialog, current: dialog, sequence: 2,
+                                                   accepted: true, row: -1, text: value)?.text, value)
+        }
+        let login = sample("[ui:login]", json)
+        XCTAssertNil(login.inputWarning("abc"))
+        XCTAssertNotNil(login.inputWarning(""))
+        XCTAssertNil(AccountWindow(sample("Вход", json)))
+        XCTAssertNil(AccountWindow(sample("[ui:login]", json, style: 1)))
+        XCTAssertNil(AccountWindow(sample("[ui:register]", "broken"))?.name)
+        XCTAssertNil(AccountWindow(sample("[ui:register]", #"{"name":"X","min":8,"max":1}"#))?.limits)
+    }
+
+    func testDialogCancelDoesNotSendInputAndStaleAnswersAreDropped() throws {
+        func sample(id: Int = 7, revision: Int = 2, style: Int = 3) -> GameDialog {
+            GameDialog(id: id, revision: revision, style: style, title: "Вход", body: "", first: "OK", second: "Назад")
+        }
+        let password = sample()
+        for dialog in [password, sample(style: 1)] {
+            let cancelled = try XCTUnwrap(DialogRequest.response(to: dialog, current: dialog, sequence: 10,
+                                                                accepted: false, row: -1, text: "sample-input"))
+            XCTAssertFalse(cancelled.accepted)
+            XCTAssertTrue(cancelled.text.isEmpty)
+            let json = String(decoding: try JSONEncoder().encode(cancelled), as: UTF8.self)
+            XCTAssertFalse(json.contains("sample-input"))
+            let exact = "  Пароль  "
+            let answer = try XCTUnwrap(DialogRequest.response(to: dialog, current: dialog, sequence: 10,
+                                                             accepted: true, row: -1, text: exact))
+            XCTAssertEqual(answer.text, exact)
+            XCTAssertEqual(answer.sequence, 10)
+            XCTAssertNil(dialog.inputWarning(String(repeating: "я", count: 128)))
+            for invalid in [String(repeating: "я", count: 129), "🐾", "перенос\n", "a\u{0}b"] {
+                let warning = try XCTUnwrap(dialog.inputWarning(invalid))
+                XCTAssertFalse(warning.contains(invalid))
+                XCTAssertNil(DialogRequest.response(to: dialog, current: dialog, sequence: 10,
+                                                    accepted: true, row: -1, text: invalid))
+            }
+        }
+        let stale: [GameDialog?] = [nil, sample(id: 8), sample(revision: 3), sample(style: 1)]
+        for current in stale {
+            XCTAssertNil(DialogRequest.response(to: password, current: current, sequence: 10,
+                                                accepted: true, row: -1, text: "sample"))
+        }
+    }
+
+    func testDialogWindowsLineEndingsAndEmptySelection() throws {
+        let dialog = GameDialog(id: 1, revision: 3, style: 5, title: "Выбор",
+                                body: "Место\tЦена\r\nПорт\t5\r\nДом\t10\r\n", first: "OK", second: "Назад")
+        XCTAssertEqual(dialog.columns, ["Место", "Цена"])
+        XCTAssertEqual(dialog.rows, ["Порт\t5", "Дом\t10"])
+        XCTAssertEqual(dialog.cells(at: 1), ["Дом", "10"])
+        XCTAssertNil(DialogRequest.response(to: dialog, current: dialog, sequence: 4, accepted: true, row: 2, text: ""))
+        let empty = GameDialog(id: 2, revision: 4, style: 2, title: "Список", body: "", first: "OK", second: "Назад")
+        XCTAssertNil(DialogRequest.response(to: empty, current: empty, sequence: 5, accepted: true, row: 0, text: ""))
+        XCTAssertNotNil(DialogRequest.response(to: empty, current: empty, sequence: 5, accepted: false, row: -1, text: ""))
+    }
+
+    func testEmptyRulesSearchDismissesWithoutAcceptingHiddenRow() throws {
+        let header = "Нарушение\tНаказание\tКоманда"
+        let lines = (1...15).map { "Строка \($0)\tШтраф\t/test" }
+        func table(_ first: String, _ second: String) -> GameDialog {
+            GameDialog(id: 8, revision: 3, style: 5, title: "Правила и наказания",
+                       body: ([header] + lines).joined(separator: "\n"), first: first, second: second)
+        }
+        let rules = table("Закрыть", "")
+        XCTAssertTrue(rules.canDismissWithoutSelection)
+        XCTAssertFalse(table("Выбрать", "").canDismissWithoutSelection)
+        XCTAssertFalse(table("Закрыть", "Назад").canDismissWithoutSelection)
+        let empty = DialogList(rules, query: "нет совпадений")
+        XCTAssertTrue(empty.indices.isEmpty)
+        let row = empty.selected(3)
+        XCTAssertEqual(row, -1)
+        let response = try XCTUnwrap(DialogRequest.response(to: rules, current: rules, sequence: 4,
+                                                            accepted: false, row: row, text: ""))
+        XCTAssertFalse(response.accepted)
+        XCTAssertEqual(response.row, -1)
+        XCTAssertEqual(response.text, "")
+        XCTAssertNil(DialogRequest.response(to: rules, current: rules, sequence: 4,
+                                            accepted: true, row: row, text: ""))
+        XCTAssertEqual(DialogList(rules, query: "").selected(row), 0)
+    }
+
+    func testNativeSearchReturnsOriginalServerRow() throws {
+        let rows = (0..<13).map { "{FF8800}Работа \($0)\t\tГород \($0)" }
+        let table = GameDialog(id: 5, revision: 7, style: 5, title: "Работы",
+            body: (["Место\tГород"] + rows).joined(separator: "\r\n"), first: "OK", second: "Назад")
+        let filtered = DialogList(table, query: "  ГОРОД 1 ")
+        XCTAssertTrue(filtered.searchable)
+        XCTAssertEqual(filtered.indices, [1, 10, 11, 12])
+        XCTAssertEqual(filtered.selected(0), 1)
+        XCTAssertEqual(filtered.selected(11), 11)
+        let item = DialogList(table, query: "работа 12 город")
+        let index = item.selected(1)
+        XCTAssertEqual(index, 12)
+        let reply = try XCTUnwrap(DialogRequest.response(to: table, current: table, sequence: 3,
+                                                        accepted: true, row: index, text: "Работа 12"))
+        XCTAssertEqual(reply.row, 12)
+        XCTAssertEqual(DialogList(table, query: "FF8800").selected(index), -1)
+        XCTAssertEqual(DialogList(table, query: "").selected(-1), 0)
+        let short = GameDialog(id: 6, revision: 8, style: 2, title: "Список",
+            body: rows.prefix(12).joined(separator: "\n"), first: "OK", second: "")
+        XCTAssertFalse(DialogList(short, query: "").searchable)
+    }
+
+    func testQuestOptionsUseActionRowsAndConfirmOnlyDestructiveChoices() throws {
+        func quest(_ intro: Int, _ cur: Int) -> GameDialog {
+            let json = #"{"intro":\#(intro),"cur":\#(cur),"cnt":0,"need":0,"sum":300,"steps":[["passport","Паспорт","Мэрия",100],["food","Обед","Кафе",200]]}"#
+            return GameDialog(id: 12, revision: 4, style: 2, title: "[ui:quest]", body: json,
+                              first: "Метка GPS", second: "Закрыть")
+        }
+        let dialog = quest(0, 1)
+        XCTAssertEqual(dialog.questWindow?.steps.last?.title, "Обед")
+        XCTAssertEqual(dialog.rows.count, 3)
+        XCTAssertNil(dialog.questConfirmation(row: 0))
+        XCTAssertNotNil(dialog.questConfirmation(row: 1))
+        XCTAssertNotNil(dialog.questConfirmation(row: 2))
+        XCTAssertTrue(quest(0, 2).rows.isEmpty)
+        XCTAssertEqual(quest(1, 0).rows.count, 1)
+        for row in 0...2 {
+            let result = try XCTUnwrap(DialogRequest.response(to: dialog, current: dialog, sequence: 2,
+                                                               accepted: true, row: row, text: dialog.rows[row]))
+            XCTAssertEqual(result.row, row)
+            XCTAssertEqual(result.text, "")
+        }
+        let more = GameDialog(id: 13, revision: 5, style: 2, title: "Первые шаги",
+                              body: "Пропустить это задание (без награды)\nОтказаться от всех заданий",
+                              first: "Выбрать", second: "Назад")
+        XCTAssertFalse(SharedDialogPayload.canPresent(more))
+        XCTAssertEqual(more.questConfirmation(row: 0), dialog.questConfirmation(row: 1))
+        XCTAssertEqual(more.questConfirmation(row: 1), dialog.questConfirmation(row: 2))
+    }
+
     func testSharedDialogProtocol() throws {
         let dialog = GameDialog(id: 1, revision: 2, style: 5, title: "Работы",
             body: "Работа\tОплата\nТакси\t100\nПорт\t200", first: "Выбрать", second: "Назад")
@@ -200,12 +438,60 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(Set(RoleplayShortcut.allCases.map(\.rawValue)).count, RoleplayShortcut.allCases.count)
     }
 
+    func testMarkersAndGridStayAlignedAcrossCellsInBothDirections() {
+        let marker = SceneMotion.position(x: 1745, y: -1860, z: 14)
+        let first = -SceneMotion.position(x: 1742.25, y: -1862.75, z: 13.5)
+        let second = -SceneMotion.position(x: 1742.75, y: -1862.25, z: 14)
+        XCTAssertEqual(first + marker, SIMD3<Float>(2.75, 0.5, -2.75))
+        XCTAssertEqual(second + marker, SIMD3<Float>(2.25, 0, -2.25))
+        let a = SceneMotion.gridCenter(x: 1742.25, y: -1862.75)
+        let b = SceneMotion.gridCenter(x: 1742.75, y: -1862.25)
+        XCTAssertEqual(b - a, SIMD3<Float>(5, 0, -5))
+        // The same intersection shifts from an adjacent grid line to the centre.
+        for fraction: Float in [0, 0.25, 0.5, 0.75, 1] {
+            let origin = first + (second - first) * fraction
+            let crossing = origin + a + SIMD3<Float>(5, 0, -5)
+            XCTAssertEqual(crossing, origin + b)
+            XCTAssertEqual(crossing.x, (origin + marker).x)
+            XCTAssertEqual(crossing.z, (origin + marker).z)
+        }
+    }
+
+    func testMotionMatchesStreetAndSnapsAcrossDiscontinuities() {
+        let walking = SceneMotion(originMoved: true, reset: false)
+        XCTAssertEqual(walking.actorDuration(new: false, jump: false), walking.mapDuration)
+        let idle = SceneMotion(originMoved: false, reset: false)
+        XCTAssertEqual(idle.actorDuration(new: false, jump: false), 0.20)
+        let replaced = SceneMotion(originMoved: true, reset: true)
+        XCTAssertEqual(replaced.mapDuration, 0)
+        XCTAssertEqual(replaced.actorDuration(new: false, jump: false), 0)
+        XCTAssertEqual(idle.actorDuration(new: true, jump: false), 0)
+        XCTAssertEqual(idle.actorDuration(new: false, jump: true), 0)
+        XCTAssertEqual(walking.actorDuration(new: false, jump: false, boarding: true), 0)
+        XCTAssertFalse(SceneMotion.jumped(from: .zero, to: SIMD3(6, 8, 0)))
+        XCTAssertTrue(SceneMotion.jumped(from: .zero, to: SIMD3(6, 8, 1)))
+    }
+
+    func testVisibleOccupiedBusRefreshesWithoutNearbyPlayer() throws {
+        func interval(_ x: Int, _ occupied: Bool) throws -> TimeInterval {
+            let json = """
+            {"nick":"Ivan_Petrov","spawned":true,"x":0,"y":0,"z":0,"sequence":0,
+             "nearby":[],"messages":[],"vehicles":[
+             {"id":5,"model":431,"x":\(x),"y":0,"z":0,"angle":0,"occupied":\(occupied)}]}
+            """
+            return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8)).pollInterval
+        }
+        XCTAssertEqual(try interval(80, true), 0.25)
+        XCTAssertEqual(try interval(82, true), 1)
+        XCTAssertEqual(try interval(3, false), 1)
+    }
+
     func testNearestVehicleSelectionAndOptionalStatus() throws {
         let data = #"""
         {"nick":"Ivan_Petrov","spawned":true,"x":100,"y":200,"z":10,"sequence":0,
         "nearby":[],"messages":[],"dialog":null,"vehicles":[
         {"id":5,"model":411,"x":130,"y":200,"z":10,"angle":0},
-        {"id":2,"model":400,"x":103,"y":204,"z":10,"angle":0,"occupied":true,"health":925},
+        {"id":2,"model":400,"x":103,"y":204,"z":10,"angle":0,"occupied":true,"health":925,"color1":2,"color2":137},
         {"id":1,"model":400,"x":100,"y":205,"z":10,"angle":0},
         {"id":3,"model":400,"x":500,"y":200,"z":10,"angle":0}]}
         """#
@@ -215,6 +501,21 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(world.nearestVehicles[1].occupied, true)
         XCTAssertEqual(world.nearestVehicles[1].health, 925)
         XCTAssertNil(world.nearestVehicles[0].occupied)
+        XCTAssertNil(world.nearestVehicles[0].paint.primary)
+        XCTAssertNil(world.nearestVehicles[0].paint.secondary)
+        XCTAssertEqual(world.nearestVehicles[1].paint.primary, 0x2A77A1)
+        XCTAssertEqual(world.nearestVehicles[1].paint.secondary, 0x35963A)
+    }
+
+    func testVehiclePaintLimitsAndIndependentSlots() {
+        XCTAssertEqual(VehiclePaint(0, nil).primary, 0)
+        XCTAssertEqual(VehiclePaint(-1, 255).secondary, 0x28344E)
+        XCTAssertNil(VehiclePaint(-1, 1).primary)
+        XCTAssertNil(VehiclePaint(0, 256).secondary)
+        XCTAssertNotEqual(VehiclePaint(2, 137), VehiclePaint(137, 2))
+        for index in 0...255 {
+            XCTAssertNotNil(VehiclePaint(index, nil).primary)
+        }
     }
 
     func testAuthoritativeCheckpointAndRaceCheckpoint() throws {
@@ -290,6 +591,23 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(world.nearby.last?.displayName, "Legacy_Player")
     }
 
+    func testPeerVisibilityDoesNotChangeSceneIdentity() throws {
+        let payload = #"""
+        [{"id":7,"name":"Ivan_Petrov","x":0,"y":1,"markerVisible":false,"rgb":16744448},
+         {"id":7,"name":"","x":1,"y":1,"markerVisible":true,"rgb":0},
+         {"id":8,"name":"","x":2,"y":1,"markerVisible":false},
+         {"name":"Old_Client","x":2,"y":2}]
+        """#
+        let peers = try JSONDecoder().decode([NearbyPlayer].self, from: Data(payload.utf8))
+        XCTAssertEqual(peers.map(\.showsMarker), [false, true, false, true])
+        XCTAssertEqual(peers.map(\.displayName), ["Ivan_Petrov [7]", "", "", "Old_Client"])
+        XCTAssertEqual(peers[0].sceneKey, peers[1].sceneKey)
+        XCTAssertNotEqual(peers[1].sceneKey, peers[2].sceneKey)
+        XCTAssertEqual(peers[0].rgb, 0xff8000)
+        XCTAssertEqual(peers[1].rgb, 0)
+        XCTAssertNil(peers[3].rgb)
+    }
+
     func testSharedWorldSelectsOnlyVisibleModelsAndLocalCash() throws {
         let payload = #"""
         {"nick":"Ios_Player","spawned":true,"x":1,"y":0,"z":0,"sequence":5,"messages":[],"skin":11,
@@ -322,11 +640,126 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertNil(BastionMapProjection.normalized(x:.nan,y:0))
         let base = #"{"nick":"Ivan_Petrov","spawned":true,"x":1800,"y":-1500,"z":10,"sequence":0,"nearby":[],"messages":[],"dialog":null"#
         for (fields, allowed) in [(",\"virtualWorld\":0,\"interior\":0",true),
-            (",\"virtualWorld\":1,\"interior\":0",false),
+            (",\"virtualWorld\":1,\"interior\":0",true),
             (",\"virtualWorld\":0,\"interior\":1",false),("",false)] {
             let world = try JSONDecoder().decode(WorldSnapshot.self, from:Data((base+fields+"}").utf8))
             XCTAssertEqual(world.usesOutdoorMap,allowed)
         }
+    }
+
+    func testCacheReadinessAndChatInput() {
+        XCTAssertTrue(GameAssets(placements: 1, skins: 1, vehicles: 1, textureDatabase: true).ready)
+        let partial = GameAssets(placements: 5, skins: 0, vehicles: 3, textureDatabase: false)
+        XCTAssertFalse(partial.ready)
+        XCTAssertEqual(partial.missing, ["скины", "текстуры GTA3"])
+        XCTAssertEqual(ChatRequest.message("  /gps "), "/gps")
+        XCTAssertNil(ChatRequest.message(" \n "))
+        XCTAssertNil(ChatRequest.message("да\nнет"))
+        let limit = String(repeating: "я", count: 128)
+        XCTAssertEqual(ChatRequest.message(limit), limit)
+        XCTAssertNil(ChatRequest.message(limit + "я"))
+    }
+
+    func testSwipeRightLooksEastAndStickFollowsView() throws {
+        for sign in [-1.0, 1.0] {
+            let camera = CameraOrbit(heading: 0).dragged(right: sign * 90 / 0.28, down: 0)
+            let forward = try XCTUnwrap(WalkIntent(x: 0, down: -1, cameraHeading: camera.heading))
+            XCTAssertEqual(forward.dx, sign, accuracy: 0.001)
+            XCTAssertEqual(forward.dy, 0, accuracy: 0.001)
+            XCTAssertEqual(forward.facingDegrees, -sign * 90, accuracy: 0.001)
+            let right = try XCTUnwrap(WalkIntent(x: 1, down: 0, cameraHeading: camera.heading))
+            XCTAssertEqual(right.dy, -sign, accuracy: 0.001)
+        }
+    }
+
+    func testOrbitAndStickShareAnOrientation() throws {
+        let camera = CameraOrbit(heading: 118).dragged(right: 100, down: 1000)
+        XCTAssertEqual(camera.heading, 90, accuracy: 0.001)
+        XCTAssertEqual(camera.elevation, 65)
+        let forward = try XCTUnwrap(WalkIntent(x: 0, down: -1, cameraHeading: camera.heading))
+        XCTAssertEqual(forward.dx, -1, accuracy: 0.001)
+        XCTAssertEqual(forward.dy, 0, accuracy: 0.001)
+        XCTAssertEqual(camera.dragged(right: 0, down: -1000).elevation, 2)
+        XCTAssertEqual(CameraOrbit(heading: .nan).heading, 0)
+    }
+
+    func testSlidingAlongWallKeepsAnalogSpeedAndChecksCorner() throws {
+        let walk = try XCTUnwrap(WalkIntent(x: 0.6, down: -0.8))
+        for sign: Double in [-1, 1] {
+            var probes = [WalkIntent]()
+            let slide = walk.constrained { step in
+                probes.append(step)
+                return probes.count == 1 ? .init(distance: 0.22, normal: SIMD3(sign, 0, 0)) : nil
+            }
+            let result = try XCTUnwrap(slide)
+            XCTAssertEqual(result.dx, 0, accuracy: 1e-8)
+            XCTAssertEqual(result.dy, 0.8, accuracy: 1e-8)
+            XCTAssertEqual(probes, [walk, result])
+        }
+        var checks = 0
+        XCTAssertNil(walk.constrained { _ in
+            checks += 1
+            return .init(distance: 0.2, normal: checks == 1 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0))
+        })
+        XCTAssertEqual(checks, 2)
+        let clipped = try XCTUnwrap(walk.constrained { step in
+            step == walk ? .init(distance: 0.2, normal: SIMD3(1, 0, 0))
+                         : .init(distance: 0.7, normal: SIMD3(0, 1, 0))
+        })
+        XCTAssertEqual(clipped.probeLength, 0.7, accuracy: 1e-6)
+    }
+
+    func testHeadOnOrInvalidContactNeverAddsSidewaysMovement() throws {
+        let walk = try XCTUnwrap(WalkIntent(x: 1, down: 0))
+        for normal: SIMD3<Double> in [SIMD3(1, 0, 0), SIMD3(0, 0, 1), SIMD3(0, 0.1, 1), SIMD3(.nan, 1, 0)] {
+            var checks = 0
+            XCTAssertNil(walk.constrained { _ in
+                checks += 1
+                return .init(distance: 0.1, normal: normal)
+            })
+            XCTAssertEqual(checks, 1)
+        }
+        XCTAssertEqual(walk.constrained { _ in nil }, walk)
+    }
+
+    func testWallStopsAndSlowsEvenDiagonalMovement() throws {
+        let walk = try XCTUnwrap(WalkIntent(x: 1, down: -1))
+        XCTAssertNil(walk.approachingWall(at: 0.25))
+        XCTAssertNil(walk.approachingWall(at: .nan))
+        let near = try XCTUnwrap(walk.approachingWall(at: 0.7))
+        XCTAssertEqual(near.dx, near.dy, accuracy: 1e-6)
+        XCTAssertEqual(near.probeLength, 0.7, accuracy: 1e-6)
+        XCTAssertLessThan(near.dx, walk.dx)
+        let slow = try XCTUnwrap(WalkIntent(x: 0.3, down: 0))
+        XCTAssertEqual(slow.approachingWall(at: 1.6), slow)
+    }
+
+    func testInteriorAndWorldChangesDiscardPreviousMapRegion() throws {
+        func key(_ instance: Int, _ area: Int, _ x: Int = 2549) throws -> MapRegionKey? {
+            let json = """
+            {"nick":"Tester","spawned":true,"x":\(x),"y":-1287,"z":1060,"sequence":0,
+             "nearby":[],"messages":[],"virtualWorld":\(instance),"interior":\(area)}
+            """
+            return MapRegionKey(try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8)))
+        }
+        let room = try XCTUnwrap(key(51, 2))
+        XCTAssertFalse(MapRegionKey.needsLoading(nil, installed: true, loaded: nil))
+        XCTAssertFalse(MapRegionKey.needsLoading(room, installed: false, loaded: nil))
+        XCTAssertTrue(MapRegionKey.needsLoading(room, installed: true, loaded: nil))
+        XCTAssertFalse(MapRegionKey.needsLoading(room, installed: true, loaded: room))
+        XCTAssertFalse(MapRegionKey.needsLoading(try key(51, 2, 2562), installed: true, loaded: room))
+        XCTAssertTrue(MapRegionKey.needsLoading(try key(51, 2, 2750), installed: true, loaded: room))
+        XCTAssertTrue(MapRegionKey.needsLoading(try key(0, 2), installed: true, loaded: room))
+        XCTAssertTrue(MapRegionKey.needsLoading(try key(51, 0), installed: true, loaded: room))
+        XCTAssertEqual(room.interior, 2)
+        XCTAssertEqual(room.y, -21)
+        XCTAssertTrue(room.overlaps(try XCTUnwrap(key(51, 2, 2562))))
+        XCTAssertFalse(room.overlaps(try XCTUnwrap(key(51, 2, 2750))))
+        XCTAssertFalse(room.overlaps(try XCTUnwrap(key(0, 2))))
+        XCTAssertFalse(room.overlaps(try XCTUnwrap(key(51, 0))))
+        XCTAssertNil(try key(0, 256))
+        XCTAssertNil(try key(0, -1))
+        XCTAssertNil(MapRegionKey(nil))
     }
 
     func testGPSWaypointAndLegacySnapshot() throws {
@@ -412,7 +845,7 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertEqual(header, [83,65,77,80,127,0,0,1,97,30,105])
         let valid = Self.answer(header)
         XCTAssertEqual(try ServerQuery.parse(valid, request: header, latencyMS: 8),
-                       ServerInfo(players: 2, capacity: 50, name: "Bastion Peace", latencyMS: 8))
+                       ServerInfo(players: 2, capacity: 50, name: "Bastion Peace", latencyMS: 8, hasPassword: false))
         for n in 0..<valid.count { XCTAssertThrowsError(try ServerQuery.parse(Array(valid.prefix(n)), request: header, latencyMS: 0)) }
         var stale = valid
         stale[10] = 112
@@ -420,6 +853,16 @@ final class BastionCoreTests: XCTestCase {
         var invalid = valid
         invalid[19] = 255
         XCTAssertThrowsError(try ServerQuery.parse(invalid, request: header, latencyMS: 0))
+    }
+
+    func testQueryPasswordFlag() throws {
+        let header = ServerQuery.request(address: [127, 0, 0, 1], port: 7777)
+        func parse(_ flag: UInt8) throws -> ServerInfo {
+            try ServerQuery.parse(Self.answer(header, passwordFlag: flag), request: header, latencyMS: 8)
+        }
+        XCTAssertFalse(try parse(0).hasPassword)
+        XCTAssertTrue(try parse(1).hasPassword)
+        XCTAssertThrowsError(try parse(2))
     }
 
     func testActualUDPRoundTrip() throws {
@@ -466,7 +909,7 @@ final class BastionCoreTests: XCTestCase {
                     guard received == 11 else { return }
                     let header = Array(packet.prefix(received))
                     guard header == ServerQuery.request(address: [127,0,0,1], port: port) else { return }
-                    let reply = Self.answer(header)
+                    let reply = Self.answer(header, passwordFlag: 1)
                     _ = reply.withUnsafeBytes { sendto(fd, $0.baseAddress, $0.count, 0, ptr, peerLength) }
                 }
             }
@@ -475,6 +918,7 @@ final class BastionCoreTests: XCTestCase {
         let result = try ServerQuery.read(endpoint)
         XCTAssertEqual(result.players, 2)
         XCTAssertEqual(result.capacity, 50)
+        XCTAssertTrue(result.hasPassword)
         wait(for: [sent], timeout: 3)
     }
 
@@ -573,6 +1017,37 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertGreaterThan(world.elevation, 0.5)
     }
 
+    func testTrainingPedalsAndSteering() {
+        var world = PortWorld()
+        var buttons = DriveInput()
+        for _ in 0..<16 where !world.canUseVehicle {
+            world.move(input: PortPoint(x: 1, z: 0.73), seconds: 0.05)
+        }
+        XCTAssertTrue(world.toggleVehicle())
+        buttons.set(.right, pressed: true)
+        world.drive(buttons: buttons, seconds: 0.05)
+        XCTAssertEqual(world.vehicleYaw, 0)
+        buttons.set(.gas, pressed: true)
+        let start = world.position
+        for _ in 0..<10 { world.drive(buttons: buttons, seconds: 0.05) }
+        XCTAssertGreaterThan(world.position.x, start.x)
+        XCTAssertLessThan(world.position.z, start.z)
+        XCTAssertFalse(world.toggleVehicle())
+        buttons.set(.gas, pressed: false)
+        buttons.set(.brake, pressed: true)
+        for _ in 0..<4 { world.drive(buttons: buttons, seconds: 0.05) }
+        XCTAssertEqual(world.vehicleSpeed, 0, accuracy: 0.001)
+        let stopped = world.position
+        let yaw = world.vehicleYaw
+        for _ in 0..<10 { world.drive(buttons: buttons, seconds: 0.05) }
+        XCTAssertGreaterThan(world.position.z, stopped.z)
+        XCTAssertGreaterThan(world.vehicleYaw, yaw)
+        XCTAssertFalse(world.toggleVehicle())
+        buttons = DriveInput()
+        for _ in 0..<10 { world.drive(buttons: buttons, seconds: 0.05) }
+        XCTAssertTrue(world.toggleVehicle())
+    }
+
     func testVehicleEntryDrivingBrakingAndExit() {
         var world = PortWorld()
         XCTAssertFalse(world.toggleVehicle())
@@ -624,3 +1099,171 @@ final class BastionCoreTests: XCTestCase {
         XCTAssertGreaterThan(world.position.z, -4)
     }
 }
+
+
+#if canImport(SceneKit)
+import SceneKit
+import simd
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
+
+final class PlayerTurnTests: XCTestCase {
+    func testClonedMultipartPlayersKeepIndependentPosesAndVerticalAxis() throws {
+        let prototype = SCNNode()
+        prototype.simdOrientation = simd_quatf(angle: -.pi / 2, axis: SIMD3(1, 0, 0))
+        let joint = SCNNode()
+        prototype.addChildNode(joint)
+        for parent in [prototype, joint] {
+            let mesh = SCNBox(width: 0.4, height: 0.3, length: 1.8, chamferRadius: 0)
+            let part = SCNNode(geometry: mesh)
+            part.name = "stride"
+            let rig = SCNMorpher()
+            rig.targets = Array(repeating: mesh as SCNGeometry, count: 17)
+            part.morpher = rig
+            parent.addChildNode(part)
+        }
+        let local = PlayerRig.instance(of: prototype)
+        let peer = PlayerRig.instance(of: prototype)
+        let root = SCNNode()
+        root.addChildNode(peer)
+        PlayerOrientation.turn(root, to: .pi / 2)
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        defer { SCNTransaction.commit() }
+        PlayerRig.bend(peer, weight: 0.75)
+        for model in [prototype, local, peer] {
+            let parts = PlayerRig.parts(in: model)
+            XCTAssertEqual(parts.count, 2)
+            for part in parts {
+                let rig = try XCTUnwrap(part.morpher)
+                XCTAssertEqual(rig.weight(forTargetAt: 16), model === peer ? 0.75 : 0, accuracy: 0.001)
+                let up = part.simdWorldOrientation.act(SIMD3<Float>(0, 0, 1))
+                XCTAssertLessThan(simd_length(up - SIMD3<Float>(0, 1, 0)), 0.00001)
+            }
+        }
+    }
+
+    func testTurnsKeepRigUprightAcrossNorthAndPreservePosition() throws {
+        let parent = SCNNode(), rig = SCNNode()
+        parent.simdPosition = SIMD3(3, 5, 7)
+        rig.simdOrientation = simd_quatf(angle: -.pi / 2, axis: SIMD3(1, 0, 0))
+        parent.addChildNode(rig)
+        let vertical = SIMD3<Float>(0, 1, 0)
+        for degrees in [0, 90, 179, 181, 270, 359, 0, 1, 359, 270, 180, 90, 0] {
+            let previous = parent.simdOrientation
+            let angle = try XCTUnwrap(PlayerOrientation.radians(Double(degrees)))
+            PlayerOrientation.turn(parent, to: angle)
+            let current = parent.simdOrientation
+            XCTAssertGreaterThanOrEqual(simd_dot(previous.vector, current.vector), 0)
+            let midway = simd_slerp(previous, current, 0.5)
+            XCTAssertLessThan(simd_length(midway.act(vertical) - vertical), 0.00001)
+            let up = rig.simdWorldOrientation.act(SIMD3<Float>(0, 0, 1))
+            XCTAssertLessThan(simd_length(up - vertical), 0.00001)
+            XCTAssertEqual(cos(PlayerOrientation.yaw(of: parent) - angle), 1, accuracy: 0.00001)
+            XCTAssertEqual(parent.simdPosition, SIMD3<Float>(3, 5, 7))
+        }
+        let before = parent.simdOrientation.vector
+        PlayerOrientation.turn(parent, to: .nan)
+        XCTAssertEqual(before, parent.simdOrientation.vector)
+    }
+}
+
+final class NameplateTests: XCTestCase {
+    func testServerDepthChangesOnExistingPlateAndLegacyFallback() throws {
+        func snapshot(_ flag: Bool?) throws -> WorldSnapshot {
+            var fields: [String: Any] = ["nick": "Ivan_Petrov", "spawned": true, "sequence": 0,
+                                         "x": 0, "y": 0, "z": 0, "messages": [], "nearby": []]
+            fields["nameTagLOS"] = flag
+            return try JSONDecoder().decode(WorldSnapshot.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        let text = SCNText(string: "Ivan_Petrov", extrusionDepth: 0)
+        let material = SCNMaterial()
+        text.materials = [material]
+        let plate = SCNNode(geometry: text)
+        let background = SCNNode(geometry: SCNPlane(width: 4, height: 1))
+        let shade = SCNMaterial()
+        background.geometry?.materials = [shade]
+        background.name = "nameBackground"
+        plate.addChildNode(background)
+        for flag in [nil, false, true, false, nil] as [Bool?] {
+            try snapshot(flag).configureNameplate(plate)
+            XCTAssertEqual(material.readsFromDepthBuffer, flag ?? true)
+            XCTAssertFalse(material.writesToDepthBuffer)
+            XCTAssertGreaterThan(plate.renderingOrder, 0)
+            XCTAssertEqual(shade.readsFromDepthBuffer, flag ?? true)
+            XCTAssertFalse(shade.writesToDepthBuffer)
+            XCTAssertLessThan(background.renderingOrder, plate.renderingOrder)
+        }
+    }
+}
+
+final class VehicleMaterialTests: XCTestCase {
+    func testRepaintPreservesMotionLabelAndOriginalTextureTint() throws {
+        let bus = VehicleVisual(model: 431)
+        let blue = VehiclePaint(2, 137)
+        XCTAssertTrue(bus.update(prototype: nil, paint: blue) { SCNNode() })
+        let label = SCNNode()
+        bus.node.addChildNode(label)
+        bus.node.simdPosition = SIMD3(7, 2, 9)
+        let mesh = SCNBox(width: 2, height: 3, length: 9, chamferRadius: 0)
+        let panel = SCNMaterial()
+        panel.name = "paint.primary"
+        #if canImport(UIKit)
+        panel.diffuse.contents = UIImage()
+        #else
+        panel.diffuse.contents = NSImage(size: NSSize(width: 2, height: 2))
+        #endif
+        panel.multiply.contents = VehicleTint.gray
+        panel.transparency = 0.8
+        mesh.materials = [panel]
+        let prototype = SCNNode(geometry: mesh)
+        XCTAssertTrue(bus.update(prototype: prototype, paint: blue) { XCTFail(); return SCNNode() })
+        let body = try XCTUnwrap(bus.body)
+        let material = try XCTUnwrap(body.geometry?.firstMaterial)
+        XCTAssertEqual(material.multiply.contents as? VehicleTint, VehiclePaint.paintColor(0x2A77A1))
+        XCTAssertFalse(bus.update(prototype: prototype, paint: VehiclePaint(137, 2)) { XCTFail(); return SCNNode() })
+        XCTAssertEqual(material.multiply.contents as? VehicleTint, VehiclePaint.paintColor(0x35963A))
+        XCTAssertFalse(bus.update(prototype: prototype, paint: VehiclePaint(nil, nil)) { XCTFail(); return SCNNode() })
+        XCTAssertTrue(bus.body === body)
+        XCTAssertTrue(bus.body?.geometry?.firstMaterial === material)
+        XCTAssertTrue(label.parent === bus.node)
+        XCTAssertEqual(bus.node.simdPosition, SIMD3(7, 2, 9))
+        XCTAssertEqual(material.multiply.contents as? VehicleTint, VehicleTint.gray)
+        XCTAssertEqual(panel.multiply.contents as? VehicleTint, VehicleTint.gray)
+        XCTAssertEqual(material.transparency, 0.8, accuracy: 0.000001)
+    }
+
+
+    func testTwoBusesShareMeshButNotPaint() throws {
+        let prototype = SCNNode()
+        let mesh = SCNBox(width: 2, height: 3, length: 9, chamferRadius: 0)
+        let body = SCNMaterial()
+        body.name = "paint.primary"
+        body.diffuse.contents = VehicleTint.gray
+        body.transparency = 0.75
+        let trim = SCNMaterial()
+        trim.name = "paint.secondary"
+        trim.diffuse.contents = VehicleTint.white
+        let tyre = SCNMaterial()
+        mesh.materials = [body, trim, tyre]
+        prototype.addChildNode(SCNNode(geometry: mesh))
+        let first = prototype.clone()
+        let second = prototype.clone()
+        VehiclePaint(2, 137).apply(to: first)
+        VehiclePaint(137, 2).apply(to: second)
+        let a = try XCTUnwrap(first.childNodes.first?.geometry)
+        let b = try XCTUnwrap(second.childNodes.first?.geometry)
+        XCTAssertFalse(a === b)
+        XCTAssertFalse(a.materials[0] === body)
+        XCTAssertEqual(body.diffuse.contents as? VehicleTint, VehicleTint.gray)
+        XCTAssertEqual(a.materials[0].diffuse.contents as? VehicleTint, VehiclePaint.paintColor(0x2A77A1))
+        XCTAssertEqual(b.materials[0].diffuse.contents as? VehicleTint, VehiclePaint.paintColor(0x35963A))
+        XCTAssertEqual(a.materials[1].diffuse.contents as? VehicleTint, VehiclePaint.paintColor(0x35963A))
+        XCTAssertEqual(a.materials[0].transparency, 0.75)
+        XCTAssertTrue(a.materials[2] === tyre)
+    }
+}
+#endif

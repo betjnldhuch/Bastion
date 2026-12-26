@@ -26,6 +26,14 @@ final class PortScene: NSObject, ObservableObject {
     private var cameraYaw: Float = 0
     private var cameraZoom: Double = 14
     var input = PortPoint.zero
+    var pedals = DriveInput()
+    @Published private(set) var inputID = UUID()
+
+    func clearInput() {
+        input = .zero
+        pedals = DriveInput()
+        inputID = UUID()
+    }
     @Published private(set) var inRange = false
     @Published private(set) var holding = false
     @Published private(set) var count = 0
@@ -42,11 +50,16 @@ final class PortScene: NSObject, ObservableObject {
         refreshWorld()
     }
 
-    func start() {
-        guard displayLink == nil else { return }
+    func start(fps: Int) {
+        let rate = Float(fps)
+        let range = CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
+        if let displayLink {
+            displayLink.preferredFrameRateRange = range
+            return
+        }
         previous = 0
         let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
-        link.preferredFramesPerSecond = 30
+        link.preferredFrameRateRange = range
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -54,7 +67,7 @@ final class PortScene: NSObject, ObservableObject {
     func stop() {
         displayLink?.invalidate()
         displayLink = nil
-        input = .zero
+        clearInput()
         previous = 0
     }
 
@@ -67,7 +80,11 @@ final class PortScene: NSObject, ObservableObject {
         let c = cos(cameraYaw), s = sin(cameraYaw)
         let worldInput = PortPoint(x: input.x * c + input.z * s,
                                    z: -input.x * s + input.z * c)
-        world.move(input: worldInput, seconds: dt)
+        if world.driving {
+            world.drive(buttons: pedals, seconds: dt)
+        } else {
+            world.move(input: worldInput, seconds: dt)
+        }
         let moved = world.position.distance(to: before)
         if moved > 0.0001 {
             phase += moved * 5.5
@@ -92,7 +109,7 @@ final class PortScene: NSObject, ObservableObject {
 
     func toggleVehicle() {
         if world.toggleVehicle() {
-            input = .zero
+            clearInput()
             refreshWorld()
         }
     }
@@ -118,9 +135,10 @@ final class PortScene: NSObject, ObservableObject {
     private func refreshCamera() {
         let p = world.position
         let focus = SCNVector3(p.x * 0.74, 0.25 + world.elevation, p.z * 0.74 - 1)
-        camera.position = SCNVector3(focus.x + sin(cameraYaw) * 12, 12 + world.elevation,
-                                     focus.z + cos(cameraYaw) * 12)
-        camera.look(at: focus)
+        let position = SCNVector3(focus.x + sin(cameraYaw) * 12, 12 + world.elevation,
+                                  focus.z + cos(cameraYaw) * 12)
+        LevelCameraFrame(yaw: cameraYaw, arm: FollowCameraOffset(back: 12, up: 11.75))
+            .place(camera, at: position)
         camera.camera?.orthographicScale = cameraZoom
     }
 
@@ -145,7 +163,7 @@ final class PortScene: NSObject, ObservableObject {
         if canJump != jumpAllowed { canJump = jumpAllowed }
         if canUseVehicle != world.canUseVehicle { canUseVehicle = world.canUseVehicle }
         if driving != world.driving { driving = world.driving }
-        let speed = Int(world.vehicleSpeed * 3.6)
+        let speed = Int(abs(world.vehicleSpeed) * 3.6)
         if speedKPH != speed { speedKPH = speed }
     }
 

@@ -138,6 +138,7 @@ def verify_vehicle_visibility(client):
             continue
         car = next(car for car in vehicles if car["id"] == visible)
         assert car["model"] == 411 and all(isinstance(car[k], (int, float)) for k in ("x", "y", "z", "angle"))
+        assert (car.get("color1"), car.get("color2")) == (2, 137), car
         assert len(vehicles) <= 48
         assert isinstance(car["occupied"], bool) and isinstance(car["health"], (int, float))
         return
@@ -256,7 +257,9 @@ def visible_position(observer, nick, target):
             if peer["name"] == nick and all(abs(peer[k]-target[k]) < .02 for k in ("x", "y", "z")):
                 return
         time.sleep(.2)
-    raise AssertionError(("Observer did not receive player position", nick, state["nearby"]))
+    raise AssertionError(("Observer did not receive player position", nick,
+                          "target", (target["x"], target["y"], target["z"]),
+                          "observer", (state["x"], state["y"], state["z"]), state["nearby"]))
 
 
 def floor_at(grid, x, y):
@@ -404,6 +407,15 @@ def run(archive, module, gamemodes, openssl, sector=None):
         # Avoid relying on side-script spawn callback ordering or changing production Pawn files.
         test_modes = stage / "test-gamemodes"
         shutil.copytree(gamemodes, test_modes)
+        # Both sessions must start inside the one station covered by the walk grid.
+        # The production load balancer would send the second player to a different
+        # city. Limit only the temporary server's list, leaving visibility checks intact.
+        stations = test_modes / "bastion" / "spawns.inc"
+        script = stations.read_bytes()
+        query = b"SELECT id, name, x, y, z, a FROM spawns ORDER BY id"
+        assert script.count(query) == 1
+        stations.write_bytes(script.replace(query, query.replace(
+            b"ORDER BY id", b"WHERE name = 'Unity Station' ORDER BY id")))
         source = test_modes / "rp.pwn"
         raw = source.read_bytes()
         anchor = b"public OnPlayerSpawn(playerid)"
@@ -446,7 +458,7 @@ public IOSFixtureVehicles(playerid)
     new Float:x, Float:y, Float:z, world = GetPlayerVirtualWorld(playerid);
     GetPlayerPos(playerid, x, y, z);
     Inv_Add(playerid, INV_WATER, 1);
-    new nearCar = CreateVehicle(411, x+6.0, y, z, 90.0, 1, 1, -1);
+    new nearCar = CreateVehicle(411, x+6.0, y, z, 90.0, 2, 137, -1);
     new farCar = CreateVehicle(415, x+500.0, y, z, 0.0, 1, 1, -1);
     new hiddenCar = CreateVehicle(429, x-6.0, y, z, 0.0, 1, 1, -1);
     SetVehicleVirtualWorld(nearCar, world); SetVehicleVirtualWorld(farCar, world);

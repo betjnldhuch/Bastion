@@ -1,0 +1,1635 @@
+import Foundation
+import XCTest
+#if canImport(SceneKit)
+import SceneKit
+#endif
+@testable import BastionCore
+
+final class InteractionTests: XCTestCase {
+    private func roadCar(_ id: Int, _ x: Double, _ y: Double, z: Double = 0, angle: Double = 0,
+                         model: Int = 420) -> NearbyVehicle {
+        NearbyVehicle(id: id, model: model, color1: nil, color2: nil,
+                      x: x, y: y, z: z, angle: angle, occupied: true, health: nil)
+    }
+
+    func testCacheBumpersIncludeTaxiNoseAndAmbulanceOverhang() throws {
+        let taxi = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1.288, -2.938), maximum: SIMD2(1.288, 2.564)))
+        let van = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1.515, -3.901), maximum: SIMD2(1.515, 3.105)))
+        let own = roadCar(12, 1736, -1859, angle: 270)
+        let parked = roadCar(25, 1756, -1859, angle: 270, model: 416)
+        let path = try XCTUnwrap(RoadPath(own, pedal: 1, footprint: taxi))
+        let fallback = try XCTUnwrap(RoadPath(own, pedal: 1))
+        XCTAssertFalse(path.covers(fallback))
+        XCTAssertEqual(path.bumper(side: 0).x, 1738.564, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(path.gap(to: parked, footprint: van)), 13.535, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(fallback.gap(to: parked)), 16.2, accuracy: 0.0001)
+        let close = try XCTUnwrap(RoadPath(roadCar(12, 1751.94, -1859, angle: 270), pedal: 1, footprint: taxi))
+        XCTAssertEqual(try XCTUnwrap(close.gap(to: parked, footprint: van)), 0)
+        let reverse = try XCTUnwrap(RoadPath(own, pedal: -1, footprint: taxi))
+        XCTAssertEqual(reverse.bumper(side: 0).x, 1733.062, accuracy: 0.0001)
+    }
+
+    func testShiftedBoxRotatesWithPivotAndReversesAroundSameOrigin() throws {
+        let own = roadCar(1, 0, 0)
+        let body = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1, -1.4), maximum: SIMD2(1, 2.6)))
+        let other = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1, -1.6), maximum: SIMD2(1, 2.4)))
+        for pedal in [1.0, -1.0] {
+            let path = try XCTUnwrap(RoadPath(own, pedal: pedal, footprint: body))
+            let ahead = roadCar(2, 0, 8 * pedal)
+            let facing = roadCar(2, 0, 8 * pedal, angle: 180)
+            XCTAssertEqual(try XCTUnwrap(path.gap(to: ahead, footprint: other)), 4 - pedal * 0.2, accuracy: 0.0001)
+            XCTAssertEqual(try XCTUnwrap(path.gap(to: facing, footprint: other)), 4 - pedal, accuracy: 0.0001)
+            XCTAssertFalse(path.covers(try XCTUnwrap(RoadPath(own, pedal: pedal, footprint: other))))
+            let bend = try XCTUnwrap(RoadPath(own, pedal: pedal, steer: 1, speed: 5, footprint: body))
+            var ends: [SIMD2<Double>] = []
+            XCTAssertNil(bend.wallGap { _, end in ends.append(end); return nil })
+            let nose = try XCTUnwrap(ends.dropFirst().first)
+            XCTAssertEqual(nose.x, pedal > 0 ? 1.697037 : 1.208953, accuracy: 0.0001)
+            XCTAssertEqual(nose.y, pedal > 0 ? 5.283932 : -4.187678, accuracy: 0.0001)
+        }
+    }
+
+    func testWalkingAroundLongVehicleUsesShiftedBodyAndAllowsEscape() throws {
+        let car = roadCar(1, 0, 0, model: 431)
+        let bus = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1.4, -4), maximum: SIMD2(1.4, 8)))
+        let towards = try XCTUnwrap(WalkIntent(x: 0, down: 1))
+        let away = try XCTUnwrap(WalkIntent(x: 0, down: -1))
+        let front = try XCTUnwrap(towards.vehicleContact(car, x: 0, y: 9, z: 0, footprint: bus))
+        XCTAssertEqual(front.distance, 1, accuracy: 0.0001)
+        XCTAssertNil(away.vehicleContact(car, x: 0, y: 8.1, z: 0, footprint: bus))
+        XCTAssertNil(towards.vehicleContact(car, x: 2, y: 9, z: 0, footprint: bus))
+        XCTAssertNil(towards.vehicleContact(car, x: 0, y: 9, z: 3, footprint: bus))
+        XCTAssertNil(RoadFootprint(minimum: .zero, maximum: .zero))
+        XCTAssertNil(RoadFootprint(minimum: SIMD2(-1, -1), maximum: SIMD2(2, .infinity)))
+        XCTAssertNil(RoadFootprint(minimum: SIMD2(-1, -1), maximum: SIMD2(1, 100)))
+    }
+
+    #if canImport(SceneKit)
+    func testVehiclePrototypeUsesNestedSourceFramesAndIgnoresSceneRotation() throws {
+        let root = SCNNode()
+        root.eulerAngles.x = -.pi / 2
+        let mount = SCNNode()
+        mount.simdPosition = SIMD3(0, 0.6, 0)
+        root.addChildNode(mount)
+        let xyz: [Float] = [-1, -2, 0, 1, -2, 0, 0, 2, 1]
+        let data = xyz.withUnsafeBytes { Data($0) }
+        let vertices = SCNGeometrySource(data: data, semantic: .vertex, vectorCount: 3,
+                                         usesFloatComponents: true, componentsPerVector: 3,
+                                         bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+        let triangle = SCNGeometryElement(indices: [Int32(0), 1, 2], primitiveType: .triangles)
+        let part = SCNNode(geometry: SCNGeometry(sources: [vertices], elements: [triangle]))
+        mount.addChildNode(part)
+        let shape = try XCTUnwrap(RoadFootprint(prototype: root))
+        XCTAssertEqual(shape.half.x, 1, accuracy: 0.0001)
+        XCTAssertEqual(shape.half.y, 2, accuracy: 0.0001)
+        XCTAssertEqual(shape.offset, 0.6, accuracy: 0.0001)
+        XCTAssertNil(RoadFootprint(prototype: SCNNode()))
+    }
+    #endif
+
+    func testCarSweepAccountsForCrosswiseBusAndReverse() throws {
+        let car = roadCar(1, 0, 0)
+        let path = try XCTUnwrap(RoadPath(car, pedal: 1))
+        let back = try XCTUnwrap(RoadPath(car, pedal: -1))
+        XCTAssertEqual(path.bumper(side: 0).y, 1.9, accuracy: 0.0001)
+        XCTAssertNil(path.gap(to: car))
+        XCTAssertNil(path.gap(to: roadCar(2, 2.1, 6)))
+        XCTAssertNil(path.gap(to: roadCar(2, 0, 6, z: 5)))
+        let bus = roadCar(3, 4, 7, angle: 90, model: 431)
+        XCTAssertEqual(try XCTUnwrap(path.gap(to: bus)), 3.85, accuracy: 0.0001)
+        XCTAssertNil(path.gap(to: roadCar(3, 4, 7, model: 431)))
+        XCTAssertNil(back.gap(to: bus))
+        let rear = roadCar(4, 0, -5)
+        XCTAssertEqual(try XCTUnwrap(back.gap(to: rear)), 1.2, accuracy: 0.0001)
+        XCTAssertNil(path.gap(to: rear))
+        let west = try XCTUnwrap(RoadPath(roadCar(5, 0, 0, angle: 90), pedal: 1))
+        XCTAssertEqual(try XCTUnwrap(west.gap(to: roadCar(6, -6, 0, angle: 90))), 2.2, accuracy: 0.0001)
+        XCTAssertNil(RoadPath(roadCar(7, 0, 0, model: 430), pedal: 1))
+    }
+
+    func testThrottleLimitPreservesDirectionAndStoppingDistance() throws {
+        for pedal in [-1.0, 1.0] {
+            let path = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal))
+            XCTAssertEqual(path.limitedPedal(pedal, gap: 0.15), 0)
+            XCTAssertEqual(path.limitedPedal(pedal, gap: path.horizon), pedal)
+            var previous = 0.0
+            for i in 1...100 {
+                let gap = path.horizon * Double(i) / 100
+                let output = path.limitedPedal(pedal, gap: gap)
+                XCTAssertGreaterThanOrEqual(output * pedal, previous)
+                XCTAssertLessThanOrEqual(abs(output), 1)
+                let speed = abs(output) * (pedal < 0 ? 5.0 : 20.0)
+                XCTAssertLessThanOrEqual(speed * 0.43 + speed * speed / 28, max(0, gap - 0.2) + 1e-7)
+                previous = abs(output)
+            }
+        }
+    }
+
+    func testHeldPedalWithOneCommandInFlightStopsShortOfWall() throws {
+        for pedal in [1.0, -1.0] {
+            let top = pedal > 0 ? 20.0 : 5.0
+            for ticks in [5, 8, 10, 13, 16, 19] {
+                let dt = 0.02
+                let interval = Double(ticks) * dt
+                let path = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal, sampleInterval: interval))
+                XCTAssertEqual(path.limitedPedal(pedal, gap: path.horizon), pedal)
+                for phase in [0.0, 0.5, 0.99] {
+                    var gap = path.horizon + top * interval * phase
+                    var speed = top, pending = top
+                    for _ in 0..<120 {
+                        // This command only reaches Peace on the next reply.
+                        let next = abs(path.limitedPedal(pedal, gap: gap)) * top
+                        for _ in 0..<ticks {
+                            let limit = (pending < speed ? 14.0 : 6.0) * dt
+                            speed += max(-limit, min(limit, pending - speed))
+                            gap -= speed * dt
+                        }
+                        pending = next
+                    }
+                    XCTAssertEqual(gap, 0.2, accuracy: 0.01,
+                                   "pedal \(pedal), interval \(interval), phase \(phase)")
+                    XCTAssertLessThan(speed, 0.01)
+                }
+            }
+        }
+    }
+
+    func testRoadIntervalExpandsImmediatelyAndResetsBetweenVehicles() throws {
+        var meter = RoadSpeed()
+        let car = roadCar(1, 0, 0)
+        meter.observe(car, at: 1)
+        let normal = try XCTUnwrap(RoadPath(car, pedal: 1, sampleInterval: meter.sampleInterval))
+        meter.observe(car, at: 1.36)
+        let delayed = try XCTUnwrap(RoadPath(car, pedal: 1, sampleInterval: meter.sampleInterval))
+        XCTAssertGreaterThan(delayed.horizon, normal.horizon)
+        XCTAssertLessThan(delayed.limitedPedal(1, gap: 9), normal.limitedPedal(1, gap: 9))
+        meter.observe(car, at: 1.46)
+        XCTAssertGreaterThan(meter.sampleInterval, 0.3)
+        meter.observe(roadCar(2, 0, 0), at: 1.56)
+        XCTAssertEqual(meter.sampleInterval, 0.18)
+    }
+
+    func testTurnIncludesOutsideCornerAndReleasesStraightLane() throws {
+        for pedal in [1.0, -1.0] {
+            let car = roadCar(1, 0, 0)
+            let straight = try XCTUnwrap(RoadPath(car, pedal: pedal))
+            let turn = try XCTUnwrap(RoadPath(car, pedal: pedal, steer: 1, speed: 5))
+            let left = try XCTUnwrap(RoadPath(car, pedal: pedal, steer: -1, speed: 5))
+            let obstruction = roadCar(2, 2.5, 5 * pedal)
+            XCTAssertNil(straight.gap(to: obstruction))
+            XCTAssertNil(left.gap(to: obstruction))
+            let hit = try XCTUnwrap(turn.gap(to: obstruction))
+            XCTAssertEqual(hit, 1.9, accuracy: 0.18)
+            XCTAssertLessThan(abs(turn.limitedPedal(pedal, gap: hit)), 1)
+            let clear = roadCar(3, -1.6, 5 * pedal)
+            XCTAssertNotNil(straight.gap(to: clear))
+            XCTAssertNil(turn.gap(to: clear))
+            XCTAssertFalse(turn.covers(left))
+            XCTAssertFalse(turn.covers(straight))
+            XCTAssertTrue(turn.covers(turn))
+            XCTAssertNil(turn.gap(to: roadCar(4, 2.5, 5 * pedal, z: 3)))
+        }
+    }
+
+    func testTurningBumperAccountsForPedestrianAndTailSwing() throws {
+        for pedal in [1.0, -1.0] {
+            let car = roadCar(1, 0, 0)
+            let turn = try XCTUnwrap(RoadPath(car, pedal: pedal, steer: 1, speed: 5))
+            let straight = try XCTUnwrap(RoadPath(car, pedal: pedal))
+            func pedestrian(_ x: Double, _ y: Double) -> NearbyPlayer {
+                NearbyPlayer(id: 5, name: "Peer", markerVisible: true, rgb: nil,
+                             x: x, y: y * pedal, z: 0, heading: nil, skin: 1, vehicleID: nil, seat: nil)
+            }
+            let front = pedestrian(1.7, 4)
+            XCTAssertNil(straight.gap(to: front))
+            XCTAssertEqual(try XCTUnwrap(turn.gap(to: front)), 2.3, accuracy: 0.20)
+            XCTAssertNotNil(turn.gap(to: pedestrian(-1.3, -1)))
+            XCTAssertNil(turn.gap(to: pedestrian(0, -3)))
+            XCTAssertNil(turn.gap(to: pedestrian(-2, -1)))
+        }
+    }
+
+    func testFastTurnUsesHeadingBeforeServerTranslation() throws {
+        for side in [-1.0, 1.0] {
+            let car = roadCar(1, 0, 0)
+            let steer = RoadPath.steering(side, speed: 20)
+            let path = try XCTUnwrap(RoadPath(car, pedal: 1, steer: steer, speed: 20))
+            // A 20 ms driveTick at 20 m/s touches this car just before
+            // leaving its back corner. A continuous circular arc misses.
+            let obstacle = roadCar(2, side * 2.25, 3)
+            let contact = try XCTUnwrap(path.gap(to: obstacle))
+            XCTAssertGreaterThan(contact, 3.9)
+            XCTAssertLessThan(contact, 4.5)
+            let slow = try XCTUnwrap(RoadPath(car, pedal: 1, steer: side, speed: 3))
+            let parked = try XCTUnwrap(RoadPath(car, pedal: 1, steer: side, speed: 0))
+            XCTAssertFalse(slow.covers(parked))
+        }
+    }
+
+    func testWallProbeUsesBumperTravelAndInvalidatesAfterSteering() throws {
+        let car = roadCar(1, 0, 0)
+        let straight = try XCTUnwrap(RoadPath(car, pedal: 1))
+        let right = try XCTUnwrap(RoadPath(car, pedal: 1, steer: 1, speed: 5))
+        let fast = try XCTUnwrap(RoadPath(car, pedal: 1, steer: 1, speed: 19))
+        XCTAssertFalse(right.covers(fast))
+        var probes = 0
+        let wall = straight.wallGap { from, to in
+            probes += 1
+            return (6 - from.y) / (to.y - from.y)
+        }
+        XCTAssertEqual(try XCTUnwrap(wall), 4.1, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(probes, 3)
+        let sideWall: (SIMD2<Double>, SIMD2<Double>) -> Double? = { from, to in
+            guard from.x < 1.5, to.x >= 1.5 else { return nil }
+            return (1.5 - from.x) / (to.x - from.x)
+        }
+        XCTAssertNil(straight.wallGap(hit: sideWall))
+        XCTAssertLessThan(try XCTUnwrap(right.wallGap(hit: sideWall)), 3)
+        probes = 0
+        XCTAssertNil(fast.wallGap { _, _ in probes += 1; return nil })
+        XCTAssertLessThanOrEqual(probes, 10)
+    }
+
+    func testActorUsesTimeBetweenDistinctPositionsIndependentlyOfObserver() {
+        let scene = SceneMotion(originMoved: true, reset: false, interval: 0.08)
+        var track = ActorMotion()
+        for t in [1.0, 1.08, 1.16] {
+            track.observe(position: .zero, time: t, scene: scene, vehicle: false)
+        }
+        let target = SIMD3<Float>(0.72, 0, 0)
+        track.observe(position: target, time: 1.24, scene: scene, vehicle: false)
+        XCTAssertEqual(track.duration, 0.24, accuracy: 0.00001)
+        XCTAssertEqual(scene.mapDuration, 0.08)
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, now: 1)
+        _ = gait.update(x: 0.72, y: 0, reset: false, travelTime: track.duration, now: 1.24)
+        XCTAssertEqual(gait.duration, track.duration)
+        track.observe(position: SIMD3(1, 0, 0), time: 7, scene: scene, vehicle: false)
+        XCTAssertEqual(track.duration, 0.08)
+        track.observe(position: SIMD3(70, 0, 0), time: 7.24, scene: scene, vehicle: false)
+        XCTAssertTrue(track.jumped)
+        XCTAssertEqual(track.duration, 0)
+    }
+
+    func testVehicleIgnoresDuplicatePositionsButTracksLocalMapInDriverSeat() {
+        var track = ActorMotion()
+        let scene = SceneMotion(originMoved: true, reset: false, interval: 0.1, riding: true)
+        for t in [0.0, 0.1, 0.2] {
+            track.observe(position: .zero, time: t, scene: scene, vehicle: true)
+        }
+        track.observe(position: SIMD3(14, 0, 0), time: 0.3, scene: scene, vehicle: true)
+        XCTAssertFalse(track.jumped)
+        XCTAssertEqual(track.duration, 0.3, accuracy: 0.00001)
+        track.observe(position: SIMD3(17, 0, 0), time: 0.55, scene: scene, vehicle: true, localCar: true)
+        XCTAssertEqual(track.duration, scene.mapDuration)
+        track.observe(position: SIMD3(18, 0, 0), time: 0.7,
+                      scene: SceneMotion(originMoved: true, reset: true), vehicle: true)
+        XCTAssertEqual(track.duration, 0)
+    }
+
+    func testParkedCarsSkipUnchangedPosesButUpdateHeadingHeightAndTiming() {
+        var track = ActorMotion()
+        let moving = SceneMotion(originMoved: true, reset: false, interval: 0.16, riding: true)
+        func update(_ time: Double, _ height: Float, _ yaw: Float, reset: Bool = false) -> Bool {
+            let scene = reset ? SceneMotion(originMoved: false, reset: true) : moving
+            return track.observe(position: SIMD3(0, height, 0), time: time, scene: scene,
+                                 vehicle: true, localCar: true, heading: yaw)
+        }
+        XCTAssertTrue(update(0, 0, 0))
+        XCTAssertFalse(update(0.1, 0, 0))
+        XCTAssertEqual(track.duration, moving.mapDuration)
+        XCTAssertTrue(update(0.2, 0, 1))
+        XCTAssertTrue(update(0.3, 0.5, 1))
+        XCTAssertFalse(update(0.4, 0.5, 1))
+        XCTAssertTrue(update(0.5, 0.5, 1, reset: true))
+        XCTAssertEqual(track.duration, 0)
+        track = ActorMotion() // Despawn followed by reuse of the ID.
+        XCTAssertTrue(update(0.6, 0.5, 1))
+    }
+
+    func testOnlyMovingCarNeedsRepeatedTransformsInFullStream() {
+        var cars = Array(repeating: ActorMotion(), count: 48)
+        let scene = SceneMotion(originMoved: true, reset: false, interval: 0.1)
+        var changes = 0
+        for tick in 0..<100 {
+            for id in cars.indices {
+                let position = SIMD3<Float>(Float(id), 0, id == 0 ? Float(tick) : 0)
+                if cars[id].observe(position: position, time: Double(tick) / 10, scene: scene,
+                                    vehicle: true, heading: 0) { changes += 1 }
+            }
+        }
+        XCTAssertEqual(changes, 48 + 99)
+    }
+
+    func testVisibleWalkersHavePriorityOverHiddenPassengerSkins() throws {
+        let passengers = (1...7).map {
+            #"{"id":\#($0),"name":"P","x":2,"y":0,"vehicleID":9,"skin":\#($0)}"#
+        }.joined(separator: ",")
+        let json = #"""
+        {"nick":"Me","x":0,"y":0,"z":0,"skin":10,"spawned":true,"sequence":0,"messages":[],
+         "vehicles":[{"id":9,"model":431,"x":2,"y":0,"z":0,"angle":0}],
+         "nearby":[\#(passengers),{"id":8,"name":"A","x":9,"y":0,"skin":8},
+                   {"id":9,"name":"B","x":14,"y":0,"skin":9,"vehicleID":11}]}
+        """#
+        let stream = WorldStream(try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8)))
+        XCTAssertEqual(stream.peers.count, 9)
+        XCTAssertEqual(stream.markerCount, 9)
+        XCTAssertEqual(stream.models.count, 9)
+        for id in [8, 9, 10] { XCTAssertTrue(stream.models.contains(.pedestrian(id))) }
+        XCTAssertTrue(stream.models.contains(.vehicle(431)))
+    }
+
+    func testMeasuredFramesExcludePausesStillnessAndSeatChanges() throws {
+        var meter = MotionFrames()
+        func sample(_ x: Float, _ vehicle: Int?, _ t: Double, _ count: Int) {
+            for _ in 0..<count { meter.rendered() }
+            meter.observe(point: SIMD3(x, 0, 0), vehicle: vehicle, at: t)
+        }
+        sample(0, nil, 0, 0)
+        sample(1, nil, 0.5, 30)
+        XCTAssertNil(meter.walking.rate)
+        sample(1, nil, 1, 120)
+        sample(2, nil, 1.5, 28)
+        XCTAssertEqual(try XCTUnwrap(meter.walking.rate), 58)
+        sample(3, 5, 2, 70)
+        sample(5, 5, 2.5, 15)
+        sample(7, 5, 3, 15)
+        sample(100, 5, 3.5, 300)
+        meter.pause()
+        sample(101, 5, 4, 20)
+        sample(102, 5, 8, 80)
+        XCTAssertEqual(try XCTUnwrap(meter.riding.rate), 30)
+        XCTAssertEqual(meter.riding.seconds, 1)
+    }
+
+    private func trafficWorld(_ x: Double, walker: Double = -1.75, model: Int = 420,
+                              occupied: Bool = true, seated: Bool = false,
+                              world: Int = 0, observerY: Double = 0) throws -> WorldSnapshot {
+        let json = #"""
+        {"nick":"Driver_Test","x":0,"y":\#(observerY),"z":0,"spawned":true,"sequence":5,"messages":[],
+         "virtualWorld":\#(world),"interior":0,
+         "drive":{"vehicleID":1,"seat":0,"canControl":true,"canEnter":false},
+         "vehicles":[{"id":1,"model":420,"x":0,"y":\#(observerY),"z":0,"angle":0,"occupied":true},
+                     {"id":2,"model":\#(model),"x":\#(x),"y":5.5,"z":0,"angle":90,"occupied":\#(occupied)}],
+         "nearby":[{"id":42,"name":"Walker","x":\#(walker),"y":5,"z":0,"vehicleID":\#(seated ? "2" : "null")}]}
+        """#
+        return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+    }
+
+    func testCrossingTrafficUsesWorldVelocityAndTimeOfImpact() throws {
+        var traffic = RoadTraffic()
+        let old = try trafficWorld(8.4, walker: -2.35, observerY: -2)
+        let world = try trafficWorld(6)
+        let stream = WorldStream(world)
+        traffic.observe(old, stream: WorldStream(old), at: 1)
+        XCTAssertFalse(traffic.hasMotion)
+        traffic.observe(world, stream: stream, at: 1.2)
+        let car = try XCTUnwrap(stream.cars.first { $0.id == 2 })
+        let speed = traffic.velocity(of: car, at: 1.28)
+        XCTAssertEqual(speed.x, -12, accuracy: 0.001)
+        XCTAssertEqual(speed.y, 0)
+        let walker = world.nearby[0]
+        let foot = traffic.velocity(of: walker, at: 1.28)
+        XCTAssertEqual(foot.x, 3, accuracy: 0.001)
+        XCTAssertEqual(foot.y, 0)
+
+        let path = try XCTUnwrap(RoadPath(try XCTUnwrap(stream.currentCar), pedal: 1, speed: 10))
+        XCTAssertNil(path.gap(to: car))
+        let hit = try XCTUnwrap(path.gap(to: car, velocity: speed))
+        XCTAssertEqual(hit, 2.92, accuracy: 0.09)
+        XCTAssertLessThan(path.limitedPedal(1, gap: hit), 0.5)
+        XCTAssertNil(path.gap(to: roadCar(2, 6, 14, angle: 90), velocity: speed))
+        XCTAssertNil(path.gap(to: car, velocity: -speed))
+        XCTAssertNil(path.gap(to: walker))
+        XCTAssertNotNil(path.gap(to: walker, velocity: foot))
+        XCTAssertNil(path.gap(to: walker, velocity: -foot))
+        XCTAssertEqual(traffic.velocity(of: car, at: 1.60), .zero)
+    }
+
+    func testCrossingSedanClearsLaneAfterForecastBeforeEarliestArrival() throws {
+        let own = roadCar(1, 0, 0)
+        let path = try XCTUnwrap(RoadPath(own, pedal: 1, sampleInterval: 0.25, speed: 15))
+        for sign in [-1.0, 1.0] {
+            let velocity = SIMD2<Double>(-12 * sign, 0)
+            let clear = roadCar(2, 7 * sign, 19, angle: 90)
+            let near = roadCar(2, 7 * sign, 12, angle: 90)
+            XCTAssertNil(path.gap(to: clear, velocity: velocity))
+            let contact = try XCTUnwrap(path.gap(to: near, velocity: velocity))
+            XCTAssertLessThan(path.limitedPedal(1, gap: contact), 1)
+            // Grazing at the edge of the forecast must remain a contact.
+            let grazing = roadCar(2, 7 * sign, 17.1, angle: 90)
+            XCTAssertNotNil(path.gap(to: grazing, velocity: velocity))
+            // A vehicle entering the lane is not an outward crossing.
+            let entering = roadCar(2, 10 * sign, 19, angle: 90)
+            XCTAssertNotNil(path.gap(to: entering, velocity: velocity))
+        }
+        let lead = roadCar(2, 0, 15)
+        XCTAssertNotNil(path.gap(to: lead, velocity: SIMD2(0, 8)))
+        XCTAssertNotNil(path.gap(to: lead))
+    }
+
+    func testOvertakeCanCutInFromBehindOnEitherSide() throws {
+        for pedal in [1.0, -1.0] {
+            let path = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal, speed: 5))
+            for side in [-1.0, 1.0] {
+                let yaw = (pedal > 0 ? 45.0 : 135.0) * side
+                let other = roadCar(2, 6 * side, -pedal, angle: yaw)
+                let velocity = SIMD2(-10 * side, 10 * pedal)
+                // First contact at ~0.312 s. In reverse our speed is capped
+                // at 5 m/s, while forward travel includes acceleration.
+                let gap = try XCTUnwrap(path.gap(to: other, velocity: velocity))
+                XCTAssertEqual(gap, pedal > 0 ? 1.86 : 1.56, accuracy: 0.03)
+                XCTAssertLessThan(abs(path.limitedPedal(pedal, gap: gap)), 1)
+                XCTAssertNil(path.gap(to: other))
+                XCTAssertNil(path.gap(to: other, velocity: -velocity))
+                XCTAssertNil(path.gap(to: other, velocity: SIMD2(-10 * side, 2 * pedal)))
+                XCTAssertNil(path.gap(to: roadCar(2, 6 * side, -pedal, z: 4, angle: yaw), velocity: velocity))
+            }
+            let closing = SIMD2(0.0, 15 * pedal)
+            XCTAssertNil(path.gap(to: roadCar(2, 0, -6 * pedal), velocity: closing))
+            XCTAssertNil(path.gap(to: roadCar(2, 0, -2 * pedal), velocity: closing))
+            XCTAssertNil(path.gap(to: roadCar(2, 5, -pedal), velocity: closing))
+        }
+    }
+
+    func testDiagonalOncomingTrafficCanReachLaneBeforeClearingSideways() throws {
+        let own = roadCar(1, 0, 0)
+        let forward = try XCTUnwrap(RoadPath(own, pedal: 1, sampleInterval: 0.25, speed: 20))
+        let reverse = try XCTUnwrap(RoadPath(own, pedal: -1, sampleInterval: 0.25, speed: 5))
+        // At 750 ms the other car is already 0.5 m past our centreline.
+        // Projecting its sideways motion alone would incorrectly free the lane.
+        for sign in [-1.0, 1.0] {
+            let angle = atan2(6.0, 18.0) * 180 / Double.pi * sign
+            let front = roadCar(2, 4 * sign, 39.5, angle: 180 - angle)
+            let back = roadCar(2, 4 * sign, -23, angle: angle)
+            let hit = try XCTUnwrap(forward.gap(to: front, velocity: SIMD2(-6 * sign, -18)))
+            let rear = try XCTUnwrap(reverse.gap(to: back, velocity: SIMD2(-6 * sign, 18)))
+            XCTAssertLessThan(forward.limitedPedal(1, gap: hit), 1)
+            XCTAssertGreaterThan(reverse.limitedPedal(-1, gap: rear), -1)
+        }
+    }
+
+    func testDiagonalCornersCanMissWhenAxialProjectionsAlreadyOverlap() throws {
+        let own = roadCar(1, 0, 0)
+        let forward = try XCTUnwrap(RoadPath(own, pedal: 1, sampleInterval: 0.25, speed: 20))
+        let reverse = try XCTUnwrap(RoadPath(own, pedal: -1, sampleInterval: 0.25, speed: 5))
+        for sign in [-1.0, 1.0] {
+            let angle = atan2(6.0, 18.0) * 180 / Double.pi * sign
+            let front = roadCar(2, 4 * sign, 41.8, angle: 180 - angle)
+            let back = roadCar(2, 3.5 * sign, -23.75, angle: angle)
+            XCTAssertNil(forward.gap(to: front, velocity: SIMD2(-6 * sign, -18)))
+            XCTAssertNil(reverse.gap(to: back, velocity: SIMD2(-6 * sign, 18)))
+        }
+    }
+
+    func testReverseAndPedestrianClearanceOnStraight() throws {
+        let own = roadCar(1, 0, 0)
+        let reverse = try XCTUnwrap(RoadPath(own, pedal: -1, sampleInterval: 0.25, speed: 5))
+        let velocity = SIMD2<Double>(-12, 0)
+        XCTAssertNil(reverse.gap(to: roadCar(2, 7, -7.5, angle: 90), velocity: velocity))
+        XCTAssertNotNil(reverse.gap(to: roadCar(2, 7, -6.5, angle: 90), velocity: velocity))
+        let walker = NearbyPlayer(id: 5, name: "Peer", markerVisible: true, rgb: nil,
+                                  x: 1.3, y: 20, z: 0, heading: nil, skin: 1, vehicleID: nil, seat: nil)
+        let path = try XCTUnwrap(RoadPath(own, pedal: 1, speed: 15))
+        XCTAssertNil(path.gap(to: walker, velocity: SIMD2(-3, 0)))
+        XCTAssertNotNil(path.gap(to: walker, velocity: SIMD2(-1, 0)))
+    }
+
+    func testTrafficPredictionDropsOldOccupantsAndReusedIDs() throws {
+        var traffic = RoadTraffic()
+        func record(_ world: WorldSnapshot, _ time: Double) {
+            traffic.observe(world, stream: WorldStream(world), at: time)
+        }
+        let base = try trafficWorld(8.4, walker: -2.35)
+        let current = try trafficWorld(6)
+        let car = try XCTUnwrap(current.vehicles?.last)
+        record(base, 0)
+        record(current, 0.2)
+        record(current, 0.28)
+        XCTAssertEqual(traffic.velocity(of: car, at: 0.29).x, -12, accuracy: 0.001)
+        record(try trafficWorld(5, model: 431, seated: true), 0.4)
+        XCTAssertFalse(traffic.hasMotion)
+        record(try trafficWorld(4, occupied: false), 0.6)
+        XCTAssertFalse(traffic.hasMotion)
+        record(current, 0.8)
+        XCTAssertFalse(traffic.hasMotion)
+        record(try trafficWorld(5, walker: -2.35, world: 1), 1)
+        XCTAssertFalse(traffic.hasMotion)
+        record(current, 1.2)
+        record(try trafficWorld(50, walker: 10), 1.4)
+        XCTAssertFalse(traffic.hasMotion)
+        record(current, 2.5)
+        XCTAssertFalse(traffic.hasMotion)
+        record(try trafficWorld(5, walker: -1.5), 2.7)
+        XCTAssertTrue(traffic.hasMotion)
+        traffic.observe(nil, stream: WorldStream(), at: 2.8)
+        XCTAssertFalse(traffic.hasMotion)
+        record(base, 2.9)
+        XCTAssertFalse(traffic.hasMotion)
+    }
+
+    func testMovingTargetsRespectReverseTurnsAndVerticalSeparation() throws {
+        let reverse = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: -1, speed: 5))
+        let crossing = roadCar(3, 5, -5, angle: 90)
+        let velocity = SIMD2<Double>(-8, 0)
+        XCTAssertNil(reverse.gap(to: crossing))
+        XCTAssertNotNil(reverse.gap(to: crossing, velocity: velocity))
+        XCTAssertNil(reverse.gap(to: roadCar(3, 5, -5, z: 4, angle: 90), velocity: velocity))
+        XCTAssertNil(reverse.gap(to: roadCar(3, 5, 5, angle: 90), velocity: velocity))
+        let turn = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: 1, steer: 1, speed: 5))
+        let entering = roadCar(3, 6, 5, angle: 90)
+        XCTAssertNotNil(turn.gap(to: entering, velocity: velocity))
+        XCTAssertNil(turn.gap(to: entering, velocity: -velocity))
+    }
+
+    func testDuplicateTrafficUpdatesExpireWithoutMultiplyingVelocity() throws {
+        var traffic = RoadTraffic()
+        let a = try trafficWorld(6), b = try trafficWorld(5), c = try trafficWorld(2.5)
+        traffic.observe(a, stream: WorldStream(a), at: 0)
+        traffic.observe(b, stream: WorldStream(b), at: 0.1)
+        traffic.observe(b, stream: WorldStream(b), at: 0.3)
+        XCTAssertFalse(traffic.hasMotion)
+        traffic.observe(c, stream: WorldStream(c), at: 0.35)
+        let car = try XCTUnwrap(c.vehicles?.last)
+        XCTAssertEqual(traffic.velocity(of: car, at: 0.36).x, -10, accuracy: 0.001)
+    }
+
+    func testFrameMeterExcludesMenuTimeAndTracksGapsDuringMotion() throws {
+        var meter = MotionFrames()
+        for i in 0..<12 {
+            let time = Double(i)
+            meter.pause()
+            meter.observe(point: .zero, vehicle: nil, at: time, observedAt: time + 0.4)
+            for draw in 1...6 {
+                meter.rendered(at: time + 0.4 + Double(draw) / 60)
+                // A gesture or model refresh with the same packet is not a new sample.
+                meter.observe(point: .zero, vehicle: nil, at: time, observedAt: time + 0.48)
+            }
+            meter.observe(point: SIMD3(0, 0, 0.3), vehicle: nil, at: time + 0.5, observedAt: time + 0.5)
+        }
+        XCTAssertEqual(try XCTUnwrap(meter.walking.rate), 60, accuracy: 0.001)
+        XCTAssertEqual(meter.walking.seconds, 1.2, accuracy: 0.001)
+        XCTAssertEqual(meter.walking.longest, 1.0 / 60, accuracy: 0.00001)
+        meter.pause()
+        meter.observe(point: .zero, vehicle: 2, at: 14)
+        meter.rendered(at: 14.01)
+        meter.rendered(at: 14.11)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: 2, at: 14.15)
+        XCTAssertEqual(meter.riding.longest, 0.10, accuracy: 0.00001)
+        meter.rendered(at: 14.58)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: 2, at: 14.6)
+        XCTAssertEqual(meter.riding.longest, 0.10, accuracy: 0.00001)
+    }
+
+    func testRoadSpeedIgnoresReusePausesAndJumps() throws {
+        var meter = RoadSpeed()
+        meter.observe(roadCar(7, 0, 0), at: 0)
+        XCTAssertNil(meter.metresPerSecond)
+        meter.observe(roadCar(7, 0, 4), at: 0.2)
+        XCTAssertEqual(try XCTUnwrap(meter.metresPerSecond), 20, accuracy: 0.0001)
+        XCTAssertEqual(RoadPath.steering(-1, speed: meter.metresPerSecond), -0.65, accuracy: 0.0001)
+        XCTAssertEqual(RoadPath.steering(1, speed: 3), 1)
+        meter.observe(roadCar(7, 0, 4), at: 0.4)
+        XCTAssertEqual(meter.metresPerSecond, 0)
+        meter.observe(roadCar(7, 0, 5, model: 431), at: 0.6)
+        XCTAssertNil(meter.metresPerSecond)
+        meter.observe(roadCar(8, 0, 6, model: 431), at: 0.8)
+        XCTAssertNil(meter.metresPerSecond)
+        meter.observe(roadCar(8, 0, 100, model: 431), at: 1)
+        XCTAssertNil(meter.metresPerSecond)
+        meter.observe(roadCar(8, 0, 101, model: 431), at: 3)
+        XCTAssertNil(meter.metresPerSecond)
+    }
+
+    func testCabinRosterOmitsHiddenNamesAndUsesSeatOrder() throws {
+        let json = #"""
+        {"nick":"Me","x":0,"y":0,"z":0,"spawned":true,"sequence":0,"messages":[],
+         "drive":{"canEnter":false,"canControl":false,"vehicleID":9,"seat":1},
+         "vehicles":[{"id":9,"model":420,"x":4,"y":1,"z":0.5,"angle":0}],
+         "nearby":[{"id":1,"name":"Back","x":0,"y":0,"seat":2,"vehicleID":9},
+                   {"id":2,"name":"","x":1,"y":0,"seat":3,"vehicleID":9},
+                   {"id":3,"name":"Other","x":0,"y":0,"vehicleID":10},
+                   {"id":4,"name":"Driver","x":0,"y":0,"seat":0,"vehicleID":9},
+                   {"id":5,"name":"Far","x":140,"y":0,"seat":4,"vehicleID":9}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+        let stream = WorldStream(world)
+        XCTAssertEqual(stream.companions, ["Driver [4]", "Back [1]"])
+        XCTAssertEqual(stream.companionSummary, "Driver [4]  +1")
+        XCTAssertEqual(stream.observer(in: world), SIMD3(4, 1, 0.5))
+        XCTAssertEqual(world.x, 0)
+        let missing = json.replacingOccurrences(of: #""id":9,"model""#, with: #""id":12,"model""#)
+        let unloaded = try JSONDecoder().decode(WorldSnapshot.self, from: Data(missing.utf8))
+        XCTAssertEqual(WorldStream(unloaded).observer(in: unloaded), .zero)
+        XCTAssertNil(WorldStream(unloaded).companionSummary)
+        XCTAssertTrue(WorldStream().companions.isEmpty)
+    }
+
+    #if canImport(SceneKit)
+    func testBoardingLabelFollowsEligibilityAndStreamedRoof() throws {
+        let cars = (0..<48).map { _ in VehicleVisual(model: 420) }
+        var created = 0
+        func make() -> SCNNode {
+            created += 1
+            return SCNNode()
+        }
+        for _ in 0..<100 {
+            for car in cars { car.updateBoardingTarget(eligible: false, make: make) }
+        }
+        XCTAssertEqual(created, 0)
+        let car = cars[0]
+        for _ in 0..<10 { car.updateBoardingTarget(eligible: true, make: make) }
+        let label = try XCTUnwrap(car.boardingTarget)
+        XCTAssertEqual(created, 1)
+        XCTAssertTrue(label.parent === car.node)
+        XCTAssertEqual(label.simdPosition.y, 1.18, accuracy: 0.01)
+        let van = SCNNode(geometry: SCNBox(width: 2, height: 3.4, length: 7, chamferRadius: 0))
+        car.update(prototype: van, paint: VehiclePaint(nil, nil)) { SCNNode() }
+        XCTAssertTrue(car.boardingTarget === label)
+        XCTAssertEqual(label.simdPosition.y, 1.88, accuracy: 0.01)
+        car.updateBoardingTarget(eligible: false, make: make)
+        XCTAssertNil(label.parent)
+        XCTAssertNil(car.boardingTarget)
+        car.updateBoardingTarget(eligible: true, make: make)
+        XCTAssertEqual(created, 2)
+        XCTAssertEqual(try XCTUnwrap(car.boardingTarget).simdPosition.y, 1.88, accuracy: 0.01)
+    }
+
+    func testVehicleRoofIgnoresBoardingAndPassengerLabels() throws {
+        let car = VehicleVisual(model: 420)
+        let paint = VehiclePaint(nil, nil)
+        let name = SCNNode(geometry: SCNBox(width: 1, height: 1, length: 1, chamferRadius: 0))
+        name.simdPosition = SIMD3(0, 7, 0)
+        car.node.addChildNode(name)
+        let body = SCNNode(geometry: SCNBox(width: 2, height: 5, length: 2, chamferRadius: 0))
+        body.eulerAngles.x = -.pi / 2
+        body.simdPosition = SIMD3(0, 0.25, 0)
+        XCTAssertTrue(car.update(prototype: body, paint: paint) { SCNNode() })
+        XCTAssertEqual(car.roof, 1.25, accuracy: 0.01)
+        XCTAssertFalse(car.update(prototype: body, paint: paint) { SCNNode() })
+        let van = SCNNode(geometry: SCNBox(width: 2, height: 3.4, length: 7, chamferRadius: 0))
+        XCTAssertTrue(car.update(prototype: van, paint: paint) { SCNNode() })
+        XCTAssertEqual(car.roof, 1.7, accuracy: 0.01)
+    }
+    #endif
+
+    func testPassengerAnchorsShareCarWithoutRevealingFilteredPlayers() throws {
+        let json = #"""
+        {"nick":"Test_Driver","x":0,"y":0,"z":0,"spawned":true,"sequence":3,
+        "drive":{"vehicleID":8,"seat":0,"canControl":true,"canEnter":false},
+        "vehicles":[{"id":8,"model":420,"x":0,"y":0,"z":0,"angle":0},
+                    {"id":12,"model":431,"x":3,"y":8,"z":0.5,"angle":45}],
+        "nearby":[{"id":2,"name":"Two","x":0,"y":4,"seat":1,"vehicleID":12,"markerVisible":false},
+                  {"id":1,"name":"One","x":1,"y":7,"seat":0,"vehicleID":12},
+                  {"id":3,"name":"Far","x":200,"y":0,"vehicleID":12},
+                  {"id":4,"name":"Lost","x":2,"y":0,"vehicleID":13},
+                  {"id":5,"name":"Walk","x":0,"y":5}],"messages":[]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+        let stream = WorldStream(world)
+        XCTAssertEqual(stream.currentCar?.id, 8)
+        XCTAssertEqual(stream.markerCount, 3)
+        let riders = stream.peers.filter { $0.player.vehicleID == 12 }
+        XCTAssertEqual(riders.map { $0.labelRow }, [0, 1])
+        XCTAssertTrue(riders.allSatisfy { $0.point == stream.carPoints[12] })
+        XCTAssertEqual(stream.peers.first { $0.player.id == 4 }?.point.x, 2)
+        let path = try XCTUnwrap(RoadPath(try XCTUnwrap(stream.currentCar), pedal: 1))
+        XCTAssertNil(path.gap(to: riders[0].player))
+        XCTAssertEqual(try XCTUnwrap(path.gap(to: world.nearby[4])), 2.85, accuracy: 0.0001)
+    }
+
+    func testMovingObserverDoesNotSnapRoadTraffic() {
+        let shift = SIMD3<Float>(-12, 0, 0)
+        XCTAssertFalse(SceneMotion.jumped(from: .zero, to: shift, originShift: shift))
+        XCTAssertTrue(SceneMotion.jumped(from: .zero, to: .zero, originShift: shift))
+        XCTAssertFalse(SceneMotion.jumped(from: .zero, to: shift * 2, originShift: shift,
+                                          vehicle: true, elapsed: 0.25))
+        XCTAssertTrue(SceneMotion.jumped(from: .zero, to: shift * 6, vehicle: true, elapsed: 0.25))
+        XCTAssertTrue(SceneMotion.jumped(from: .zero, to: shift, vehicle: true, elapsed: 2))
+        let ride = SceneMotion(originMoved: true, reset: false, interval: 0.25, riding: true)
+        XCTAssertEqual(ride.mapDuration, 0.25)
+        XCTAssertEqual(ride.actorDuration(new: false, jump: false), ride.mapDuration)
+    }
+
+    func testVehicleSweepUsesHeadingAndOneClearance() throws {
+        let east = try XCTUnwrap(WalkIntent(x: 1, down: 0))
+        for angle in [0.0, 90.0, -90.0, 180.0] {
+            let bus = NearbyVehicle(id: 3, model: 431, color1: nil, color2: nil,
+                                    x: 0, y: 0, z: 12, angle: angle, occupied: true, health: nil)
+            let reach = abs(angle) == 90 ? 5.0 : 1.25
+            let hit = try XCTUnwrap(east.vehicleContact(bus, x: -reach - 0.9, y: 0, z: 12))
+            XCTAssertEqual(hit.distance, 0.9, accuracy: 1e-5)
+            let step = try XCTUnwrap(east.constrained { _ in hit })
+            XCTAssertEqual(step.probeLength, 0.9, accuracy: 1e-5)
+            XCTAssertNil(east.vehicleContact(bus, x: -reach - 0.9, y: 0, z: 16))
+            XCTAssertNil(east.vehicleContact(bus, x: reach + 0.1, y: 0, z: 12))
+            XCTAssertNil(east.constrained { $0.vehicleContact(bus, x: -reach - 0.1, y: 0, z: 12) })
+        }
+    }
+
+    func testExitBesideCarSlideAndTightCorner() throws {
+        let car = NearbyVehicle(id: 1, model: 411, color1: nil, color2: nil, x: 0, y: 0, z: 1,
+                                angle: 0, occupied: false, health: nil)
+        let diagonal = try XCTUnwrap(WalkIntent(x: 0.6, down: -0.8))
+        let along = try XCTUnwrap(diagonal.constrained { step in
+            step.vehicleContact(car, x: -1.05, y: 0, z: 1)
+        })
+        XCTAssertEqual(along.dx, 0, accuracy: 1e-6)
+        XCTAssertEqual(along.dy, 0.8, accuracy: 1e-6)
+        XCTAssertNil(diagonal.constrained { step in
+            if step == diagonal { return .init(distance: 0.2, normal: SIMD3(1, 0, 0)) }
+            return step.vehicleContact(car, x: 0, y: -2.05, z: 1)
+        })
+        let away = try XCTUnwrap(WalkIntent(x: -1, down: 0))
+        XCTAssertNil(away.vehicleContact(car, x: -0.8, y: 0, z: 1))
+        XCTAssertNil(away.vehicleContact(car, x: 2, y: 2.2, z: 1))
+        XCTAssertNotNil(away.vehicleContact(car, x: 2, y: 2.1, z: 1))
+    }
+
+    func testRestartDuringRiseAndFadeKeepsStrength() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, now: 0)
+        _ = gait.update(x: 0.4, y: 0, reset: false, now: 0.2)
+        let rise = gait.amplitude(at: 0.035)
+        XCTAssertGreaterThan(rise, 0)
+        XCTAssertLessThan(rise, 1)
+        _ = gait.update(x: 0.5, y: 0, reset: false, now: 0.235)
+        XCTAssertEqual(gait.amplitude(at: 0), rise, accuracy: 1e-7)
+        let resumed = 0.235 + gait.settleDelay + WalkingPhase.fadeDuration / 2
+        _ = gait.update(x: 0.6, y: 0, reset: false, now: resumed)
+        XCTAssertEqual(gait.amplitude(at: 0), 0.5, accuracy: 1e-7)
+        XCTAssertEqual(gait.amplitude(at: 0.1), 1)
+        XCTAssertEqual(gait.amplitude(at: gait.settleDelay + 0.2), 0)
+    }
+
+    func testStationaryPeerKeepsStairHeightWithoutTakingRayBudget() {
+        var track = GroundTrack()
+        var budget = 1
+        XCTAssertEqual(track.peerHeight(x: 1, y: 1, z: 14, budget: &budget) { _, _ in 12.8 }, 13.8)
+        XCTAssertEqual(budget, 0)
+        budget = 3
+        for _ in 0..<20 {
+            XCTAssertEqual(track.peerHeight(x: 1, y: 1, z: 14, budget: &budget) { _, _ in
+                XCTFail("Stationary peer repeated a floor probe")
+                return nil
+            }, 13.8)
+        }
+        XCTAssertEqual(budget, 3)
+        budget = 0
+        XCTAssertEqual(track.peerHeight(x: 1.1, y: 1, z: 14, budget: &budget) { _, _ in nil }, 13.8)
+        XCTAssertEqual(track.peerHeight(x: 4, y: 1, z: 14, budget: &budget) { _, _ in nil }, 14)
+    }
+
+    func testStairFlightAndCameraRedraws() {
+        var track = GroundTrack()
+        var probes = 0
+        for i in Array(0...12) + Array((0...11).reversed()) {
+            let expected = 14.0 - Double(i) * 0.18
+            for _ in 0..<20 {
+                let height = track.resolve(x: Double(i) * 0.28, y: 1, z: 14) { center, reach in
+                    probes += 1
+                    XCTAssertLessThanOrEqual(abs(expected - 1 - center), reach)
+                    return expected - 1
+                }
+                XCTAssertEqual(height, expected, accuracy: 1e-6)
+            }
+        }
+        XCTAssertEqual(probes, 25)
+    }
+
+    func testGroundRejectsRailsDropsAndResetsAfterTeleport() {
+        var track = GroundTrack()
+        XCTAssertTrue(GroundTrack.walkable(normal: SIMD3(0, 0.2, 0.9)))
+        XCTAssertFalse(GroundTrack.walkable(normal: SIMD3(1, 0, 0.1)))
+        XCTAssertFalse(GroundTrack.walkable(normal: .zero))
+        XCTAssertEqual(track.resolve(x: 0, y: 0, z: 10) { _, _ in 9.2 }, 10.2)
+        XCTAssertEqual(track.resolve(x: 0.1, y: 0, z: 10) { _, _ in 6 }, 10.2)
+        XCTAssertEqual(track.resolve(x: 0.7, y: 0, z: 10) { _, _ in nil }, 10)
+        XCTAssertEqual(track.resolve(x: 30, y: 0, z: 19) { _, _ in 9 }, 19)
+    }
+
+    func testStepFollowsInclineWithoutRunningOnVerticalCorrection() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, elevation: 3, now: 0)
+        _ = gait.update(x: 0.3, y: 0, reset: false, elevation: 3.18, now: 0.2)
+        XCTAssertEqual(gait.advance, hypot(0.3, 0.18) / 1.24, accuracy: 0.00001)
+        XCTAssertEqual(gait.runBlend, 0)
+        XCTAssertNil(gait.update(x: 0.3, y: 0, reset: false, elevation: 3, now: 0.4))
+    }
+
+    func testSceneCadenceIgnoresRedrawsAndRecoversAfterPause() {
+        var clock = SceneCadence()
+        clock.observe(1, reset: true)
+        clock.observe(1.25, reset: false)
+        XCTAssertEqual(clock.interval, 0.25)
+        clock.observe(1.55, reset: false)
+        for _ in 0..<120 { clock.observe(1.55, reset: false) }
+        XCTAssertEqual(clock.interval, 0.275, accuracy: 0.00001)
+        clock.observe(2.05, reset: false)
+        XCTAssertLessThan(clock.interval, 0.32)
+        clock.observe(4, reset: false)
+        XCTAssertEqual(clock.interval, 0.25)
+        clock.observe(4.1, reset: false)
+        XCTAssertLessThan(clock.interval, 0.20)
+        clock.observe(4.2, reset: true)
+        XCTAssertEqual(clock.interval, 0.25)
+    }
+
+    func testStrideTracksTravelAndMovingOriginKeepsVehiclesAligned() {
+        let idle = SceneMotion(originMoved: false, reset: false, interval: 0.28)
+        let travel = idle.actorDuration(new: false, jump: false)
+        XCTAssertEqual(travel, 0.28)
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, now: 1)
+        _ = gait.update(x: 0.45, y: 0, reset: false, travelTime: travel, now: 1.25)
+        XCTAssertEqual(gait.duration, travel)
+        XCTAssertGreaterThan(gait.settleDelay, travel)
+        let moving = SceneMotion(originMoved: true, reset: false, interval: 0.28)
+        XCTAssertEqual(moving.actorDuration(new: false, jump: false), moving.mapDuration)
+        XCTAssertEqual(moving.mapDuration, 0.16)
+        XCTAssertEqual(idle.actorDuration(new: false, jump: true), 0)
+        XCTAssertEqual(idle.actorDuration(new: false, jump: false, boarding: true), 0)
+    }
+
+    func testPeerPollingCountsLatencyAndDoesNotBurstAfterSlowReplies() {
+        var clock = WorldPollClock()
+        XCTAssertTrue(clock.due(interval: 0.25, now: 0))
+        clock.record(start: 10, end: 10.12, accepted: true)
+        XCTAssertFalse(clock.due(interval: 0.25, now: 10.24))
+        XCTAssertTrue(clock.due(interval: 0.25, now: 10.25))
+        clock.record(start: 11, end: 11.6, accepted: true)
+        XCTAssertFalse(clock.due(interval: 0.25, now: 11.61))
+        XCTAssertTrue(clock.due(interval: 0.25, now: 11.65))
+        clock.record(start: 12, end: 12.2, accepted: false)
+        XCTAssertFalse(clock.due(interval: 0.25, now: 12.3))
+        XCTAssertTrue(clock.due(interval: 0.25, now: 12.46))
+        XCTAssertFalse(clock.due(interval: 1, now: 13.1))
+    }
+
+    func testPeerPrioritySurvivesReorderAndFiltersRadarSeparately() throws {
+        func sample(_ peers: [String]) throws -> WorldStream {
+            let json = """
+            {"nick":"Me_Player","x":0,"y":0,"z":0,"sequence":5,"spawned":true,
+             "skin":99,"messages":[],"nearby":[\(peers.joined(separator: ","))]}
+            """
+            return WorldStream(try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8)))
+        }
+        let rows = (1...10).map { id in
+            "{\"id\":\(id),\"name\":\"Player_\(id)\",\"x\":\(id),\"y\":0,\"skin\":\(id),\"markerVisible\":\(id != 2)}"
+        }
+        let far = #"{"id":11,"name":"Far","x":0,"y":0,"z":90,"skin":11}"#
+        let stream = try sample(Array(rows.reversed()) + [rows[1], far])
+        XCTAssertEqual(stream.peers.compactMap { $0.player.id }, Array(1...10))
+        XCTAssertEqual(stream.peerKeys.count, 10)
+        XCTAssertEqual(stream.markerCount, 9)
+        XCTAssertEqual(stream.models, [1,2,3,4,5,6,7,99].map(StreamedModel.pedestrian))
+        XCTAssertEqual(stream.models, try sample(rows).models)
+        XCTAssertTrue(WorldStream().peers.isEmpty)
+    }
+
+    func testFastChatFlickWaitsForScrollButIgnoresKeyboardResize() {
+        var window = ChatWindow()
+        let rows = [ChatLine("Первая"), ChatLine("Последняя")]
+        window.drag(vertical: 34, horizontal: 5)
+        window.scrolled(gap: 9, scrollable: true, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+        window.scrolled(gap: 70, scrollable: true, rows: rows)
+        XCTAssertTrue(window.readingHistory)
+        window.scrolled(gap: 1, scrollable: true, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+        window.drag(vertical: 34, horizontal: 5)
+        window.layoutChanged()
+        window.scrolled(gap: 90, scrollable: true, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+        window.drag(vertical: 5, horizontal: 34)
+        window.scrolled(gap: 70, scrollable: true, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+        window.drag(vertical: 34, horizontal: 5)
+        window.scrolled(gap: 70, scrollable: false, rows: rows)
+        XCTAssertFalse(window.readingHistory)
+    }
+
+    func testReadingChatSurvivesRollingHistoryAndReturnsToLatest() {
+        let initial = (1...24).map { ChatLine("Строка \($0)") }
+        let updated = Array(initial.dropFirst(2)) + [ChatLine("Повтор"), ChatLine("Повтор")]
+        for limit in [10, 15, 20] {
+            var window = ChatWindow()
+            let visible = window.rows(initial, limit: limit)
+            XCTAssertEqual(visible.count, limit)
+            XCTAssertEqual(visible.last?.plain, "Строка 24")
+            window.pin(visible)
+            XCTAssertFalse(window.hasUpdates(initial, limit: limit))
+            window.pin(updated)
+            XCTAssertEqual(window.rows(updated, limit: limit), visible)
+            XCTAssertTrue(window.hasUpdates(updated, limit: limit))
+            window.follow()
+            XCTAssertFalse(window.readingHistory)
+            XCTAssertFalse(window.hasUpdates(updated, limit: limit))
+            XCTAssertEqual(window.rows(updated, limit: limit), Array(updated.suffix(limit)))
+        }
+    }
+
+    func testChatStyleCompatibilityAndNicknameBoundary() throws {
+        let messages = ["Тест{00ff00}!", "Иван: Привет: мир", "Без цвета"]
+        let base: [String: Any] = ["nick": "Ivan_Petrov", "spawned": true, "sequence": 1,
+                                   "x": 1, "y": 2, "z": 3, "nearby": [], "messages": messages]
+        func history(_ styles: [Any]?) throws -> [ChatLine] {
+            var payload = base
+            payload["messageStyles"] = styles
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            return try JSONDecoder().decode(WorldSnapshot.self, from: data).chatHistory
+        }
+        let legacy = try history(nil)
+        let orange: [String: Any] = ["rgb": 0xff8000, "nickOnly": false]
+        let blue: [String: Any] = ["rgb": 0x0000ff, "nickOnly": true]
+        XCTAssertEqual(try history([orange]), legacy)
+        let current = try history([orange, blue, NSNull()])
+        XCTAssertEqual(current.map(\.plain), legacy.map(\.plain))
+        guard current.count == 3 else { return XCTFail("Пропали сообщения") }
+        XCTAssertEqual(current[0].runs, [.init(text: "Тест", rgb: 0xff8000), .init(text: "!", rgb: 0x00ff00)])
+        XCTAssertEqual(current[1].runs, [.init(text: "Иван", rgb: 255), .init(text: ": Привет: мир", rgb: nil)])
+        XCTAssertEqual(current[2], ChatLine("Без цвета"))
+    }
+
+    func testInlineChatColorsPreserveTextAndResetBetweenMessages() {
+        let line = ChatLine("Иван: {Ff8000}Привет{ffffff}{00FF00} мир!{123456}")
+        XCTAssertEqual(line.plain, "Иван: Привет мир!")
+        XCTAssertEqual(line.runs, [
+            .init(text: "Иван: ", rgb: nil),
+            .init(text: "Привет", rgb: 0xff8000),
+            .init(text: " мир!", rgb: 0x00ff00)
+        ])
+        XCTAssertTrue(ChatLine("{ffffff}").runs.isEmpty)
+        XCTAssertTrue(ChatLine("").runs.isEmpty)
+        let invalid = "{+12345} {123} {AABBCCDD} {abcdeG} {00000"
+        XCTAssertEqual(ChatLine(invalid).runs, [.init(text: invalid, rgb: nil)])
+        XCTAssertEqual(ChatLine("ё{000000}🌍").runs.last, .init(text: "🌍", rgb: 0))
+    }
+
+    func testUnconfirmedChatRequiresExplicitRetryForSameDraft() {
+        var delivery = ChatDelivery()
+        let sent = ChatAttempt(UUID(), "/gps"), changed = ChatAttempt(UUID(), "/stats")
+        XCTAssertTrue(delivery.permits(sent, confirmation: nil))
+        delivery.lostReply(for: sent)
+        XCTAssertFalse(delivery.permits(sent, confirmation: nil))
+        XCTAssertTrue(delivery.permits(sent, confirmation: sent.revision))
+        XCTAssertFalse(delivery.permits(changed, confirmation: sent.revision))
+        XCTAssertTrue(delivery.permits(changed, confirmation: nil))
+        delivery.accepted(changed)
+        XCTAssertTrue(delivery.needsConfirmation(for: sent))
+        delivery.accepted(sent)
+        XCTAssertFalse(delivery.permits(sent, confirmation: sent.revision))
+        XCTAssertFalse(delivery.needsConfirmation(for: sent))
+    }
+
+    func testBastionSymbolKeyboardCoversAndroidKeysInBothLanguages() {
+        var draft = ChatComposition()
+        for russian in [true, false] {
+            draft.russian = russian
+            let letters = draft.keyboardRows
+            draft.symbols = true
+            let keys = draft.keyboardRows.joined()
+            // Period, comma, slash and space stay on the bottom bar.
+            XCTAssertEqual(Set(keys), Set("1234567890@#$%\"*()-_:;+=<>[]?!&'"))
+            XCTAssertEqual(keys.count, Set(keys).count)
+            draft.symbols = false
+            XCTAssertEqual(draft.keyboardRows, letters)
+        }
+    }
+
+    func testRetypedMessageStillNeedsFreshConfirmationAfterLostReply() {
+        var draft = ChatComposition()
+        var delivery = ChatDelivery()
+        draft.text = "/me Ёж"
+        let first = draft.attempt
+        delivery.lostReply(for: first)
+        draft.text = "/gps"
+        XCTAssertTrue(delivery.permits(draft.attempt, confirmation: nil))
+        delivery.lostReply(for: draft.attempt)
+        draft.text = "  /me Е\u{308}ж  "
+        XCTAssertFalse(draft.acknowledge(first.revision))
+        XCTAssertFalse(delivery.permits(draft.attempt, confirmation: nil))
+        XCTAssertFalse(delivery.permits(draft.attempt, confirmation: first.revision))
+        XCTAssertTrue(delivery.permits(draft.attempt, confirmation: draft.revision))
+        delivery.accepted(draft.attempt)
+        XCTAssertFalse(delivery.needsConfirmation(for: first))
+        draft.text = "/gps"
+        XCTAssertTrue(delivery.needsConfirmation(for: draft.attempt))
+        draft.text = " "
+        XCTAssertFalse(delivery.permits(draft.attempt, confirmation: nil))
+    }
+
+    func testChatDistinguishesMissingReplyFromRejection() {
+        XCTAssertTrue(ChatDelivery.ambiguous(URLError(.networkConnectionLost)))
+        XCTAssertTrue(ChatDelivery.ambiguous(URLError(.timedOut)))
+        for code in [400, 401, 403, 409, 429, 408, 500, 502, 504] {
+            let error = GameFailure(code: code, text: "", reason: nil)
+            XCTAssertEqual(ChatDelivery.ambiguous(error), code == 408 || code >= 500)
+        }
+    }
+
+    func testChatEditsAtCaretAndKeepsRevisionWhenOnlyMoving() {
+        var draft = ChatComposition()
+        draft.text = "/gs"
+        let before = draft.revision
+        draft.russian = false
+        draft.moveCursor(left: true)
+        XCTAssertEqual(draft.revision, before)
+        XCTAssertEqual(draft.selection, NSRange(location: 2, length: 0))
+        draft.replaceSelection(with: "p")
+        XCTAssertEqual(draft.text, "/gps")
+        XCTAssertFalse(draft.acknowledge(before))
+        draft.eraseBackward()
+        XCTAssertEqual(draft.text, "/gs")
+        draft.moveCursor(left: false)
+        draft.moveCursor(left: false)
+        XCTAssertEqual(draft.selection, NSRange(location: 3, length: 0))
+        draft.select(NSRange(location: 1, length: 2))
+        draft.replaceSelection(with: "help")
+        XCTAssertEqual(draft.text, "/help")
+        XCTAssertEqual(draft.selection, NSRange(location: 5, length: 0))
+        draft.select(NSRange(location: 1, length: 4))
+        draft.eraseBackward()
+        XCTAssertEqual(draft.text, "/")
+        XCTAssertEqual(draft.suggestions, RoleplayShortcut.allCases)
+        let revision = draft.revision
+        draft.moveCursor(left: true)
+        draft.eraseBackward()
+        XCTAssertEqual(draft.revision, revision)
+        XCTAssertEqual(draft.text, "/")
+        XCTAssertTrue(draft.acknowledge(revision))
+        XCTAssertFalse(draft.russian)
+        XCTAssertEqual(draft.selection, NSRange(location: 0, length: 0))
+    }
+
+    func testChatCursorUsesWholeCharactersWithUTF16Selection() {
+        var draft = ChatComposition()
+        draft.text = "Ае\u{308}🚗Б"
+        draft.moveCursor(left: true)
+        XCTAssertEqual(draft.selection.location, 5)
+        draft.select(NSRange(location: 2, length: 0))
+        XCTAssertEqual(draft.selection.location, 5)
+        draft.select(NSRange(location: 4, length: 0))
+        XCTAssertEqual(draft.selection.location, 5)
+        draft.eraseBackward()
+        XCTAssertEqual(draft.text, "АёБ")
+        XCTAssertEqual(draft.selection.location, 3)
+        draft.eraseBackward()
+        XCTAssertEqual(draft.text, "АБ")
+        draft.replaceSelection(with: "ё")
+        XCTAssertEqual(draft.text, "АёБ")
+        draft.select(NSRange(location: 0, length: 2))
+        draft.moveCursor(left: false)
+        XCTAssertEqual(draft.selection, NSRange(location: 2, length: 0))
+    }
+
+    func testSentChatRecallRestoresDraftAndSelectedCyrillicText() {
+        var history = SentChatHistory()
+        history.record("На вокзале")
+        history.record("/gps")
+        var draft = ChatComposition()
+        draft.text = "Привет, мир"
+        draft.select(NSRange(location: 8, length: 3))
+        let original = draft.revision
+        draft.older(history)
+        XCTAssertEqual(draft.text, "/gps")
+        history.record("Ответ пришёл позднее")
+        draft.older(history)
+        XCTAssertEqual(draft.text, "На вокзале")
+        XCTAssertFalse(draft.canRecallOlder(history))
+        draft.newer()
+        XCTAssertEqual(draft.text, "/gps")
+        draft.newer()
+        XCTAssertFalse(draft.browsing)
+        XCTAssertFalse(draft.acknowledge(original))
+        XCTAssertEqual(draft.selection, NSRange(location: 8, length: 3))
+        draft.replaceSelection(with: "друг")
+        XCTAssertEqual(draft.text, "Привет, друг")
+        draft.older(history)
+        draft.replaceSelection(with: "!")
+        draft.newer()
+        XCTAssertEqual(draft.text, "Ответ пришёл позднее!")
+        XCTAssertEqual(history.messages.first, "Ответ пришёл позднее")
+    }
+
+    func testSentHistoryBoundsAndExcludesSensitiveCommands() {
+        var history = SentChatHistory()
+        for index in 0..<12 { history.record("Строка " + String(index)) }
+        history.record("  Строка 11 ")
+        for text in [" /login test", "/password", "/gps 123", "/unknown", "", "🚗"] {
+            history.record(text)
+        }
+        XCTAssertEqual(history.messages.count, 10)
+        XCTAssertEqual(history.messages.last, "Строка 2")
+        XCTAssertEqual(history.messages.first, "Строка 11")
+        history.record("/GPS")
+        XCTAssertEqual(history.messages.first, "/GPS")
+        XCTAssertEqual(history.messages.count, 10)
+    }
+
+    func testDelayedAckDoesNotOwnReopenedChat() {
+        var draft = ChatComposition()
+        draft.opened()
+        draft.text = "У вокзала"
+        let submitted = draft.revision
+        let previous = draft.presentation
+        draft.opened()
+        XCTAssertTrue(draft.acknowledge(submitted))
+        XCTAssertTrue(draft.text.isEmpty)
+        XCTAssertNotEqual(previous, draft.presentation)
+    }
+
+    func testChatAcknowledgementOnlyClearsSubmittedRevision() {
+        var chat = ChatComposition()
+        chat.text = "Привет"
+        let submitted = chat.revision
+        chat.text = ""
+        chat.text = "Привет"
+        XCTAssertFalse(chat.acknowledge(submitted))
+        XCTAssertEqual(chat.text, "Привет")
+        let current = chat.revision
+        XCTAssertTrue(chat.acknowledge(current))
+        XCTAssertEqual(chat.text, "")
+        XCTAssertFalse(chat.acknowledge(current))
+    }
+
+    func testChatCompletionPreservesArgumentsAndOrdinaryText() {
+        var chat = ChatComposition()
+        chat.text = "/"
+        XCTAssertEqual(chat.suggestions, RoleplayShortcut.allCases)
+        chat.text = "/GP"
+        XCTAssertEqual(chat.suggestions, [.gps])
+        for option in [RoleplayShortcut.jobs, .skills, .rules, .time] {
+            chat.text = String(option.rawValue.dropLast()).uppercased()
+            XCTAssertEqual(chat.suggestions, [option])
+            chat.text = option.rawValue
+            XCTAssertTrue(chat.suggestions.isEmpty)
+        }
+        for value in ["", "текст /g", "/gps", "/gps 12", "/pas ", "/неизвестно", "/help\n"] {
+            chat.text = value
+            XCTAssertTrue(chat.suggestions.isEmpty)
+            XCTAssertEqual(chat.text, value)
+        }
+    }
+
+    func testChatUsesServerAlphabetAndNormalizesRussianInput() {
+        let full = String(repeating: "ё", count: 128)
+        let input = ChatRequest.Draft("  " + String(repeating: "е\u{308}", count: 128) + "  ")
+        XCTAssertEqual(input.count, 128)
+        XCTAssertEqual(input.message?.unicodeScalars.count, 128)
+        XCTAssertEqual(input.message, full)
+        XCTAssertNil(input.warning)
+        XCTAssertNil(ChatRequest.message(full + "я"))
+        for value in ["/gps", "/me Привет, Ёж!", "№1 — «Тест» …", "Ґґ Іі Її Єє Ўў"] {
+            XCTAssertEqual(ChatRequest.message(value), value)
+        }
+        for value in ["Привет🙂", "а\nб", "а\tб", "а\u{200B}б", "\u{fffd}", "漢"] {
+            let invalid = ChatRequest.Draft(value)
+            XCTAssertNil(invalid.message)
+            XCTAssertNotNil(invalid.warning)
+        }
+        XCTAssertNil(ChatRequest.Draft("  ").warning)
+        XCTAssertEqual((0...0xffff).compactMap { Unicode.Scalar($0) }.filter(ChatRequest.supports).count, 222)
+    }
+
+    func testHeldStickUsesCurrentFreeCameraBeforeWallProbe() throws {
+        let stick = try XCTUnwrap(WalkIntent(x: 0, down: -0.75))
+        let cases: [(Double, Double, Double, Double)] = [
+            (1, 0, 0, 0.75), (0, -1, -0.75, 0), (-1, 0, 0, -0.75), (0, 2, 0.75, 0)
+        ]
+        for (x, z, east, north) in cases {
+            let step = try XCTUnwrap(stick.projected(rightX: x, rightZ: z))
+            XCTAssertEqual(step.dx, east, accuracy: 1e-8)
+            XCTAssertEqual(step.dy, north, accuracy: 1e-8)
+            XCTAssertEqual(step.probeLength, stick.probeLength, accuracy: 1e-8)
+            XCTAssertNil(step.approachingWall(at: 0.2))
+        }
+        let strafe = try XCTUnwrap(WalkIntent(x: 1, down: 0)?.projected(rightX: 0, rightZ: -1))
+        XCTAssertEqual(strafe.dy, 1, accuracy: 1e-8)
+        XCTAssertNil(stick.projected(rightX: .nan, rightZ: 1))
+        XCTAssertNil(stick.projected(rightX: 0, rightZ: 0))
+    }
+
+    func testStrideTracksTravelAndIgnoresCameraRefresh() {
+        var gait = WalkingPhase()
+        XCTAssertEqual(gait.update(x: 0, y: 0, reset: false, now: 0), .stand)
+        XCTAssertEqual(gait.update(x: 0.62, y: 0, reset: false, now: 0.5), .step(0.5))
+        XCTAssertNil(gait.update(x: 0.62, y: 0, reset: false))
+        XCTAssertEqual(gait.update(x: 0.62, y: -0.62, reset: false, now: 1), .step(0))
+        XCTAssertEqual(gait.update(x: 1, y: 0, reset: true), .stand)
+        XCTAssertEqual(gait.update(x: 20, y: 0, reset: false), .stand)
+        XCTAssertEqual(gait.update(x: .nan, y: 0, reset: false), .stand)
+    }
+
+    func testRunningUsesMotionTimeAndResetsInVehicles() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: false, now: 0)
+        _ = gait.update(x: 0.2, y: 0, reset: false, now: 0.2)
+        XCTAssertEqual(gait.runBlend, 0)
+        XCTAssertNil(gait.update(x: 0.2, y: 0, reset: false, now: 0.39))
+        _ = gait.update(x: 0.8, y: 0, reset: false, now: 0.4)
+        XCTAssertEqual(gait.runBlend, 1, accuracy: 1e-8)
+        XCTAssertEqual(gait.advance, 0.3, accuracy: 1e-8)
+        _ = gait.update(x: 0.9, y: 0, reset: false, now: 0.5)
+        XCTAssertEqual(gait.runBlend, 0.5, accuracy: 1e-8)
+        XCTAssertEqual(gait.update(x: 1, y: 0, reset: true, now: 0.6), .stand)
+        XCTAssertEqual(gait.runBlend, 0)
+        _ = gait.update(x: 3, y: 0, reset: false, now: 1.4)
+        XCTAssertEqual(gait.runBlend, 0)
+    }
+
+    func testBoardingOnlyOnConfirmedVehicleChange() throws {
+        var state = BoardingState()
+        XCTAssertNil(state.update(x: 2, y: 1, z: 3, vehicle: nil, visible: false, reset: false))
+        let entry = try XCTUnwrap(state.update(x: 1, y: 2, z: 3.2, vehicle: 7, visible: true, reset: false))
+        XCTAssertTrue(entry.entering)
+        XCTAssertEqual(entry.east, 1)
+        XCTAssertEqual(entry.south, 1)
+        XCTAssertEqual(entry.up, -0.2, accuracy: 1e-8)
+        XCTAssertNil(state.update(x: 1, y: 2, z: 3.2, vehicle: 7, visible: true, reset: false))
+        let exit = try XCTUnwrap(state.update(x: 2, y: 1, z: 3, vehicle: nil, visible: false, reset: false))
+        XCTAssertFalse(exit.entering)
+        XCTAssertEqual(exit.east, -entry.east)
+        XCTAssertEqual(exit.south, -entry.south)
+        XCTAssertEqual(WalkingPhase.weight(16, phase: 0, runBlend: 1), 0)
+    }
+
+    func testBoardingSkipsStreamingTeleportAndSceneChanges() {
+        var state = BoardingState()
+        XCTAssertNil(state.update(x: 0, y: 0, z: 0, vehicle: nil, visible: false, reset: false))
+        XCTAssertNil(state.update(x: 0, y: 0, z: 0, vehicle: 5, visible: false, reset: false))
+        XCTAssertNil(state.update(x: 0, y: 0, z: 0, vehicle: 5, visible: true, reset: false))
+        XCTAssertNil(state.update(x: 0, y: 0, z: 0, vehicle: 6, visible: true, reset: false))
+        XCTAssertNil(state.update(x: 12, y: 0, z: 0, vehicle: nil, visible: false, reset: false))
+        XCTAssertNil(state.update(x: 12, y: 0, z: 0, vehicle: 7, visible: true, reset: true))
+        XCTAssertNil(state.update(x: 12, y: 0, z: 2, vehicle: nil, visible: false, reset: false))
+    }
+
+    func testPassengerTransferAndLateVehicleChangeAnchorWithoutDoorAnimation() throws {
+        var state = BoardingState()
+        func sample(_ id: Int?, _ x: Double, visible: Bool = true) -> BoardingState.Step? {
+            state.update(x: x, y: 1, z: 2, vehicle: id, visible: visible, reset: false)
+        }
+        XCTAssertNil(sample(8, 1))
+        XCTAssertTrue(state.anchorChanged)
+        XCTAssertNil(sample(8, 4))
+        XCTAssertFalse(state.anchorChanged)
+        XCTAssertNil(sample(9, 30))
+        XCTAssertTrue(state.anchorChanged)
+        XCTAssertNil(sample(9, 30))
+        XCTAssertFalse(state.anchorChanged)
+        XCTAssertNil(sample(9, 29, visible: false))
+        XCTAssertTrue(state.anchorChanged)
+        XCTAssertNil(sample(9, 35))
+        XCTAssertTrue(state.anchorChanged)
+        let exit = try XCTUnwrap(sample(nil, 36, visible: false))
+        XCTAssertEqual(exit.east, -1)
+        XCTAssertTrue(state.anchorChanged)
+        XCTAssertNil(sample(nil, 36, visible: false))
+        XCTAssertFalse(state.anchorChanged)
+        XCTAssertNil(sample(9, 60))
+        XCTAssertTrue(state.anchorChanged)
+    }
+
+    func testStandingPedestrianKeepsPoseButCanTurnWithoutStepping() {
+        var track = ActorMotion()
+        let scene = SceneMotion(originMoved: false, reset: false, interval: 0.15)
+        func sample(_ position: SIMD3<Float>, _ heading: Float, _ time: Double) -> Bool {
+            track.observe(position: position, time: time, scene: scene, vehicle: false, heading: heading)
+        }
+        XCTAssertTrue(sample(.zero, 0, 0))
+        XCTAssertFalse(sample(.zero, 0, 0.1))
+        XCTAssertTrue(sample(.zero, 1, 0.2))
+        XCTAssertFalse(sample(.zero, 1, 0.25))
+        XCTAssertTrue(sample(SIMD3(1, 0, 0), 1, 0.3))
+        XCTAssertEqual(track.duration, 0.3, accuracy: 0.00001)
+    }
+
+    func testPassengerExitDoesNotAnimateDoorOffset() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: false, now: 0)
+        _ = gait.update(x: 0.6, y: 0, reset: false, now: 0.2)
+        XCTAssertEqual(gait.update(x: 1, y: 0, reset: false, inVehicle: true, now: 0.4), .stand)
+        XCTAssertNil(gait.update(x: 10, y: 0, reset: false, inVehicle: true, now: 0.6))
+        XCTAssertEqual(gait.update(x: 11.5, y: 0, reset: false, now: 0.8), .stand)
+        XCTAssertEqual(gait.runBlend, 0)
+        XCTAssertNotNil(gait.update(x: 12.12, y: 0, reset: false, now: 1.3))
+        XCTAssertEqual(gait.sample(fraction: 1).phase, 0.5, accuracy: 1e-8)
+    }
+
+    func testSparseSnapshotsTraverseWholeStepAndBlendGaits() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: false, now: 0)
+        _ = gait.update(x: 1.2, y: 0, reset: false, now: 0.4)
+        XCTAssertEqual(gait.sample(fraction: 0).phase, 0, accuracy: 1e-8)
+        XCTAssertEqual(gait.sample(fraction: 0.5).phase, 0.3, accuracy: 1e-8)
+        XCTAssertEqual(gait.sample(fraction: 0.5).blend, 0.5, accuracy: 1e-8)
+        XCTAssertGreaterThan(gait.settleDelay, 0.4)
+        _ = gait.update(x: 2.4, y: 0, reset: false, now: 0.8)
+        XCTAssertEqual(gait.sample(fraction: 0).phase, 0.6, accuracy: 1e-8)
+        XCTAssertEqual(gait.sample(fraction: 1).phase, 0.2, accuracy: 1e-8)
+    }
+
+    func testInterruptedRunResumesFromDisplayedPose() {
+        var gait = WalkingPhase()
+        _ = gait.update(x: 0, y: 0, reset: true, now: 0)
+        _ = gait.update(x: 0.6, y: 0, reset: false, travelTime: 0.25, now: 0.2)
+        XCTAssertEqual(gait.amplitude(at: 0), 0)
+        XCTAssertEqual(gait.amplitude(at: 0.09), 1)
+        let visible = gait.sample(fraction: 0.4)
+        _ = gait.update(x: 0.7, y: 0, reset: false, travelTime: 0.2, now: 0.3)
+        XCTAssertEqual(gait.sample(fraction: 0).phase, visible.phase, accuracy: 1e-8)
+        XCTAssertEqual(gait.sample(fraction: 0).blend, visible.blend, accuracy: 1e-8)
+        XCTAssertEqual(gait.amplitude(at: 0), 1)
+        XCTAssertEqual(gait.sample(fraction: 1).phase, 0.3 + gait.advance, accuracy: 1e-8)
+        _ = gait.update(x: 0.8, y: 0, reset: false, now: 1.4)
+        XCTAssertEqual(gait.amplitude(at: 0), 0)
+    }
+
+    func testPoseMaskClearsStaleTargetsAcrossWrapAndGaitChange() {
+        var old = 0xffff
+        var weights = Array(repeating: 0.0, count: 16)
+        for i in 0..<256 {
+            let phase = Double((i * 13) % 128) / 128
+            let blend = [0.0, 0.33, 1.0, 0.0][i % 4]
+            let mask = WalkingPhase.poseMask(phase: phase, blend: blend)
+            XCTAssertLessThanOrEqual(mask.nonzeroBitCount, 4)
+            for index in 0..<16 {
+                let w = WalkingPhase.weight(index, phase: phase, runBlend: blend)
+                if (old | mask) & (1 << index) != 0 { weights[index] = w }
+                XCTAssertEqual(weights[index], w, accuracy: 1e-8)
+            }
+            old = mask
+        }
+    }
+
+    func testMixedGaitConservesWeight() {
+        for phase in stride(from: 0.0, to: 1.0, by: 1.0 / 128) {
+            for mix in [0.0, 0.25, 0.75, 1.0] {
+                let w = (0..<16).map { WalkingPhase.weight($0, phase: phase, runBlend: mix) }
+                XCTAssertEqual(w.prefix(8).reduce(0, +), 1 - mix, accuracy: 1e-8)
+                XCTAssertEqual(w.suffix(8).reduce(0, +), mix, accuracy: 1e-8)
+                XCTAssertLessThanOrEqual(w.filter { $0 > 0 }.count, 4)
+            }
+        }
+    }
+
+    func testStrideBlendsAcrossLastPoseWithoutDroppingWeight() {
+        for i in 0..<128 {
+            let phase = Double(i) / 128
+            let weights = (0..<8).map { WalkingPhase.weight($0, phase: phase) }
+            XCTAssertEqual(weights.reduce(0, +), 1, accuracy: 1e-8)
+            XCTAssertLessThanOrEqual(weights.filter { $0 > 0 }.count, 2)
+        }
+        XCTAssertEqual(WalkingPhase.weight(0, phase: 0.9375), 0.5)
+        XCTAssertEqual(WalkingPhase.weight(7, phase: 0.9375), 0.5)
+    }
+
+    func testReleasingOppositeDriveButtonsPreservesStillHeldInput() {
+        var input = DriveInput()
+        input.set(.gas, pressed: true)
+        input.set(.left, pressed: true)
+        input.set(.brake, pressed: true)
+        input.set(.right, pressed: true)
+        input.set(.gas, pressed: true)
+        XCTAssertEqual(input.throttle, -1)
+        XCTAssertEqual(input.steering, 1)
+        input.set(.brake, pressed: false)
+        input.set(.left, pressed: false)
+        XCTAssertEqual(input.throttle, 1)
+        XCTAssertEqual(input.steering, 1)
+        input.set(.right, pressed: false)
+        XCTAssertEqual(input.steering, 0)
+        XCTAssertFalse(input.idle)
+        input.set(.gas, pressed: false)
+        XCTAssertTrue(input.idle)
+        XCTAssertEqual(input.throttle, 0)
+    }
+
+    private func snapshot(world: Int = 0, interior: Int = 0, spawned: Bool = true, canKey: Bool = true,
+                          car: Int? = nil, seat: Int = 0, canEnter: Bool = true) throws -> WorldSnapshot {
+        let vehicle = car.map { String($0) } ?? "null"
+        let json = """
+        {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":\(spawned),
+         "virtualWorld":\(world),"interior":\(interior),"sequence":5,"messages":[],"nearby":[],
+         "canKey":\(canKey),"drive":{"canEnter":\(canEnter),"canEnterPassenger":true,
+         "vehicleID":\(vehicle),"seat":\(seat),"canControl":\(car != nil && seat == 0)}}
+        """
+        return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+    }
+
+    func testQuickCommandsShareChatRetryWithoutSwitchingVehicles() throws {
+        let driver = try snapshot(car: 17)
+        let command = QuickCommand(.engine, world: driver, cycle: UUID())
+        XCTAssertTrue(command.valid(in: driver))
+        XCTAssertFalse(command.valid(in: try snapshot(car: 18)))
+        XCTAssertFalse(command.valid(in: try snapshot(car: 17, seat: 1)))
+        XCTAssertFalse(command.valid(in: try snapshot(world: 2, car: 17)))
+        XCTAssertFalse(command.valid(in: try snapshot(interior: 1, car: 17)))
+        XCTAssertFalse(command.valid(in: try snapshot()))
+        var delivery = ChatDelivery()
+        delivery.lostReply(for: command.attempt)
+        XCTAssertFalse(delivery.permits(ChatAttempt(UUID(), " /engine "), confirmation: nil))
+        let retry = QuickCommand(.engine, world: driver, cycle: command.cycle)
+        XCTAssertFalse(delivery.permits(retry.attempt, confirmation: command.id))
+        XCTAssertTrue(delivery.permits(retry.attempt, confirmation: retry.id))
+        delivery.lostReply(for: ChatAttempt(UUID(), "/gps"))
+        for item in RoleplayShortcut.allCases {
+            let option = QuickCommand(.shortcut(item), world: driver, cycle: command.cycle)
+            XCTAssertEqual(delivery.needsConfirmation(for: option.attempt), item == .gps)
+        }
+    }
+
+    func testOneTapSurvivesMovementAndIsConsumedBeforeSending() throws {
+        let world = try snapshot()
+        var actions = WorldActionQueue()
+        actions.enqueue(.key(.alt), in: world, now: 0)
+        actions.enqueue(.passenger, in: world, now: 0.1)
+        XCTAssertTrue(actions.pending)
+        XCTAssertEqual(actions.take(in: world, now: 0.2), .key(.alt))
+        XCTAssertFalse(actions.pending)
+        XCTAssertNil(actions.take(in: world, now: 0.3))
+        actions.enqueue(.key(.secondary), in: world, now: 1)
+        XCTAssertEqual(actions.take(in: world, now: 1), .key(.secondary))
+    }
+
+    func testNoReplayAfterDelayPauseOrChangeOfScene() throws {
+        let world = try snapshot()
+        var actions = WorldActionQueue()
+        actions.enqueue(.key(.yes), in: world, now: 1)
+        XCTAssertNil(actions.take(in: world, now: 2))
+        actions.enqueue(.key(.no), in: world, now: 2)
+        actions.cancel()
+        XCTAssertNil(actions.take(in: world, now: 2.1))
+        let changed = try [snapshot(world: 2), snapshot(interior: 4), snapshot(spawned: false),
+                           snapshot(canKey: false), snapshot(car: 44)]
+        for stale in changed {
+            actions.enqueue(.key(.secondary), in: world, now: 3)
+            XCTAssertNil(actions.take(in: stale, now: 3.1))
+            XCTAssertFalse(actions.pending)
+        }
+    }
+
+    func testPassengerEjectionClearsQueuedExitAndWaitsForWalkingPermission() throws {
+        let seated = try snapshot(car: 12, seat: 1, canEnter: false)
+        func afterExit(canMove: Bool) throws -> WorldSnapshot {
+            let json = """
+            {"nick":"Ivan_Petrov","x":0,"y":0,"z":1000,"spawned":true,
+             "virtualWorld":0,"interior":0,"sequence":6,"messages":[],"nearby":[],
+             "canMove":\(canMove),"drive":{"canEnter":false,"canControl":false,
+             "vehicleID":null,"seat":null,"canEnterPassenger":true,"passengerTarget":12}}
+            """
+            return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+        }
+        let waiting = try afterExit(canMove: false)
+        let free = try afterExit(canMove: true)
+        var queue = WorldActionQueue()
+        queue.enqueue(.exit, in: seated, now: 1)
+        XCTAssertTrue(queue.pending)
+        XCTAssertEqual(MovementContext(seated).mode, .none)
+        XCTAssertEqual(MovementContext(waiting).mode, .none)
+        XCTAssertNil(queue.take(in: free, now: 1.1))
+        XCTAssertFalse(queue.blocksMovement(sending: nil))
+        XCTAssertEqual(MovementContext(free).mode, .walk)
+        XCTAssertFalse(WorldAction.exit.available(in: free))
+        XCTAssertFalse(WorldAction.engine.available(in: free))
+        XCTAssertTrue(WorldAction.passenger.available(in: free))
+        XCTAssertFalse(MovementContext(free).accepts(seated, playing: true))
+    }
+
+    func testDriverAndPassengerHaveDifferentActions() throws {
+        let walking = try snapshot(), driver = try snapshot(car: 5), rider = try snapshot(car: 5, seat: 1)
+        XCTAssertEqual(InteractionKey.shortcut(in: walking), .alt)
+        XCTAssertEqual(InteractionKey.shortcut(in: driver), .horn)
+        XCTAssertNil(InteractionKey.shortcut(in: rider))
+        XCTAssertNil(InteractionKey.shortcut(in: try snapshot(canKey: false)))
+        XCTAssertNil(InteractionKey.shortcut(in: try snapshot(spawned: false)))
+        XCTAssertTrue(WorldAction.key(.alt).available(in: walking))
+        XCTAssertFalse(WorldAction.key(.horn).available(in: walking))
+        XCTAssertFalse(WorldAction.exit.available(in: walking))
+        XCTAssertFalse(WorldAction.key(.alt).available(in: driver))
+        XCTAssertTrue(WorldAction.key(.horn).available(in: driver))
+        XCTAssertTrue(WorldAction.engine.available(in: driver))
+        XCTAssertFalse(WorldAction.engine.available(in: rider))
+        XCTAssertFalse(WorldAction.key(.horn).available(in: rider))
+        XCTAssertTrue(WorldAction.exit.available(in: rider))
+        XCTAssertFalse(WorldAction.enter.available(in: rider))
+        XCTAssertFalse(WorldAction.passenger.available(in: driver))
+        XCTAssertEqual(WorldAction.enter.driveCommand, "enter")
+        XCTAssertEqual(WorldAction.passenger.driveCommand, "enter_passenger")
+        XCTAssertEqual(WorldAction.exit.driveCommand, "exit")
+        XCTAssertNil(WorldAction.key(.secondary).driveCommand)
+        XCTAssertEqual(InteractionKey.secondary.rawValue, "F")
+    }
+
+    func testSeatChangesLockMovementUntilReplyOrExpiry() throws {
+        let walking = try snapshot(), driving = try snapshot(car: 5)
+        for action in [WorldAction.enter, .passenger, .exit] {
+            let state = action == .exit ? driving : walking
+            var queue = WorldActionQueue()
+            queue.enqueue(action, in: state, now: 0)
+            XCTAssertTrue(queue.blocksMovement(sending: nil))
+            let sending = try XCTUnwrap(queue.take(in: state, now: 0.1))
+            XCTAssertTrue(queue.blocksMovement(sending: sending))
+            XCTAssertFalse(queue.blocksMovement(sending: nil))
+            queue.enqueue(action, in: state, now: 1)
+            XCTAssertNil(queue.take(in: state, now: 2))
+            XCTAssertFalse(queue.blocksMovement(sending: nil))
+            queue.enqueue(action, in: state, now: 3)
+            queue.cancel()
+            XCTAssertFalse(queue.blocksMovement(sending: nil))
+        }
+        for action in [WorldAction.key(.horn), .engine] {
+            var queue = WorldActionQueue()
+            queue.enqueue(action, in: driving, now: 0)
+            XCTAssertTrue(queue.pending)
+            XCTAssertFalse(queue.blocksMovement(sending: nil))
+            let sending = try XCTUnwrap(queue.take(in: driving, now: 0.1))
+            XCTAssertFalse(queue.blocksMovement(sending: sending))
+        }
+    }
+
+    func testBoardingTargetsSurviveMenuAndModelLimits() throws {
+        let cars: [[String: Any]] = (1...10).map { id in
+            ["id": id, "model": 400 + id, "x": Double(id) / 4, "y": 0, "z": 0, "angle": 0]
+        }
+        func snapshot(_ control: [String: Any]) throws -> WorldSnapshot {
+            let data: [String: Any] = ["nick": "Ivan_Petrov", "spawned": true, "sequence": 1,
+                                       "x": 0, "y": 0, "z": 0, "vehicles": cars, "messages": [],
+                                       "nearby": [], "drive": control]
+            return try JSONDecoder().decode(WorldSnapshot.self, from: JSONSerialization.data(withJSONObject: data))
+        }
+        var control: [String: Any] = ["canEnter": true, "canEnterPassenger": true, "canControl": false,
+                                      "driverTarget": 10, "passengerTarget": 9]
+        let world = try snapshot(control)
+        XCTAssertEqual(world.nearestVehicles.first?.id, 1)
+        XCTAssertEqual(world.boardingPriority.prefix(5).map(\.id), [9, 10, 1, 2, 3])
+        XCTAssertEqual(world.visibleModels.count, 8)
+        XCTAssertTrue(world.visibleModels.contains(.vehicle(410)))
+        XCTAssertTrue(world.visibleModels.contains(.vehicle(409)))
+        XCTAssertEqual(world.boardingRole(for: 9), .passenger)
+        XCTAssertEqual(world.boardingRole(for: 10), .driver)
+        control["passengerTarget"] = 10
+        let same = try snapshot(control)
+        XCTAssertEqual(same.boardingRole(for: 10), .both)
+        XCTAssertEqual(same.boardingPriority.map(\.id), [10, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+        control["vehicleID"] = 10
+        XCTAssertNil(try snapshot(control).boardingRole(for: 10))
+        let legacy = try snapshot(["canEnter": true, "canControl": false])
+        XCTAssertEqual(legacy.boardingPriority.map(\.id), Array(1...10))
+    }
+
+    func testBoardingTargetsAreIndependentAndOldServersNeedNoID() throws {
+        func nearby(_ driver: Int, _ passenger: Int) throws -> WorldSnapshot {
+            let payload = #"""
+            {"nick":"Ivan_Petrov","x":0,"y":0,"z":0,"spawned":true,"sequence":5,"messages":[],"nearby":[],
+             "virtualWorld":0,"interior":0,"drive":{"canEnter":true,"canEnterPassenger":true,"seat":0,
+             "canControl":false,"driverTarget":\#(driver),"passengerTarget":\#(passenger)}}
+            """#
+            return try JSONDecoder().decode(WorldSnapshot.self, from: Data(payload.utf8))
+        }
+        let start = try nearby(12, 14), changed = try nearby(13, 14)
+        var queue = WorldActionQueue()
+        queue.enqueue(.enter, in: start, now: 0)
+        XCTAssertNil(queue.take(in: changed, now: 0.1))
+        queue.enqueue(.passenger, in: start, now: 1)
+        XCTAssertEqual(queue.take(in: changed, now: 1.1), .passenger)
+        queue.enqueue(.passenger, in: start, now: 2)
+        XCTAssertNil(queue.take(in: try nearby(12, 15), now: 2.1))
+        func encoded(_ world: WorldSnapshot, _ command: String) throws -> Int? {
+            let request = DriveRequest(action: command, dx: 0, dy: 0, sequence: 6,
+                                       expectedVehicleID: world.vehicleControl?.target(for: command))
+            let data = try JSONEncoder().encode(request)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertFalse(json["expectedVehicleID"] is NSNull)
+            return json["expectedVehicleID"] as? Int
+        }
+        XCTAssertEqual(try encoded(start, "enter"), 12)
+        XCTAssertEqual(try encoded(start, "enter_passenger"), 14)
+        XCTAssertNil(try encoded(start, "step"))
+        XCTAssertNil(try encoded(snapshot(), "enter"))
+    }
+
+    func testDeniedVehicleInputRequiresStateButNeverRetriesBoarding() {
+        let denied = GameFailure(code: 403, text: "Нет доступной машины.", reason: nil)
+        XCTAssertTrue(denied.invalidatesState(operation: "drive"))
+        XCTAssertFalse(denied.invalidatesState(operation: "chat"))
+        XCTAssertFalse(denied.invalidatesState(operation: "state"))
+        XCTAssertFalse(ChatDelivery.ambiguous(denied))
+        let changed = GameFailure(code: 409, text: "Машина больше недоступна.", reason: nil)
+        XCTAssertTrue(changed.invalidatesState(operation: "drive"))
+        XCTAssertTrue(changed.invalidatesState(operation: "dialog"))
+        XCTAssertFalse(GameFailure(code: 429, text: "", reason: nil).invalidatesState(operation: "drive"))
+    }
+
+    func testVehicleChoicesRevalidateAvailabilityIdentityAndSeat() throws {
+        let walking = try snapshot(), driver = try snapshot(car: 5)
+        var actions = WorldActionQueue()
+        actions.enqueue(.enter, in: walking, now: 0)
+        XCTAssertNil(actions.take(in: try snapshot(canEnter: false), now: 0.1))
+        actions.enqueue(.exit, in: driver, now: 1)
+        XCTAssertNil(actions.take(in: try snapshot(car: 8), now: 1.1))
+        actions.enqueue(.exit, in: driver, now: 2)
+        XCTAssertNil(actions.take(in: try snapshot(car: 5, seat: 1), now: 2.1))
+    }
+}

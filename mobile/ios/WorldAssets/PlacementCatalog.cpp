@@ -77,8 +77,8 @@ void parseIPL(const Bytes& data, std::vector<Instance>& out) {
         require(start >= 32 && start <= v.size && count <= (v.size-start)/40, "invalid IPL index");
         for (unsigned i = 0; i < count; ++i) {
             auto record = v.part(start + std::size_t(i)*40, 40);
-            if ((record.u32(32) & 255) != 0) continue;
             Instance item{};
+            item.item.area = static_cast<std::uint8_t>(record.u32(32) & 255);
             item.id = static_cast<std::int32_t>(record.u32(28));
             for (int j=0; j<3; ++j) item.item.position[j] = record.number(4*j);
             for (int j=0; j<4; ++j) item.item.rotation[j] = record.number(12+4*j);
@@ -89,7 +89,7 @@ void parseIPL(const Bytes& data, std::vector<Instance>& out) {
             if (section != "inst" || row.size() != 11) return;
             Instance item{};
             try {
-                if ((std::stoi(row[2]) & 255) != 0) return;
+                item.item.area = static_cast<std::uint8_t>(std::stoi(row[2]) & 255);
                 item.id = std::stoi(row[0]);
                 item.item.model = row[1];
                 for (int j=0; j<3; ++j) item.item.position[j] = std::stof(row[3+j]);
@@ -130,7 +130,8 @@ void indexImage(const Asset& img, const Asset* sidecar, Assets& models, std::vec
 }
 void indexWorldTextures(const fs::path& manifest, Assets& textures) {
     auto folder = manifest.parent_path();
-    auto toc = folder/"gta3.dxt.toc", dat = folder/"gta3.dxt.dat";
+    const auto name = manifest.stem().string();
+    auto toc = folder/(name+".dxt.toc"), dat = folder/(name+".dxt.dat");
     std::error_code error;
     auto datSize = fs::file_size(dat,error);
     if (error || fs::is_symlink(dat) || fs::is_symlink(toc) ||
@@ -176,13 +177,19 @@ void indexWorldTextures(const fs::path& manifest, Assets& textures) {
 Catalog::Catalog(const fs::path& root) {
     std::vector<Asset> files, images, ipls, ides;
     Assets sidecars, loose;
-    std::vector<fs::path> databases;
+    // Keep the existing exterior dictionary first. Supplemental databases
+    // supply missing names without overriding installed PNG/BTX artwork.
+    const std::array<std::string, 4> names = {"gta3", "gta_int", "txd", "samp"};
+    std::map<std::string, std::vector<fs::path>> databases;
     for (const auto& entry : fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied)) {
         if (entry.is_symlink() || !entry.is_regular_file()) continue;
         const auto ext = lower(entry.path().extension().string());
-        if (entry.path().filename()=="gta3.txt" && entry.path().parent_path().filename()=="gta3" &&
-            entry.path().parent_path().parent_path().filename()=="texdb" && databases.size()<4)
-            databases.push_back(entry.path());
+        if (ext == ".txt" && entry.path().parent_path().parent_path().filename()=="texdb") {
+            const auto group = entry.path().stem().string();
+            if (std::find(names.begin(), names.end(), group) != names.end() &&
+                entry.path().parent_path().filename()==group && databases[group].size()<4)
+                databases[group].push_back(entry.path());
+        }
         if (ext == ".img" || ext == ".dir" || ext == ".ipl" || ext == ".ide" ||
             ext == ".dff" || ext == ".png" || ext == ".btx") {
             require(files.size() < 250000, "too many files");
@@ -204,9 +211,20 @@ Catalog::Catalog(const fs::path& root) {
             if (folder == "tex" || folder == "textures") textures_[key] = asset;
         }
     }
-    std::sort(databases.begin(),databases.end());
-    for(const auto& path:databases) {
-        try { indexWorldTextures(path,textures_); } catch(const std::exception&) { /* Optional mobile database. */ }
+    for (const auto& group : names) {
+        auto& paths = databases[group];
+        std::sort(paths.begin(),paths.end());
+        for (const auto& path : paths) {
+            try {
+                const auto before = textures_.size();
+                indexWorldTextures(path,textures_);
+                if (textures_.size() > before) {
+                    if (group == "gta3") hasTextureDatabase_ = true;
+                    if (group == "gta_int") hasInteriors_ = true;
+                    if (group == "txd") hasVehicleTextures_ = true;
+                }
+            } catch(const std::exception&) { /* Optional mobile database. */ }
+        }
     }
     for (const auto& img : images) {
         auto side = sidecars.find(lower(fs::path(img.file).replace_extension(".dir").string()));
@@ -247,10 +265,10 @@ Catalog::Catalog(const fs::path& root) {
         cells_[{cell(p.position[0]),cell(p.position[1])}].push_back(std::move(p));
         ++count_;
     }
-    require(count_ > 0, "no outdoor placements with matching models");
+    require(count_ > 0, "no placements with matching models");
 }
 
-std::vector<const Placement*> Catalog::near(float x, float y, float z, float radius) const {
+std::vector<const Placement*> Catalog::near(float x, float y, float z, float radius, std::uint8_t interior) const {
     std::vector<const Placement*> result;
     if (!validPosition({x,y,z}) || !(radius>0 && radius<=600)) return result;
     auto distance = [&](const Placement* p) {
@@ -261,8 +279,12 @@ std::vector<const Placement*> Catalog::near(float x, float y, float z, float rad
         for (int b=cell(y-radius); b<=cell(y+radius); ++b) {
             auto bucket=cells_.find({a,b});
             if (bucket==cells_.end()) continue;
-            for (auto& item:bucket->second)
+            for (auto& item:bucket->second) {
+                // Shared IPL area 13 includes the station platform and roads in SF.
+                // Keep it separate from the server's virtual world / peer selection.
+                if (item.area != interior && item.area != 13) continue;
                 if (distance(&item)<=radius*radius) result.push_back(&item);
+            }
         }
     std::stable_sort(result.begin(),result.end(),[&](auto a,auto b){return distance(a)<distance(b);});
     return result;
@@ -286,5 +308,13 @@ const Asset* Catalog::texture(const std::string& dictionary, const std::string& 
     auto it = textures_.find(dictionary+"/"+name);
     if (it == textures_.end()) it = textures_.find(name);
     return it==textures_.end()?nullptr:&it->second;
+}
+const Asset* Catalog::databaseTexture(const std::string& dictionary, const std::string& name) const {
+    if (auto exact=texture("texdb",name)) return exact;
+    // Two SF station materials have no exact DXT entry in the mobile cache.
+    // Keep substitutes local to those dictionaries and prefer any installed original.
+    if (dictionary=="docklight" && name=="striplights02") return texture("texdb","striplight01_128");
+    if (dictionary=="wastebin" && name=="bumpplat64") return texture("texdb","alumplat64");
+    return nullptr;
 }
 } // namespace bastion::art
