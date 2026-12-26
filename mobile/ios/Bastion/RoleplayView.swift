@@ -129,7 +129,7 @@ final class RoleplaySession: ObservableObject {
               let source = env["BASTION_UI_WORLD"],
               var json = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
               var cars = json["vehicles"] as? [[String: Any]], cars.count == 2,
-              var peers = json["nearby"] as? [[String: Any]], peers.count == 3,
+              var peers = json["nearby"] as? [[String: Any]], peers.count == 3 || peers.count == 6,
               let vehicle = state.vehicles?.first(where: { $0.id == 12 }),
               let start = json["x"] as? Double, let parked = cars[1]["x"] as? Double,
               command.action == "step", command.sequence == state.sequence + 1,
@@ -145,7 +145,15 @@ final class RoleplaySession: ObservableObject {
         if command.dy > 0 && command.dy < 0.9 { roadTestLimited = true }
         cars[0]["x"] = x
         peers[0]["x"] = vehicle.x // Both riders trail the car by one reply.
-        peers[1]["x"] = start + 10 + Double(command.sequence - 5) * 0.26
+        let step = Double(command.sequence - 5)
+        peers[1]["x"] = start + 10 + step * 0.26
+        if peers.count == 6 {
+            // Four pedestrians moving along the sidewalk inside the near field.
+            for index in 3...5 {
+                guard let initial = peers[index]["x"] as? Double else { return nil }
+                peers[index]["x"] = initial + step * 0.32
+            }
+        }
         json["vehicles"] = cars
         json["nearby"] = peers
         json["x"] = vehicle.x
@@ -3271,7 +3279,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     final class SceneModel {
         private let map = SCNNode()
         private var placedModels: SCNNode?
-        private var peerGround: [String: GroundTrack] = [:]
+        private var peerGround = PeerGround()
+
+        private let surfaceOptions: [String: Any] = [
+            SCNHitTestOption.backFaceCulling.rawValue: false,
+            SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
+        ]
 
         private func surfaceHeight(_ geometry: SCNNode, x: Double, y: Double,
                                    center: Double, reach: Double) -> Double? {
@@ -3279,12 +3292,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             // in its native Z-up space even during an animated map pan.
             let start = SCNVector3(Float(x), Float(y), Float(center + reach))
             let end = SCNVector3(start.x, start.y, Float(center - reach))
-            let options: [String: Any] = [
-                SCNHitTestOption.backFaceCulling.rawValue: false,
-                SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
-            ]
             var best: Double?
-            for hit in geometry.hitTestWithSegment(from: start, to: end, options: options) {
+            for hit in geometry.hitTestWithSegment(from: start, to: end, options: surfaceOptions) {
                 let n = geometry.convertVector(hit.localNormal, from: hit.node)
                 guard GroundTrack.walkable(normal: SIMD3(n.x, n.y, n.z)) else { continue }
                 let h = Double(geometry.convertPosition(hit.localCoordinates, from: hit.node).z)
@@ -3312,7 +3321,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private let checkpointRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.09))
         private let raceRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.14))
         private var others: [String: SCNNode] = [:]
-        private var plates: [String: SCNNode] = [:]
+        // Text layout is immutable until the server changes a name.
+        // Camera gestures need only the width measured at creation.
+        private struct NameTag {
+            let node: SCNNode
+            let title: String
+            let width: Float
+        }
+        private var plates: [String: NameTag] = [:]
         private var cars: [Int: VehicleVisual] = [:]
         private var playerSources: [ObjectIdentifier: SCNNode] = [:]
         private var strides: [ObjectIdentifier: WalkingPhase] = [:]
@@ -3415,8 +3431,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard let rider = stream.peers.first(where: { $0.player.vehicleID == driver.id }),
                   let node = others[rider.key],
                   let medic = stream.peers.first(where: { $0.player.vehicleID == 25 }),
-                  let ambulance = cars[25], let plate = plates[medic.key],
-                  stream.peers.count == 3, stream.peers.allSatisfy({ peer in
+                  let ambulance = cars[25], let plate = plates[medic.key]?.node,
+                  (stream.peers.count == 3 || stream.peers.count == 6), stream.peers.allSatisfy({ peer in
                       guard let actor = others[peer.key] else { return false }
                       return playerSources[ObjectIdentifier(actor)] != nil
                   }) else { return "waiting for passenger and pedestrian" }
@@ -3430,8 +3446,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard !plate.isHidden, (1.7...2.1).contains(plate.simdPosition.y) else {
                 return "missing ambulance roof label"
             }
-            return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f",
-                          driver.x, plate.simdPosition.y)
+            let walkers = stream.peers.filter { $0.player.vehicleID == nil }
+            let supported = walkers.filter { peerGround.sampled($0.key) }.count
+            return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d",
+                          driver.x, plate.simdPosition.y, supported, walkers.count)
         }
 
         // Read the actual imported mesh after cloning, joints, axis conversion
@@ -3527,8 +3545,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if teleported || support.groundRegion !== selected || world.vehicleControl?.vehicleID != nil {
                 support.ground = GroundTrack()
                 support.groundRegion = selected
-                if teleported || regionChanged { peerGround.removeAll(keepingCapacity: true) }
             }
+            if teleported || regionChanged { peerGround = PeerGround() }
             let renderZ: Double
             if let selected, world.vehicleControl?.vehicleID == nil {
                 renderZ = support.ground.resolve(x: world.x, y: world.y, z: world.z) { center, reach in
@@ -3588,12 +3606,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     return
                 }
             }
-            func fitPlate(_ plate: SCNNode?, on node: SCNNode, at target: SIMD3<Float>, height tagHeight: Float) {
-                if followCamera, let plate, let lens = camera.camera, let text = plate.geometry {
+            func fitPlate(_ tag: NameTag, on node: SCNNode, at target: SIMD3<Float>, height tagHeight: Float) {
+                if followCamera, let lens = camera.camera {
+                    let plate = tag.node
                     let anchor = camera.simdConvertPosition(target + SIMD3<Float>(0, tagHeight, 0), from: nil)
-                    let bounds = text.boundingBox
                     if let fit = NameplateFit(x: anchor.x, depth: -anchor.z, aspect: aspect,
-                                              verticalFOV: Float(lens.fieldOfView), width: bounds.max.x - bounds.min.x + 0.48) {
+                                              verticalFOV: Float(lens.fieldOfView), width: tag.width) {
                         let offset = node.simdConvertVector(SIMD3<Float>(fit.shift, 0, 0), from: camera)
                         let position = SIMD3<Float>(offset.x, tagHeight, offset.z)
                         if plate.simdPosition != position { plate.simdPosition = position }
@@ -3607,8 +3625,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if !refresh {
                 if followCamera {
                     for plate in plates.values {
-                        guard let node = plate.parent else { continue }
-                        fitPlate(plate, on: node, at: node.simdWorldPosition, height: plate.position.y)
+                        guard let node = plate.node.parent else { continue }
+                        fitPlate(plate, on: node, at: node.simdWorldPosition, height: plate.node.position.y)
                     }
                 }
                 return
@@ -3638,7 +3656,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     carMotion[car.id] = ActorMotion()
                 }
                 visual.updateBoardingTarget(eligible: world.boardingRole(for: car.id) != nil) {
-                    let label = nameplate("№\(car.id)")
+                    let label = nameplate("№\(car.id)").node
                     label.renderingOrder = 100
                     label.childNode(withName: "nameBackground", recursively: false)?.renderingOrder = 99
                     label.scale = SCNVector3(0.19, 0.19, 0.19)
@@ -3665,19 +3683,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 carMotion.removeValue(forKey: id)
                 cars.removeValue(forKey: id)?.node.removeFromParentNode()
             }
-            var groundBudget = 3
+            if let selected {
+                peerGround.update(stream, defaultZ: world.z) { player, center, reach in
+                    surfaceHeight(selected, x: player.x, y: player.y, center: center, reach: reach)
+                }
+            }
             for peer in stream.peers {
                 let player = peer.player
-                var peerZ = player.z ?? world.z
-                if let selected, peer.distanceSquared <= 196, player.vehicleID == nil {
-                    var track = peerGround[peer.key] ?? GroundTrack()
-                    peerZ = track.peerHeight(x: player.x, y: player.y, z: peerZ, budget: &groundBudget) { center, reach in
-                        surfaceHeight(selected, x: player.x, y: player.y, center: center, reach: reach)
-                    }
-                    peerGround[peer.key] = track
-                } else {
-                    peerGround.removeValue(forKey: peer.key)
-                }
+                let peerZ = peerGround.height(for: peer.key) ?? player.z ?? world.z
                 let ride = player.vehicleID.flatMap { carMotion[$0] }
                 let insideCar = ride != nil
                 let heading = PlayerOrientation.radians(player.heading)
@@ -3710,17 +3723,17 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let title = companion ? "" : String(player.displayName.prefix(32))
                 var plate = plates[peer.key]
                 if title.isEmpty {
-                    if let plate { plate.removeFromParentNode(); plates.removeValue(forKey: peer.key) }
+                    if let plate { plate.node.removeFromParentNode(); plates.removeValue(forKey: peer.key) }
                     plate = nil
-                } else if ((plate?.geometry as? SCNText)?.string as? String) != title {
-                    plate?.removeFromParentNode()
+                } else if plate?.title != title {
+                    plate?.node.removeFromParentNode()
                     let replacement = nameplate(title)
-                    replacement.name = "plate"
+                    replacement.node.name = "plate"
                     plates[peer.key] = replacement
                     plate = replacement
                     needsPose = true
                 }
-                if let plate {
+                if let plate = plate?.node {
                     if plate.parent !== anchor {
                         plate.removeFromParentNode()
                         anchor.addChildNode(plate)
@@ -3756,15 +3769,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                         let space: Float = vehicle.boardingTarget == nil ? 0 : 0.34
                         height = vehicle.roof + 0.14 + space + 0.42 * Float(peer.labelRow)
                     }
-                    if plate.position.y != height { plate.position.y = height }
+                    if plate.node.position.y != height { plate.node.position.y = height }
                     fitPlate(plate, on: anchor, at: target + origin, height: height)
                 }
             }
             for name in Array(others.keys) where !stream.peerKeys.contains(name) {
-                plates.removeValue(forKey: name)?.removeFromParentNode()
+                plates.removeValue(forKey: name)?.node.removeFromParentNode()
                 if let node = others.removeValue(forKey: name) {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
-                    peerGround.removeValue(forKey: name)
                     peerMotion.removeValue(forKey: name)
                     strides.removeValue(forKey: ObjectIdentifier(node))
                     poseGroups.removeValue(forKey: ObjectIdentifier(node))
@@ -4036,7 +4048,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return root
         }
 
-        private func nameplate(_ name: String) -> SCNNode {
+        private func nameplate(_ name: String) -> NameTag {
             let text = SCNText(string: name, extrusionDepth: 0)
             text.font = UIFont.systemFont(ofSize: 1, weight: .semibold)
             text.flatness = 0.2
@@ -4066,7 +4078,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             node.scale = SCNVector3(0.28, 0.28, 0.28)
             node.position = SCNVector3(0, 1.05, 0)
             node.constraints = [SCNBillboardConstraint()]
-            return node
+            return NameTag(node: node, title: name, width: Float(width))
         }
     }
 }

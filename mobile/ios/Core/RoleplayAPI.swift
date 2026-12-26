@@ -843,6 +843,10 @@ struct ActorMotion {
     private(set) var jumped = false
     private var changedAt: TimeInterval?
     private var lastHeading: Float?
+    // Heading-only updates must not discard an unfinished translation.
+    private var moveEnd: TimeInterval = 0
+    private var lastTravel = SIMD2<Float>.zero
+    private var shortRun = false
 
     // Even on an unchanged pose, refresh the interpolation clock used
     // by passengers. Only the SceneKit transform transaction can be skipped.
@@ -855,22 +859,39 @@ struct ActorMotion {
         jumped = !first && SceneMotion.jumped(from: position, to: target,
                                               vehicle: vehicle, elapsed: elapsed)
         let reset = scene.reset || first || jumped || elapsed < 0
-        let needsPose = reset || target != position || heading != lastHeading
+        let moved = target != position
+        let needsPose = reset || moved || heading != lastHeading
+        let delta = SIMD2(target.x - position.x, target.z - position.z)
         lastHeading = heading
-        if reset || target != position {
+        if reset || moved {
             changedAt = time
             position = target
         }
-        if reset {
-            duration = 0
-        } else if localCar {
-            // Cancel the identical movement of the observer's parent node.
-            duration = scene.mapDuration
-        } else if changedAt == time && (0.035...0.55).contains(elapsed) {
-            duration = min(0.32, max(0.08, elapsed))
+        if reset || localCar {
+            // The local car cancels the identical translation of its parent.
+            duration = reset ? 0 : scene.mapDuration
+            moveEnd = time
+            lastTravel = .zero
+            shortRun = false
+        } else if moved && (0.035...0.55).contains(elapsed) {
+            // When two packets arrive close together, the new target includes
+            // the unfinished part of the previous stride. Preserve that time
+            // along the direction of travel, without extrapolating position.
+            let aligned = lastTravel.x * delta.x + lastTravel.y * delta.y > 0
+            let remaining = aligned ? max(0, moveEnd - time) : 0
+            // A sustained switch to faster updates should lose the old delay.
+            let carry = remaining * (shortRun ? 0.50 : 0.90)
+            duration = min(0.32, max(0.08, elapsed + carry))
+            shortRun = remaining > 0.01
+            lastTravel = delta
+            moveEnd = time + duration
         } else {
-            // Standing turns and the first step after a pause.
             duration = scene.interval ?? 0.20
+            if moved {
+                moveEnd = time
+                lastTravel = .zero
+                shortRun = false
+            }
         }
         return needsPose
     }
@@ -1902,6 +1923,7 @@ extension VehicleSilhouette {
 struct RoadSpeed {
     private var previous: NearbyVehicle?
     private var time: TimeInterval?
+    private var positionTime: TimeInterval?
     private(set) var metresPerSecond: Double?
     // The next drive command is based on the previous reply. Track the
     // whole interval (including the input loop sleep), not just network RTT.
@@ -1909,20 +1931,36 @@ struct RoadSpeed {
 
     mutating func observe(_ car: NearbyVehicle?, at now: TimeInterval) {
         guard let car, car.isValid, now.isFinite else { self = Self(); return }
+        let originTime = positionTime
+        positionTime = now
         defer { previous = car; time = now }
         guard let old = previous, old.id == car.id, old.model == car.model,
-              let time, (0.035...0.65).contains(now - time) else {
+              let originTime, let time, (0.035...0.65).contains(now - time) else {
             sampleInterval = 0.18
             metresPerSecond = nil
             return
         }
         // React immediately to a late reply but ease back after a spike.
         sampleInterval = min(0.43, max(now - time, sampleInterval * 0.95))
-        let speed = hypot(car.x - old.x, car.y - old.y) / (now - time)
-        guard speed <= 55, abs(car.z - old.z) < 4 else { metresPerSecond = nil; return }
+        guard abs(car.z - old.z) < 4 else { metresPerSecond = nil; return }
+        let elapsed = now - originTime
+        let distance = hypot(car.x - old.x, car.y - old.y)
+        // Polls can repeat an in-flight server tick. Do not momentarily
+        // switch to parking steering, or time the next displacement from
+        // the last duplicate. The braking horizon still uses poll cadence.
+        if distance == 0 {
+            if elapsed <= 0.35, (metresPerSecond ?? 0) > 0 {
+                positionTime = originTime
+                if elapsed < 0.18 { return }
+            }
+            metresPerSecond = 0
+            return
+        }
+        let speed = distance / elapsed
+        guard speed <= 55 else { metresPerSecond = nil; return }
         if speed < 0.2 { metresPerSecond = 0; return }
         let last = metresPerSecond ?? speed
-        metresPerSecond = last + (speed - last) * min(1, (now - time) / 0.22)
+        metresPerSecond = last + (speed - last) * min(1, elapsed / 0.22)
     }
 }
 
@@ -2284,7 +2322,12 @@ struct RoadPath {
         if bend > 0 {
             let edge = (curvature > 0 ? -1.0 : 1.0) * half.x * 0.98
             let rear = max(1, Int((Double(bend) * min(1, (half.y - pivotOffset) / arc)).rounded()))
-            probe(course[0], course[rear], side: edge, tail: true)
+            // On a tight turn a single chord cuts inside the tail swing
+            // and can miss a short wall beside the rear quarter. Use the
+            // spare probe on short bends (six front rays instead of nine).
+            let split = arc <= 3.5 ? rear / 2 : 0
+            if split > 0 { probe(course[0], course[split], side: edge, tail: true) }
+            probe(course[split], course[rear], side: edge, tail: true)
         }
         var start = 0
         while start < course.count - 1 {
@@ -2484,6 +2527,10 @@ struct GroundTrack {
         return height ?? z
     }
 
+    func sampled(x: Double, y: Double, z: Double) -> Bool {
+        last == SIMD3(x, y, z)
+    }
+
     // A stationary peer has a valid cached support even when three
     // other players come closer. Only moving peers consume the ray budget.
     mutating func peerHeight(x: Double, y: Double, z: Double, budget: inout Int,
@@ -2506,6 +2553,71 @@ struct GroundTrack {
     static func walkable(normal: SIMD3<Float>) -> Bool {
         let squared = normal.x * normal.x + normal.y * normal.y + normal.z * normal.z
         return squared.isFinite && squared > 0 && normal.z * normal.z >= 0.5 * squared
+    }
+}
+
+// A busy stairway must not give every snapshot's three floor probes
+// to the same three players. The stream is already ordered by distance.
+struct PeerGround {
+    private struct Entry {
+        var track = GroundTrack()
+        var lastProbe = 0
+        var height: Double?
+    }
+
+    private var entries: [String: Entry] = [:]
+    private var lastSample: TimeInterval?
+    private var serial = 0
+
+    func height(for key: String) -> Double? { entries[key]?.height }
+    func sampled(_ key: String) -> Bool { (entries[key]?.lastProbe ?? 0) > 0 }
+
+    mutating func update(_ stream: WorldStream, defaultZ: Double,
+                         probe: (NearbyPlayer, Double, Double) -> Double?) {
+        guard stream.sampledAt != lastSample else { return }
+        lastSample = stream.sampledAt
+        if stream.peers.isEmpty {
+            if !entries.isEmpty { entries.removeAll(keepingCapacity: true) }
+            return
+        }
+        for key in entries.keys where !stream.peerKeys.contains(key) {
+            entries.removeValue(forKey: key)
+        }
+        // Keep just the oldest three requests, breaking ties by distance.
+        // A stationary pedestrian already has a result and takes no slot.
+        var chosen: [(index: Int, order: Int)] = []
+        for (index, peer) in stream.peers.enumerated() {
+            let p = peer.player
+            guard peer.distanceSquared <= 196, p.vehicleID == nil else {
+                entries.removeValue(forKey: peer.key)
+                continue
+            }
+            let entry = entries[peer.key]
+            if entry?.track.sampled(x: p.x, y: p.y, z: p.z ?? defaultZ) == true { continue }
+            let order = entry?.lastProbe ?? 0
+            let slot = chosen.firstIndex { $0.order > order } ?? chosen.count
+            if slot < 3 {
+                if chosen.count == 3 { chosen.removeLast() }
+                chosen.insert((index, order), at: slot)
+            }
+        }
+        guard !chosen.isEmpty else { return }
+        for (index, peer) in stream.peers.enumerated() where peer.distanceSquared <= 196 {
+            let p = peer.player
+            guard p.vehicleID == nil else { continue }
+            var entry = entries[peer.key] ?? Entry()
+            let z = p.z ?? defaultZ
+            if entry.track.sampled(x: p.x, y: p.y, z: z) { continue }
+            let slot = chosen.firstIndex { $0.index == index }
+            var budget = slot == nil ? 0 : 1
+            // Keep service order independent of distance changes in the next snapshot.
+            if let slot { entry.lastProbe = serial + slot + 1 }
+            entry.height = entry.track.peerHeight(x: p.x, y: p.y, z: z, budget: &budget) { center, reach in
+                probe(p, center, reach)
+            }
+            entries[peer.key] = entry
+        }
+        serial += chosen.count
     }
 }
 

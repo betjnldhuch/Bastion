@@ -41,9 +41,12 @@ final class InteractionTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(path.gap(to: facing, footprint: other)), 4 - pedal, accuracy: 0.0001)
             XCTAssertFalse(path.covers(try XCTUnwrap(RoadPath(own, pedal: pedal, footprint: other))))
             let bend = try XCTUnwrap(RoadPath(own, pedal: pedal, steer: 1, speed: 5, footprint: body))
-            var ends: [SIMD2<Double>] = []
-            XCTAssertNil(bend.wallGap { _, end in ends.append(end); return nil })
-            let nose = try XCTUnwrap(ends.dropFirst().first)
+            var noseEnd: SIMD2<Double>?
+            XCTAssertNil(bend.wallGap { from, end in
+                if from.x == 0, noseEnd == nil { noseEnd = end }
+                return nil
+            })
+            let nose = try XCTUnwrap(noseEnd)
             XCTAssertEqual(nose.x, pedal > 0 ? 1.697037 : 1.208953, accuracy: 0.0001)
             XCTAssertEqual(nose.y, pedal > 0 ? 5.283932 : -4.187678, accuracy: 0.0001)
         }
@@ -304,6 +307,29 @@ final class InteractionTests: XCTestCase {
     }
     #endif
 
+    func testTurningTailFindsShortSideWallInBothGears() throws {
+        for pedal in [1.0, -1.0] {
+            for side in [1.0, -1.0] {
+                let car = roadCar(1, 0, 0)
+                let turn = try XCTUnwrap(RoadPath(car, pedal: pedal, steer: side, speed: 5))
+                let straight = try XCTUnwrap(RoadPath(car, pedal: pedal, speed: 5))
+                func wall(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double? {
+                    guard a.x != b.x else { return nil }
+                    let t = (-1.01 * side - a.x) / (b.x - a.x)
+                    let y = (a.y + t * (b.y - a.y)) * pedal
+                    return (-1.40 ... -0.80).contains(y) ? t : nil
+                }
+                XCTAssertNil(straight.wallGap(hit: wall))
+                let gap = try XCTUnwrap(turn.wallGap(hit: wall))
+                XCTAssertEqual(gap, 0.64, accuracy: 0.06)
+                XCTAssertLessThan(abs(turn.limitedPedal(pedal, gap: gap)), 0.2)
+                var probes = 0
+                XCTAssertNil(turn.wallGap { _, _ in probes += 1; return nil })
+                XCTAssertLessThanOrEqual(probes, 10)
+            }
+        }
+    }
+
     func testWallProbeUsesBumperTravelAndInvalidatesAfterSteering() throws {
         let car = roadCar(1, 0, 0)
         let straight = try XCTUnwrap(RoadPath(car, pedal: 1))
@@ -414,6 +440,51 @@ final class InteractionTests: XCTestCase {
         track.observe(position: SIMD3(70, 0, 0), time: 7.24, scene: scene, vehicle: false)
         XCTAssertTrue(track.jumped)
         XCTAssertEqual(track.duration, 0)
+    }
+
+    func testEarlyRemotePacketSharesRemainingTravelTimeWithStride() {
+        let scene = SceneMotion(originMoved: true, reset: false, interval: 0.12)
+        for vehicle in [false, true] {
+            let speed: Float = vehicle ? 12 : 3
+            var track = ActorMotion()
+            func move(_ time: Double, _ x: Float, heading: Float = 0) {
+                track.observe(position: SIMD3(x, 0, 0), time: time, scene: scene,
+                              vehicle: vehicle, heading: heading)
+            }
+            move(0, 0)
+            move(0.30, speed * 0.30)
+            XCTAssertEqual(track.duration, 0.30, accuracy: 0.00001)
+            move(0.35, speed * 0.30, heading: 0.1)
+            move(0.40, speed * 0.40)
+            XCTAssertEqual(track.duration, 0.28, accuracy: 0.00001)
+            XCTAssertEqual(track.position.x, speed * 0.40, accuracy: 0.00001)
+            let visibleSpeed = Double(speed) * 0.30 / track.duration
+            XCTAssertLessThan(visibleSpeed, Double(speed) * 1.1)
+            if !vehicle {
+                var gait = WalkingPhase()
+                _ = gait.update(x: 0, y: 0, reset: true, now: 0)
+                _ = gait.update(x: 0.9, y: 0, reset: false, travelTime: 0.3, now: 0.3)
+                let shown = gait.sample(fraction: 1.0 / 3)
+                _ = gait.update(x: 1.2, y: 0, reset: false, travelTime: track.duration, now: 0.4)
+                XCTAssertEqual(gait.duration, 0.28, accuracy: 0.00001)
+                XCTAssertEqual(gait.sample(fraction: 0).phase, shown.phase, accuracy: 0.00001)
+                XCTAssertEqual(gait.sample(fraction: 0).blend, shown.blend, accuracy: 0.00001)
+            }
+            for tick in 5...10 { move(Double(tick) / 10, speed * Float(tick) / 10) }
+            XCTAssertLessThan(track.duration, 0.11)
+            move(1.3, speed * 1.3)
+            move(1.4, speed * 1.2)
+            XCTAssertEqual(track.duration, 0.1, accuracy: 0.00001)
+            move(1.7, speed * 0.9)
+            move(1.8, speed * 0.9, heading: 0.2)
+            move(1.9, speed * 0.9)
+            move(2.0, speed * 0.6)
+            XCTAssertEqual(track.duration, 0.30, accuracy: 0.00001)
+            move(2.1, 80)
+            XCTAssertEqual(track.duration, 0)
+            move(2.2, 81)
+            XCTAssertEqual(track.duration, 0.1, accuracy: 0.00001)
+        }
     }
 
     func testVehicleIgnoresDuplicatePositionsButTracksLocalMapInDriverSeat() {
@@ -763,6 +834,29 @@ final class InteractionTests: XCTestCase {
         XCTAssertNil(meter.walking.peak.rendering)
     }
 
+    func testRepeatedDriveRepliesPreserveSteeringAndBumperCourseUntilStop() throws {
+        var meter = RoadSpeed()
+        meter.observe(roadCar(7, 0, 0), at: 0)
+        for (time, y) in [(0.20, 4.0), (0.28, 4.0), (0.36, 4.0), (0.44, 8.8)] {
+            let car = roadCar(7, 0, y)
+            meter.observe(car, at: time)
+            let speed = try XCTUnwrap(meter.metresPerSecond)
+            XCTAssertEqual(speed, 20, accuracy: 0.0001)
+            let steer = RoadPath.steering(1, speed: speed)
+            XCTAssertEqual(steer, 0.65, accuracy: 0.0001)
+            let path = try XCTUnwrap(RoadPath(car, pedal: 1, steer: steer, speed: speed))
+            let gap = try XCTUnwrap(path.gap(to: roadCar(8, 2.25, y + 3)))
+            XCTAssertTrue((3.9...4.5).contains(gap))
+        }
+        XCTAssertLessThan(meter.sampleInterval, 0.20)
+        meter.observe(roadCar(7, 0, 8.8), at: 0.64)
+        XCTAssertEqual(meter.metresPerSecond, 0)
+        meter.observe(roadCar(7, 0, 8.8, z: 5), at: 0.72)
+        XCTAssertNil(meter.metresPerSecond)
+        meter.observe(roadCar(7, 0, 10.4, z: 5), at: 0.80)
+        XCTAssertEqual(try XCTUnwrap(meter.metresPerSecond), 20, accuracy: 0.0001)
+    }
+
     func testRoadSpeedIgnoresReusePausesAndJumps() throws {
         var meter = RoadSpeed()
         meter.observe(roadCar(7, 0, 0), at: 0)
@@ -982,6 +1076,86 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(gait.amplitude(at: 0), 0.5, accuracy: 1e-7)
         XCTAssertEqual(gait.amplitude(at: 0.1), 1)
         XCTAssertEqual(gait.amplitude(at: gait.settleDelay + 0.2), 0)
+    }
+
+    private func staircase(_ step: Int, ids: [Int], passenger: Int? = nil) throws -> WorldStream {
+        let peers = ids.map { id in
+            let seat = passenger == id ? ",\"vehicleID\":12" : ""
+            return #"{"id":\#(id),"name":"Stairs","x":\#(id),"y":\#(Double(step)*0.28),"z":14\#(seat)}"#
+        }.joined(separator: ",")
+        let json = #"""
+        {"nick":"Me","x":0,"y":0,"z":14,"spawned":true,"sequence":\#(step),
+         "messages":[],"nearby":[\#(peers)]}
+        """#
+        return WorldStream(try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8)))
+    }
+
+    func testFourMovingPeersShareThreeRaysOnStairsIncludingDuplicateRedraws() throws {
+        var ground = PeerGround()
+        var count: [Int: Int] = [:]
+        for step in 0...12 {
+            let stream = try staircase(step, ids: step % 2 == 0 ? [1,2,3,4] : [4,3,2,1])
+            let height = 14.0 + Double(step) * 0.18
+            var rays = 0
+            ground.update(stream, defaultZ: 14) { player, center, reach in
+                rays += 1
+                count[player.id ?? -1, default: 0] += 1
+                XCTAssertLessThanOrEqual(abs(height - 1 - center), reach)
+                return height - 1
+            }
+            XCTAssertEqual(rays, 3)
+            for _ in 0..<5 {
+                ground.update(stream, defaultZ: 14) { _, _, _ in
+                    XCTFail("A model refresh consumed a second budget")
+                    return nil
+                }
+            }
+            for peer in stream.peers {
+                let z = ground.height(for: peer.key) ?? 14
+                XCTAssertEqual(z, height, accuracy: 0.180001)
+            }
+        }
+        XCTAssertEqual(count.values.reduce(0, +), 39)
+        for id in 1...4 { XCTAssertGreaterThanOrEqual(count[id, default: 0], 9) }
+    }
+
+    func testFloorQueueReleasesSeatsAndDepartedPeersAndDoesNotReprobeIdle() throws {
+        var ground = PeerGround()
+        let all = try staircase(0, ids: [1,2,3,4,5,6,7,8,9])
+        var served = Set<Int>()
+        for step in 0..<3 {
+            let stream = try staircase(step, ids: [1,2,3,4,5,6,7,8,9])
+            ground.update(stream, defaultZ: 14) { p, _, _ in
+                served.insert(p.id ?? -1)
+                return 13.2
+            }
+        }
+        XCTAssertEqual(served, Set(1...9))
+        let first = try XCTUnwrap(all.peers.first?.key)
+        let second = try XCTUnwrap(all.peers.dropFirst().first?.key)
+        let seated = try staircase(3, ids: [1,3,4,22], passenger: 1)
+        var rays = 0
+        ground.update(seated, defaultZ: 14) { p, _, _ in
+            XCTAssertTrue(p.id == 3 || p.id == 4)
+            rays += 1
+            return 13.2
+        }
+        XCTAssertEqual(rays, 2)
+        XCTAssertNil(ground.height(for: first))
+        XCTAssertNil(ground.height(for: second))
+        let idle = try staircase(3, ids: [4,3,1], passenger: 1)
+        ground.update(idle, defaultZ: 14) { _, _, _ in
+            XCTFail("No one moved")
+            return nil
+        }
+        let back = try staircase(3, ids: [1,2,3,4])
+        ground.update(back, defaultZ: 14) { p, _, _ in
+            XCTAssertTrue(p.id == 1 || p.id == 2)
+            return 12.9
+        }
+        XCTAssertEqual(try XCTUnwrap(ground.height(for: first)), 13.9, accuracy: 0.001)
+        ground.update(WorldStream(), defaultZ: 14) { _, _, _ in nil }
+        XCTAssertNil(ground.height(for: first))
     }
 
     func testStationaryPeerKeepsStairHeightWithoutTakingRayBudget() {

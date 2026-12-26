@@ -373,9 +373,11 @@ final class LauncherUITests: XCTestCase {
         originalViewport = nil
         check("station-moved")
         checkStationDrive(app)
+        checkStationDrive(app, crowd: true)
     }
 
-    private func checkStationDrive(_ app: XCUIApplication) {
+    private func checkStationDrive(_ app: XCUIApplication, crowd: Bool = false) {
+        let route = crowd ? "crowd" : "road"
         // Keep this installation and profile. Use the normal renderer and
         // frame meter instead of the continuous camera test delegate.
         app.terminate()
@@ -392,11 +394,27 @@ final class LauncherUITests: XCTestCase {
                    {"id":2,"name":"Walker","skin":228,"heading":270,"x":1746,"y":-1862.7,"z":13.58},
                    {"id":3,"name":"Medic","skin":146,"heading":270,"x":1756,"y":-1859,"z":13.58,"vehicleID":25,"seat":0}]}
         """#
+        if crowd {
+            guard let source = app.launchEnvironment["BASTION_UI_WORLD"],
+                  var json = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
+                  var walkers = json["nearby"] as? [[String: Any]] else { return XCTFail("Нет сцены вокзала") }
+            for i in 0..<3 {
+                let extra: [String: Any] = ["id": i + 4, "name": ["Anton", "Max", "Oleg"][i],
+                    "skin": [99, 146, 228][i], "heading": 270, "x": [1741.0, 1743.4, 1748.0][i],
+                    "y": -1862.7, "z": 13.58]
+                walkers.append(extra)
+            }
+            json["nearby"] = walkers
+            guard let data = try? JSONSerialization.data(withJSONObject: json) else {
+                return XCTFail("Не удалось подготовить группу")
+            }
+            app.launchEnvironment["BASTION_UI_WORLD"] = String(decoding: data, as: UTF8.self)
+        }
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
         let enter = app.buttons["enterOnline"]
         guard waitForTap(enter, timeout: 120), enter.label == "ИГРАТЬ" else {
-            capture("road-relaunch-failure")
+            capture(route + "-relaunch-failure")
             return XCTFail("Не восстановлен кэш для поездки")
         }
         enter.tap()
@@ -406,7 +424,7 @@ final class LauncherUITests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", prefix), object: scene)
         guard scene.waitForExistence(timeout: 90), waitForTap(gas, timeout: 60),
               XCTWaiter.wait(for: [ready], timeout: 60) == .completed else {
-            capture("road-texture-failure")
+            capture(route + "-texture-failure")
             return XCTFail(scene.value as? String ?? "Не загружена дорога с машинами")
         }
         let companions = app.staticTexts["ride.companions"]
@@ -422,27 +440,28 @@ final class LauncherUITests: XCTestCase {
         }
         checkCompanions()
         let start = scene.value as? String
-        capture("road-start")
+        capture(route + "-start")
         gas.press(forDuration: 5.0)
         let line = app.staticTexts["lastMessage"]
         let released = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true AND label BEGINSWITH %@", "Проезд проверен"), object: line)
         guard XCTWaiter.wait(for: [released], timeout: 12) == .completed else {
-            capture("road-stop-failure")
+            capture(route + "-stop-failure")
             return XCTFail(line.exists ? line.label : "Нет подтверждения поездки")
         }
         let finish = scene.value as? String ?? "missing"
         XCTAssertTrue(finish.hasPrefix(prefix), finish)
         XCTAssertNotEqual(start, finish)
-        print("Bastion road test", finish, line.label)
-        capture("road-stop")
+        XCTAssertTrue(finish.contains(crowd ? "probed=4/4" : "probed=1/1"), finish)
+        print("Bastion road test", route, finish, line.label)
+        capture(route + "-stop")
         XCUIDevice.shared.orientation = .portrait
         guard settled(app.buttons["onlineMenu"], in: app, landscape: false) else {
             return XCTFail("Меню недоступно после поездки")
         }
         checkCompanions()
-        capture("road-portrait")
-        checkDriveReport(app, captureName: "road-report")
+        capture(route + "-portrait")
+        checkDriveReport(app, captureName: route + "-report")
     }
     #endif
 
