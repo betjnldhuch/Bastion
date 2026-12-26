@@ -129,11 +129,12 @@ final class RoleplaySession: ObservableObject {
               let source = env["BASTION_UI_WORLD"],
               var json = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
               var cars = json["vehicles"] as? [[String: Any]], cars.count == 2,
-              var peers = json["nearby"] as? [[String: Any]], peers.count == 2,
+              var peers = json["nearby"] as? [[String: Any]], peers.count == 3,
+              let vehicle = state.vehicles?.first(where: { $0.id == 12 }),
               let start = json["x"] as? Double, let parked = cars[1]["x"] as? Double,
               command.action == "step", command.sequence == state.sequence + 1,
               command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
-        var x = state.x
+        var x = vehicle.x
         for _ in 0..<12 {
             let target = roadTestPedal * 20
             let change = (target < roadTestSpeed ? 14.0 : 6.0) * 0.02
@@ -143,11 +144,11 @@ final class RoleplaySession: ObservableObject {
         roadTestPedal = command.dy
         if command.dy > 0 && command.dy < 0.9 { roadTestLimited = true }
         cars[0]["x"] = x
-        peers[0]["x"] = state.x // The rider update trails the car by one reply.
+        peers[0]["x"] = vehicle.x // Both riders trail the car by one reply.
         peers[1]["x"] = start + 10 + Double(command.sequence - 5) * 0.26
         json["vehicles"] = cars
         json["nearby"] = peers
-        json["x"] = x
+        json["x"] = vehicle.x
         json["sequence"] = command.sequence
         if command.dy == 0 {
             // Independent measurements of the taxi nose and ambulance tail
@@ -1269,6 +1270,12 @@ struct RoleplayView: View {
                     }
                     if world.spawned {
                         RoleplayHUD(world: world)
+                        if !session.stream.companions.isEmpty {
+                            Label("С вами в машине", systemImage: "person.2.fill").font(.subheadline.bold())
+                            Text(session.stream.companions.joined(separator: " · "))
+                                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("ride.roster")
+                        }
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
                             ForEach(RoleplayShortcut.allCases, id: \.rawValue) { shortcut in
                                 Button {
@@ -1615,6 +1622,19 @@ struct RoleplayView: View {
             Button("Выйти из машины") { request(.exit, cycle: cycle) }
                 .buttonStyle(SeatButtonStyle(side: buttonSide))
                 .disabled(actions.pending || actionInFlight)
+        }
+        // Keep the seat and driving buttons fixed as passengers join or leave.
+        .overlay(alignment: .topTrailing) {
+            if let names = session.stream.companionSummary {
+                Text("С вами · \(names)")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.78)
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(.black.opacity(0.72), in: Capsule())
+                    .alignmentGuide(.top) { $0[.bottom] + 4 }
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("ride.companions")
+            }
         }
     }
 
@@ -3146,7 +3166,7 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
         view.delegate = self
     }
 
-    @MainActor func observe(_ view: SCNView, active: Bool, world: WorldSnapshot, at time: TimeInterval) {
+    @MainActor func observe(_ view: SCNView, active: Bool, world: WorldSnapshot, stream: WorldStream) {
         let fps = view.preferredFramesPerSecond
         let smoothing = view.antialiasingMode.rawValue
         lock.lock()
@@ -3158,8 +3178,9 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
             rate = fps
             quality = Int(smoothing)
         }
-        counter.observe(point: SceneMotion.position(x: world.x, y: world.y, z: world.z),
-                        vehicle: world.vehicleControl?.vehicleID, at: time,
+        let observer = stream.observer(in: world)
+        counter.observe(point: SceneMotion.position(x: observer.x, y: observer.y, z: observer.z),
+                        vehicle: world.vehicleControl?.vehicleID, at: stream.sampledAt,
                         observedAt: CACurrentMediaTime())
     }
 
@@ -3237,7 +3258,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         }
         #endif
         if visible { rendering.apply(to: uiView) }
-        WorldFrameMeter.shared.observe(uiView, active: measuring, world: world, at: stream.sampledAt)
+        WorldFrameMeter.shared.observe(uiView, active: measuring, world: world, stream: stream)
         guard visible else { return }
         context.coordinator.update(world, support: freeCamera, stream: stream, aspect: aspect, gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom, region: region, models: models)
         #if DEBUG && targetEnvironment(simulator)
@@ -3296,6 +3317,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private let checkpointRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.09))
         private let raceRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.14))
         private var others: [String: SCNNode] = [:]
+        private var plates: [String: SCNNode] = [:]
         private var cars: [Int: VehicleVisual] = [:]
         private var playerSources: [ObjectIdentifier: SCNNode] = [:]
         private var strides: [ObjectIdentifier: WalkingPhase] = [:]
@@ -3306,7 +3328,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var cadence = SceneCadence()
         private var renderedModels: [StreamedModel: SCNNode] = [:]
         private let linearMotion = CAMediaTimingFunction(name: .linear)
-        private var previousPosition: (Double, Double, Double)?
+        private var previousPosition: SIMD3<Double>?
+        private var previousAnchor: Int?
 
         private let followCamera: Bool
 
@@ -3396,14 +3419,22 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             guard let rider = stream.peers.first(where: { $0.player.vehicleID == driver.id }),
                   let node = others[rider.key],
-                  node.childNode(withName: "plate", recursively: false) != nil,
-                  stream.peers.count == 2, stream.peers.allSatisfy({ peer in
+                  let medic = stream.peers.first(where: { $0.player.vehicleID == 25 }),
+                  let ambulance = cars[25], let plate = plates[medic.key],
+                  stream.peers.count == 3, stream.peers.allSatisfy({ peer in
                       guard let actor = others[peer.key] else { return false }
                       return playerSources[ObjectIdentifier(actor)] != nil
                   }) else { return "waiting for passenger and pedestrian" }
-            if node.simdPosition != car.node.simdPosition { lostPassenger = true }
-            guard !lostPassenger else { return "passenger separated from car" }
-            return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f", driver.x)
+            if node.simdPosition != car.node.simdPosition || plates[rider.key] != nil ||
+                plate.parent !== ambulance.node || simd_length(car.node.simdWorldPosition) > 0.01 {
+                lostPassenger = true
+            }
+            guard !lostPassenger else { return "passenger or camera separated from car" }
+            guard !plate.isHidden, (1.7...2.1).contains(plate.simdPosition.y) else {
+                return "missing ambulance roof label"
+            }
+            return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f",
+                          driver.x, plate.simdPosition.y)
         }
 
         // Read the actual imported mesh after cloning, joints, axis conversion
@@ -3462,6 +3493,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
 
         func update(_ world: WorldSnapshot, support: FreeCameraView, stream: WorldStream, aspect: Float, gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, models: [StreamedModel: SCNNode]) {
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
+            let observer = stream.observer(in: world)
             let newSnapshot = cadence.last != stream.sampledAt
             if newSnapshot {
                 SCNTransaction.begin()
@@ -3475,7 +3507,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 updateRing(checkpointRing, world.checkpoint, world: world)
                 updateRing(raceRing, world.raceCheckpoint, world: world)
                 // Recycle whole cells without animating a five-metre jump backwards.
-                grid.simdPosition = SceneMotion.gridCenter(x: world.x, y: world.y)
+                grid.simdPosition = SceneMotion.gridCenter(x: observer.x, y: observer.y)
                 SCNTransaction.commit()
             }
             let selected = (region?.drawn ?? 0) > 0 ? region?.node : nil
@@ -3488,12 +3520,13 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let sceneChanged = previousInterior != world.interior || previousWorld != world.virtualWorld
             let riding = world.vehicleControl?.vehicleID != nil
             let elapsed = stream.sampledAt - (cadence.last ?? stream.sampledAt)
-            let teleported = sceneChanged || previousDriver != world.vehicleControl?.vehicleID || (previousPosition.map {
+            let anchorChanged = previousAnchor != stream.currentCar?.id
+            let teleported = sceneChanged || anchorChanged || previousDriver != world.vehicleControl?.vehicleID || (previousPosition.map {
                 SceneMotion.jumped(from: .zero,
-                                   to: SceneMotion.position(x: world.x - $0.0, y: world.y - $0.1, z: world.z - $0.2),
+                                   to: SceneMotion.position(x: observer.x - $0.x, y: observer.y - $0.y, z: observer.z - $0.z),
                                    vehicle: riding, elapsed: elapsed)
             } ?? true)
-            let moved = previousPosition.map { world.x != $0.0 || world.y != $0.1 || world.z != $0.2 } ?? true
+            let moved = previousPosition != observer
             if teleported || support.groundRegion !== selected || world.vehicleControl?.vehicleID != nil {
                 support.ground = GroundTrack()
                 support.groundRegion = selected
@@ -3504,8 +3537,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 renderZ = support.ground.resolve(x: world.x, y: world.y, z: world.z) { center, reach in
                     surfaceHeight(selected, x: world.x, y: world.y, center: center, reach: reach)
                 }
-            } else { renderZ = world.z }
-            let origin = -SceneMotion.position(x: world.x, y: world.y, z: renderZ)
+            } else { renderZ = observer.z }
+            let origin = -SceneMotion.position(x: observer.x, y: observer.y, z: renderZ)
             let refresh = newSnapshot || teleported || regionChanged ||
                 renderedModels.count != models.count || models.contains { renderedModels[$0.key] !== $0.value }
             cadence.observe(stream.sampledAt, reset: teleported)
@@ -3513,7 +3546,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             previousWorld = world.virtualWorld
             previousInterior = world.interior
             previousDriver = world.vehicleControl?.vehicleID
-            previousPosition = (world.x, world.y, world.z)
+            previousPosition = observer
+            previousAnchor = stream.currentCar?.id
             SCNTransaction.begin()
             SCNTransaction.animationTimingFunction = linearMotion
             SCNTransaction.animationDuration = motion.mapDuration
@@ -3524,7 +3558,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             map.isHidden = placedModels != nil || !world.usesOutdoorMap || map.geometry == nil
             grid.isHidden = placedModels != nil || !map.isHidden
-            if !map.isHidden { map.position = SCNVector3(Float(-world.x), -0.97, Float(world.y)) }
+            if !map.isHidden { map.position = SCNVector3(Float(-observer.x), -0.97, Float(observer.y)) }
             let ownYaw = PlayerOrientation.radians(world.heading) ?? PlayerOrientation.yaw(of: own)
             // Rotate the visual only. Keep the camera and position independent.
             if facing != nil { SCNTransaction.animationDuration = 0.075 }
@@ -3575,8 +3609,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             if !refresh {
                 if followCamera {
-                    for node in others.values {
-                        guard let plate = node.childNode(withName: "plate", recursively: false) else { continue }
+                    for plate in plates.values {
+                        guard let node = plate.parent else { continue }
                         fitPlate(plate, on: node, at: node.simdWorldPosition, height: plate.position.y)
                     }
                 }
@@ -3586,7 +3620,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
             walk(own, x: world.x, y: world.y, elevation: renderZ, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil,
                  travelTime: motion.mapDuration, now: stream.sampledAt)
-            updateBody(own, x: world.x, y: world.y, z: world.z, vehicle: world.vehicleControl?.vehicleID,
+            updateBody(own, x: observer.x, y: observer.y, z: observer.z, vehicle: world.vehicleControl?.vehicleID,
                        inside: driving, reset: sceneChanged, yaw: ownYaw)
             for car in stream.cars {
                 guard stream.carPoints[car.id] != nil else { continue }
@@ -3611,7 +3645,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     tag?.removeFromParentNode()
                 } else if tag == nil || replaced {
                     tag?.removeFromParentNode()
-                    let roof = node.boundingBox.max.y
+                    let roof = visual.roof
                     let label = tag ?? nameplate("№\(car.id)")
                     label.name = "boardingTarget"
                     label.renderingOrder = 100
@@ -3677,20 +3711,32 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     worldOrigin.addChildNode(node)
                     others[peer.key] = node
                 }
-                var plate = node.childNode(withName: "plate", recursively: false)
-                let title = String(player.displayName.prefix(32))
+                // Keep a passenger name on the vehicle transform itself.
+                // Two independent interpolations diverge on a mid-turn
+                // transfer, even when their final positions are identical.
+                let vehicle = player.vehicleID.flatMap { cars[$0] }
+                let anchor = vehicle?.node ?? node
+                let companion = insideCar && player.vehicleID == stream.currentCar?.id
+                let title = companion ? "" : String(player.displayName.prefix(32))
+                var plate = plates[peer.key]
                 if title.isEmpty {
-                    plate?.removeFromParentNode()
+                    if let plate { plate.removeFromParentNode(); plates.removeValue(forKey: peer.key) }
                     plate = nil
                 } else if ((plate?.geometry as? SCNText)?.string as? String) != title {
                     plate?.removeFromParentNode()
                     let replacement = nameplate(title)
                     replacement.name = "plate"
-                    node.addChildNode(replacement)
+                    plates[peer.key] = replacement
                     plate = replacement
                     needsPose = true
                 }
                 if let plate {
+                    if plate.parent !== anchor {
+                        plate.removeFromParentNode()
+                        anchor.addChildNode(plate)
+                        plate.simdPosition = .zero
+                        needsPose = true
+                    }
                     world.configureNameplate(plate)
                     let ink = plate.geometry?.firstMaterial?.diffuse
                     let color = player.readableNameColor
@@ -3705,7 +3751,6 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let crossing = updateBody(node, x: Double(target.x), y: -Double(target.z), z: Double(target.y),
                                           vehicle: player.vehicleID, inside: insideCar, reset: sceneChanged,
                                           yaw: peerYaw)
-                let tagHeight: Float = insideCar ? 2.2 + 0.38 * Float(peer.labelRow) : 1.05
                 let applyPose = needsPose || existing == nil || crossing
                 if applyPose {
                     SCNTransaction.begin()
@@ -3713,14 +3758,20 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     SCNTransaction.animationDuration = existing == nil || crossing ? 0 : track.duration
                     if node.simdPosition != target { node.simdPosition = target }
                     PlayerOrientation.turn(node, to: peerYaw)
-                    if plate?.position.y != tagHeight { plate?.position.y = tagHeight }
                     SCNTransaction.commit()
                 }
-                if applyPose || cameraChanged {
-                    fitPlate(plate, on: node, at: target + origin, height: tagHeight)
+                if let plate, applyPose || cameraChanged {
+                    var height: Float = 1.05
+                    if let vehicle {
+                        let space: Float = vehicle.node.childNode(withName: "boardingTarget", recursively: false) == nil ? 0 : 0.34
+                        height = vehicle.roof + 0.14 + space + 0.42 * Float(peer.labelRow)
+                    }
+                    if plate.position.y != height { plate.position.y = height }
+                    fitPlate(plate, on: anchor, at: target + origin, height: height)
                 }
             }
             for name in Array(others.keys) where !stream.peerKeys.contains(name) {
+                plates.removeValue(forKey: name)?.removeFromParentNode()
                 if let node = others.removeValue(forKey: name) {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
                     peerGround.removeValue(forKey: name)

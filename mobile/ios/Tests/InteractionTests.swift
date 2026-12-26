@@ -577,6 +577,49 @@ final class InteractionTests: XCTestCase {
         XCTAssertNil(meter.metresPerSecond)
     }
 
+    func testCabinRosterOmitsHiddenNamesAndUsesSeatOrder() throws {
+        let json = #"""
+        {"nick":"Me","x":0,"y":0,"z":0,"spawned":true,"sequence":0,"messages":[],
+         "drive":{"canEnter":false,"canControl":false,"vehicleID":9,"seat":1},
+         "vehicles":[{"id":9,"model":420,"x":4,"y":1,"z":0.5,"angle":0}],
+         "nearby":[{"id":1,"name":"Back","x":0,"y":0,"seat":2,"vehicleID":9},
+                   {"id":2,"name":"","x":1,"y":0,"seat":3,"vehicleID":9},
+                   {"id":3,"name":"Other","x":0,"y":0,"vehicleID":10},
+                   {"id":4,"name":"Driver","x":0,"y":0,"seat":0,"vehicleID":9},
+                   {"id":5,"name":"Far","x":140,"y":0,"seat":4,"vehicleID":9}]}
+        """#
+        let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+        let stream = WorldStream(world)
+        XCTAssertEqual(stream.companions, ["Driver [4]", "Back [1]"])
+        XCTAssertEqual(stream.companionSummary, "Driver [4]  +1")
+        XCTAssertEqual(stream.observer(in: world), SIMD3(4, 1, 0.5))
+        XCTAssertEqual(world.x, 0)
+        let missing = json.replacingOccurrences(of: #""id":9,"model""#, with: #""id":12,"model""#)
+        let unloaded = try JSONDecoder().decode(WorldSnapshot.self, from: Data(missing.utf8))
+        XCTAssertEqual(WorldStream(unloaded).observer(in: unloaded), .zero)
+        XCTAssertNil(WorldStream(unloaded).companionSummary)
+        XCTAssertTrue(WorldStream().companions.isEmpty)
+    }
+
+    #if canImport(SceneKit)
+    func testVehicleRoofIgnoresBoardingAndPassengerLabels() throws {
+        let car = VehicleVisual(model: 420)
+        let paint = VehiclePaint(nil, nil)
+        let name = SCNNode(geometry: SCNBox(width: 1, height: 1, length: 1, chamferRadius: 0))
+        name.simdPosition = SIMD3(0, 7, 0)
+        car.node.addChildNode(name)
+        let body = SCNNode(geometry: SCNBox(width: 2, height: 5, length: 2, chamferRadius: 0))
+        body.eulerAngles.x = -.pi / 2
+        body.simdPosition = SIMD3(0, 0.25, 0)
+        XCTAssertTrue(car.update(prototype: body, paint: paint) { SCNNode() })
+        XCTAssertEqual(car.roof, 1.25, accuracy: 0.01)
+        XCTAssertFalse(car.update(prototype: body, paint: paint) { SCNNode() })
+        let van = SCNNode(geometry: SCNBox(width: 2, height: 3.4, length: 7, chamferRadius: 0))
+        XCTAssertTrue(car.update(prototype: van, paint: paint) { SCNNode() })
+        XCTAssertEqual(car.roof, 1.7, accuracy: 0.01)
+    }
+    #endif
+
     func testPassengerAnchorsShareCarWithoutRevealingFilteredPlayers() throws {
         let json = #"""
         {"nick":"Test_Driver","x":0,"y":0,"z":0,"spawned":true,"sequence":3,

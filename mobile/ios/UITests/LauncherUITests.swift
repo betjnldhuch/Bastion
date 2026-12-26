@@ -380,9 +380,10 @@ final class LauncherUITests: XCTestCase {
          "spawned":true,"virtualWorld":0,"interior":0,"sequence":5,"canKey":true,"messages":[],
          "drive":{"canEnter":false,"canControl":true,"vehicleID":12,"seat":0},
          "vehicles":[{"id":12,"model":420,"x":1736,"y":-1859,"z":13.58,"angle":270,"color1":6,"color2":1,"occupied":true},
-                     {"id":25,"model":416,"x":1756,"y":-1859,"z":13.58,"angle":270,"color1":1,"color2":3,"occupied":false}],
+                     {"id":25,"model":416,"x":1756,"y":-1859,"z":13.58,"angle":270,"color1":1,"color2":3,"occupied":true}],
          "nearby":[{"id":1,"name":"Rider","skin":146,"heading":270,"x":1736,"y":-1859,"z":13.58,"vehicleID":12,"seat":1},
-                   {"id":2,"name":"Walker","skin":228,"heading":270,"x":1746,"y":-1862.7,"z":13.58}]}
+                   {"id":2,"name":"Walker","skin":228,"heading":270,"x":1746,"y":-1862.7,"z":13.58},
+                   {"id":3,"name":"Medic","skin":146,"heading":270,"x":1756,"y":-1859,"z":13.58,"vehicleID":25,"seat":0}]}
         """#
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
@@ -401,6 +402,16 @@ final class LauncherUITests: XCTestCase {
             capture("road-texture-failure")
             return XCTFail(scene.value as? String ?? "Не загружена дорога с машинами")
         }
+        let companions = app.staticTexts["ride.companions"]
+        func checkCompanions() {
+            guard companions.waitForExistence(timeout: 8) else { return XCTFail("Нет подписи попутчика") }
+            XCTAssertEqual(companions.label, "С вами · Rider [1]")
+            XCTAssertTrue(app.frame.contains(companions.frame))
+            XCTAssertFalse(companions.frame.intersects(gas.frame))
+            XCTAssertFalse(companions.frame.intersects(app.buttons["Выйти из машины"].frame))
+            XCTAssertFalse(companions.frame.intersects(app.buttons["onlineMenu"].frame))
+        }
+        checkCompanions()
         let start = scene.value as? String
         capture("road-start")
         gas.press(forDuration: 5.0)
@@ -420,6 +431,8 @@ final class LauncherUITests: XCTestCase {
         guard settled(app.buttons["onlineMenu"], in: app, landscape: false) else {
             return XCTFail("Меню недоступно после поездки")
         }
+        checkCompanions()
+        capture("road-portrait")
         checkDriveReport(app, captureName: "road-report")
     }
     #endif

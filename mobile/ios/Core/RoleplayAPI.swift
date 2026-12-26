@@ -533,6 +533,7 @@ final class VehicleVisual {
     let model: Int
     let node = SCNNode()
     private(set) var body: SCNNode?
+    private(set) var roof: Float = 1
     private var source: SCNNode?
     private var finish: VehicleFinish?
     private var paint: VehiclePaint?
@@ -553,6 +554,19 @@ final class VehicleVisual {
             finish = prototype == nil ? nil : VehicleFinish(fresh)
             body?.removeFromParentNode()
             node.addChildNode(fresh)
+            // Measure just the vehicle, before any boarding or rider labels.
+            // Imported models are Z-up with a rotation on their root.
+            let (low, high) = fresh.boundingBox
+            var top: Float = -.infinity
+            for x in [low.x, high.x] {
+                for y in [low.y, high.y] {
+                    for z in [low.z, high.z] {
+                        let corner = SIMD3<Float>(Float(x), Float(y), Float(z))
+                        top = max(top, fresh.simdConvertPosition(corner, to: node).y)
+                    }
+                }
+            }
+            roof = top.isFinite ? min(4, max(0.75, top)) : 1
             body = fresh
             source = prototype
         }
@@ -919,6 +933,19 @@ struct WorldStream {
     let peers: [Peer]
     let carPoints: [Int: LocalWorldPoint]
     let currentCar: NearbyVehicle?
+    let companions: [String]
+    var companionSummary: String? {
+        guard let first = companions.first else { return nil }
+        return companions.count == 1 ? first : first + "  +" + String(companions.count - 1)
+    }
+
+    // Only the visible vehicle selected by the server can move the camera.
+    // The local passenger's own position may trail that vehicle by a packet.
+    func observer(in world: WorldSnapshot) -> SIMD3<Double> {
+        if let car = currentCar { return SIMD3(car.x, car.y, car.z) }
+        return SIMD3(world.x, world.y, world.z)
+    }
+
     let peerKeys: Set<String>
     let cars: [NearbyVehicle]
     let carIDs: Set<Int>
@@ -928,7 +955,7 @@ struct WorldStream {
     init(_ snapshot: WorldSnapshot? = nil) {
         guard let world = snapshot, world.spawned else {
             peers = []; peerKeys = []; cars = []; carIDs = []; models = []; markerCount = 0
-            carPoints = [:]; currentCar = nil
+            carPoints = [:]; currentCar = nil; companions = []
             return
         }
         var seen = Set<String>()
@@ -959,6 +986,16 @@ struct WorldStream {
                 rows[id, default: 0] += 1
             }
         }
+        // Preserve the server's nametag filter. Never infer a name from
+        // a marker, a vehicle ID or a previous seat assignment.
+        if let ownID = currentCar?.id {
+            companions = visible.filter {
+                $0.player.vehicleID == ownID && !$0.player.name.isEmpty
+            }.sorted {
+                let a = $0.player.seat ?? Int.max, b = $1.player.seat ?? Int.max
+                return a == b ? $0.key < $1.key : a < b
+            }.map { String($0.player.displayName.prefix(32)) }
+        } else { companions = [] }
         peers = visible
         peerKeys = seen
         markerCount = visible.lazy.filter { $0.player.showsMarker }.count
