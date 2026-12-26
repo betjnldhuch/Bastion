@@ -768,14 +768,21 @@ struct ActorMotion {
     private(set) var duration: TimeInterval = 0
     private(set) var jumped = false
     private var changedAt: TimeInterval?
+    private var lastHeading: Float?
 
+    // Even on an unchanged pose, refresh the interpolation clock used
+    // by passengers. Only the SceneKit transform transaction can be skipped.
+    @discardableResult
     mutating func observe(position target: SIMD3<Float>, time: TimeInterval,
-                          scene: SceneMotion, vehicle: Bool, localCar: Bool = false) {
+                          scene: SceneMotion, vehicle: Bool, localCar: Bool = false,
+                          heading: Float? = nil) -> Bool {
         let elapsed = time - (changedAt ?? time)
         let first = changedAt == nil
         jumped = !first && SceneMotion.jumped(from: position, to: target,
                                               vehicle: vehicle, elapsed: elapsed)
         let reset = scene.reset || first || jumped || elapsed < 0
+        let needsPose = reset || target != position || heading != lastHeading
+        lastHeading = heading
         if reset || target != position {
             changedAt = time
             position = target
@@ -791,6 +798,7 @@ struct ActorMotion {
             // Standing turns and the first step after a pause.
             duration = scene.interval ?? 0.20
         }
+        return needsPose
     }
 }
 
@@ -1989,6 +1997,10 @@ struct RoadPath {
         if arc == 0 && along <= 0.00001 { return nil }
         let forward = across.map { SIMD2(-$0.y, $0.x) }
         let distanceSquared = dot(offset, offset)
+        func extent(_ axis: SIMD2<Double>) -> Double {
+            guard let across, let forward else { return size.x } // Pedestrian radius.
+            return size.x * abs(dot(across, axis)) + size.y * abs(dot(forward, axis))
+        }
         for index in 1..<path.count {
             let a = path[index - 1], b = path[index]
             let range = radius + b.travel + speed * b.seconds
@@ -2003,10 +2015,7 @@ struct RoadPath {
                 return entry < exit
             }
             func overlaps(_ axis: SIMD2<Double>) -> Bool {
-                let other: Double
-                if let across, let forward {
-                    other = size.x * abs(dot(across, axis)) + size.y * abs(dot(forward, axis))
-                } else { other = size.x } // Pedestrian radius.
+                let other = extent(axis)
                 let r0 = other + half.x * abs(dot(a.right, axis)) + half.y * abs(dot(a.direction, axis))
                 let r1 = other + half.x * abs(dot(b.right, axis)) + half.y * abs(dot(b.direction, axis))
                 let p = dot(start, axis), q = dot(end, axis)
@@ -2027,12 +2036,13 @@ struct RoadPath {
                 let sideNow = dot(start, a.right)
                 let lateral = dot(velocity, a.right)
                 if sideNow * lateral > 0 {
-                    var clearance = half.x + size.x
-                    if let across, let forward {
-                        clearance = half.x + size.x * abs(dot(across, a.right))
-                            + size.y * abs(dot(forward, a.right))
-                    }
-                    let seconds = min(0.35, (contact - a.travel) / (reverse ? 5 : 20))
+                    // A car leaving sideways can still be coming towards
+                    // us. Bound arrival by the axial gap and closing speed,
+                    // not the later contact with a frozen diagonal box.
+                    let clearance = half.x + extent(a.right)
+                    let axialGap = max(0, dot(start, a.direction) - half.y - extent(a.direction))
+                    let closing = (reverse ? 5.0 : 20.0) + max(0, -dot(velocity, a.direction))
+                    let seconds = min(0.35, axialGap / closing)
                     if abs(sideNow) + abs(lateral) * seconds > clearance + 0.12 { return nil }
                 }
             }

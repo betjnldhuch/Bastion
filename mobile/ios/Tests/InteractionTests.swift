@@ -209,6 +209,40 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(track.duration, 0)
     }
 
+    func testParkedCarsSkipUnchangedPosesButUpdateHeadingHeightAndTiming() {
+        var track = ActorMotion()
+        let moving = SceneMotion(originMoved: true, reset: false, interval: 0.16, riding: true)
+        func update(_ time: Double, _ height: Float, _ yaw: Float, reset: Bool = false) -> Bool {
+            let scene = reset ? SceneMotion(originMoved: false, reset: true) : moving
+            return track.observe(position: SIMD3(0, height, 0), time: time, scene: scene,
+                                 vehicle: true, localCar: true, heading: yaw)
+        }
+        XCTAssertTrue(update(0, 0, 0))
+        XCTAssertFalse(update(0.1, 0, 0))
+        XCTAssertEqual(track.duration, moving.mapDuration)
+        XCTAssertTrue(update(0.2, 0, 1))
+        XCTAssertTrue(update(0.3, 0.5, 1))
+        XCTAssertFalse(update(0.4, 0.5, 1))
+        XCTAssertTrue(update(0.5, 0.5, 1, reset: true))
+        XCTAssertEqual(track.duration, 0)
+        track = ActorMotion() // Despawn followed by reuse of the ID.
+        XCTAssertTrue(update(0.6, 0.5, 1))
+    }
+
+    func testOnlyMovingCarNeedsRepeatedTransformsInFullStream() {
+        var cars = Array(repeating: ActorMotion(), count: 48)
+        let scene = SceneMotion(originMoved: true, reset: false, interval: 0.1)
+        var changes = 0
+        for tick in 0..<100 {
+            for id in cars.indices {
+                let position = SIMD3<Float>(Float(id), 0, id == 0 ? Float(tick) : 0)
+                if cars[id].observe(position: position, time: Double(tick) / 10, scene: scene,
+                                    vehicle: true, heading: 0) { changes += 1 }
+            }
+        }
+        XCTAssertEqual(changes, 48 + 99)
+    }
+
     func testVisibleWalkersHavePriorityOverHiddenPassengerSkins() throws {
         let passengers = (1...7).map {
             #"{"id":\#($0),"name":"P","x":2,"y":0,"vehicleID":9,"skin":\#($0)}"#
@@ -314,6 +348,23 @@ final class InteractionTests: XCTestCase {
         let lead = roadCar(2, 0, 15)
         XCTAssertNotNil(path.gap(to: lead, velocity: SIMD2(0, 8)))
         XCTAssertNotNil(path.gap(to: lead))
+    }
+
+    func testDiagonalOncomingTrafficCanReachLaneBeforeClearingSideways() throws {
+        let own = roadCar(1, 0, 0)
+        let forward = try XCTUnwrap(RoadPath(own, pedal: 1, sampleInterval: 0.25, speed: 20))
+        let reverse = try XCTUnwrap(RoadPath(own, pedal: -1, sampleInterval: 0.25, speed: 5))
+        // At 750 ms the other car is already 0.5 m past our centreline.
+        // Projecting its sideways motion alone would incorrectly free the lane.
+        for sign in [-1.0, 1.0] {
+            let angle = atan2(6.0, 18.0) * 180 / Double.pi * sign
+            let front = roadCar(2, 4 * sign, 39.5, angle: 180 - angle)
+            let back = roadCar(2, 4 * sign, -23, angle: angle)
+            let hit = try XCTUnwrap(forward.gap(to: front, velocity: SIMD2(-6 * sign, -18)))
+            let rear = try XCTUnwrap(reverse.gap(to: back, velocity: SIMD2(-6 * sign, 18)))
+            XCTAssertLessThan(forward.limitedPedal(1, gap: hit), 1)
+            XCTAssertGreaterThan(reverse.limitedPedal(-1, gap: rear), -1)
+        }
     }
 
     func testReverseAndPedestrianClearanceOnStraight() throws {

@@ -3529,14 +3529,17 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
                 let target = SceneMotion.position(x: car.x, y: car.y, z: car.z)
                 var track = carMotion[car.id] ?? ActorMotion()
-                track.observe(position: target, time: stream.sampledAt, scene: motion,
-                              vehicle: true, localCar: stream.currentCar?.id == car.id)
+                let heading = car.heading
+                let needsPose = track.observe(position: target, time: stream.sampledAt, scene: motion,
+                                              vehicle: true, localCar: stream.currentCar?.id == car.id,
+                                              heading: heading)
                 carMotion[car.id] = track
+                guard needsPose else { continue }
                 SCNTransaction.begin()
                 SCNTransaction.animationTimingFunction = linearMotion
                 SCNTransaction.animationDuration = track.duration
                 if node.simdPosition != target { node.simdPosition = target }
-                PlayerOrientation.turn(node, to: car.heading)
+                PlayerOrientation.turn(node, to: heading)
                 SCNTransaction.commit()
             }
             for id in Array(cars.keys) where !streamedIDs.contains(id) {
