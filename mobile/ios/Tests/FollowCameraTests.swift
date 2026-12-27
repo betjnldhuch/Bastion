@@ -185,7 +185,7 @@ final class FollowCameraTests: XCTestCase {
                 if min(top, side) > 1 { return nil }
                 return .init(ray.distance * min(top, side), normalY: top < side ? -1 : 0)
             }
-            XCTAssertEqual(calls, 2)
+            XCTAssertEqual(calls, wall == 1.4 ? 3 : 2)
             XCTAssertLessThan(result.back, wall)
             XCTAssertLessThan(result.up, 0.8)
             XCTAssertGreaterThanOrEqual(result.distance, arm.distance * 0.4 - 0.251)
@@ -196,6 +196,36 @@ final class FollowCameraTests: XCTestCase {
             } else {
                 XCTAssertEqual(result.distance, arm.distance, accuracy: 0.001)
             }
+        }
+    }
+
+    func testCanopyEdgeDoesNotDiscardClearLiftAboveVehicle() {
+        let angle: Float = 65 * .pi / 180
+        let arm = FollowCameraOffset(back: 10.5 * cos(angle), up: 10.5 * sin(angle))
+        var calls = 0
+        let result = arm.resolved(driving: true) { ray in
+            calls += 1
+            let roof = Float(0.809) / ray.up
+            if roof <= 1, ray.back * roof >= 0.2 {
+                return .init(roof * ray.distance, normalY: -1)
+            }
+            return ray.back > 2.83 ? .init(ray.distance * 2.83 / ray.back) : nil
+        }
+        XCTAssertEqual(calls, 3)
+        XCTAssertEqual(result.distance, 3.8, accuracy: 0.001)
+        XCTAssertLessThan(result.back * 0.809 / result.up, 0.2)
+    }
+
+    func testNearCeilingLeavesLastProbeForLowerFocusInsideConfinedRoom() {
+        for driving in [true, false] {
+            var heights = [Float]()
+            let result = desired.resolved(driving: driving) { ray in
+                heights.append(ray.focusHeight)
+                return ray.focusHeight == 0 ? nil : .init(0.7, normalY: 0.9)
+            }
+            XCTAssertEqual(heights, [0.5, 0.5, 0])
+            XCTAssertEqual(result.focusHeight, 0)
+            XCTAssertEqual(result.distance, driving ? 3.8 : 2.15, accuracy: 0.001)
         }
     }
 

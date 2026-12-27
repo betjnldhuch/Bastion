@@ -3159,33 +3159,36 @@ struct FollowCameraOffset: Equatable {
               hit.distance.isFinite, hit.distance >= 0 else { return self }
         let direct = clipped(self, hit: hit.distance)
         let minimum: Float = driving ? 3.8 : 2.15
-        let alternate: Self
-        if up > 0, hit.normalY.isFinite, abs(hit.normalY) >= 0.8 {
+        var best = direct
+        func consider(_ ray: Self) {
+            let candidate: Self
+            if let obstacle = contact(ray) {
+                guard obstacle.distance.isFinite, obstacle.distance >= 0 else { return }
+                candidate = clipped(ray, hit: obstacle.distance)
+            } else {
+                candidate = ray
+            }
+            if candidate.distance > best.distance { best = candidate }
+        }
+        // When the shoulder is enclosed, save the third probe for a lower
+        // focus point. A ray from the same enclosed origin rarely helps.
+        if direct.distance >= 0.5, up > 0, hit.normalY.isFinite, abs(hit.normalY) >= 0.8 {
             // Both sides of a canopy can be hit. Keep the requested radius
             // and yaw under its underside, then test for a wall in that path.
             let ceiling = up * min(1, hit.distance / distance)
             let rise = ceiling - min(0.25, ceiling * 0.5)
-            alternate = Self(back: sqrt(max(0, distance * distance - rise * rise)),
-                             up: rise, focusHeight: focusHeight)
-        } else {
-            guard direct.distance < minimum else { return direct }
-            // Lift progressively as the wall gets closer. A small horizontal
-            // component keeps look-at orientation well-defined against a wall.
-            let lift = sqrt(max(0, minimum * minimum - direct.distance * direct.distance))
-            alternate = Self(back: max(0.01, direct.back), up: hypot(direct.up, lift), focusHeight: focusHeight)
+            consider(Self(back: sqrt(max(0, distance * distance - rise * rise)),
+                          up: rise, focusHeight: focusHeight))
         }
-        guard let second = contact(alternate) else { return alternate }
-        guard second.distance.isFinite, second.distance >= 0 else { return direct }
-        let limited = clipped(alternate, hit: second.distance)
-        let best = limited.distance > direct.distance ? limited : direct
-        // A prop may surround the shoulder point. Only try a level view
-        // from the player origin when both previous rays end inside the body.
-        guard best.distance < 0.5 else { return best }
-        let level = Self(back: minimum, up: 0, focusHeight: 0)
-        guard let obstacle = contact(level) else { return level }
-        guard obstacle.distance.isFinite, obstacle.distance >= 0 else { return best }
-        let lower = clipped(level, hit: obstacle.distance)
-        return lower.distance > best.distance ? lower : best
+        guard best.distance < minimum else { return best }
+        // A wall behind a canopy may cut off the flatter ray while leaving
+        // room above the player. Preserve the original wall avoidance path.
+        let lift = sqrt(max(0, minimum * minimum - direct.distance * direct.distance))
+        consider(Self(back: max(0.01, direct.back), up: hypot(direct.up, lift), focusHeight: focusHeight))
+        if best.distance < 0.5 {
+            consider(Self(back: minimum, up: 0, focusHeight: 0))
+        }
+        return best
     }
 }
 
