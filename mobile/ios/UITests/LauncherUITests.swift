@@ -899,8 +899,16 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(jump.waitForExistence(timeout: 4))
         XCTAssertEqual(jump.label, "Вниз")
         XCTAssertTrue(jump.isHittable)
-        XCTAssertLessThanOrEqual(jump.frame.maxY, history.frame.minY + 1)
-        XCTAssertFalse(jump.frame.intersects(app.buttons["resumeOnline"].frame))
+        // The scroll view extends underneath the navigation bar. Check
+        // the first message itself after scrolling the ten rows to the top.
+        let first = history.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Строка 15 ")).firstMatch
+        guard first.waitForExistence(timeout: 5) else { return XCTFail("Не видна первая строка истории") }
+        if !first.isHittable { history.swipeDown() }
+        XCTAssertTrue(first.isHittable)
+        let resume = app.buttons["resumeOnline"].frame
+        XCTAssertTrue((resume.minY...resume.maxY).contains(jump.frame.midY))
+        XCTAssertLessThanOrEqual(jump.frame.maxY, first.frame.minY)
+        XCTAssertFalse(jump.frame.intersects(resume))
         XCTAssertFalse(jump.frame.intersects(app.buttons["chatOlder"].frame))
         capture("chat-history")
         jump.tap()
