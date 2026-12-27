@@ -74,7 +74,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     }
 
-    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false, holdBus: Bool = false, crossing: Bool = false) -> XCUIApplication {
+    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false, holdBus: Bool = false, crossing: Bool = false, lostCar: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchEnvironment["BASTION_UI_CATALOG"] = "bundled"
@@ -82,7 +82,8 @@ final class LauncherUITests: XCTestCase {
         let run = UUID().uuidString
         app.launchEnvironment["BASTION_UI_RUN"] = run
         if buses { app.launchEnvironment["BASTION_UI_BUS"] = run }
-        if crossing { app.launchEnvironment["BASTION_UI_CROSSING"] = run }
+        if crossing || lostCar { app.launchEnvironment["BASTION_UI_CROSSING"] = run }
+        if lostCar { app.launchEnvironment["BASTION_UI_LOST_CAR"] = run }
         if holdBus { app.launchEnvironment["BASTION_UI_HOLD_BUS"] = run }
         if checkSkins { app.launchEnvironment["BASTION_SKIN_CHECK"] = run }
         if recall { app.launchEnvironment["BASTION_UI_RECALL"] = "1" }
@@ -1303,8 +1304,8 @@ final class LauncherUITests: XCTestCase {
         capture("bus-exit")
     }
 
-    func testDriverYieldsToCrossingVehicleAndMeasuresMotion() {
-        let snapshot = #"""
+    private var crossingWorld: String {
+        #"""
         {"nick":"Ivan_Petrov","x":1743,"y":-1862,"z":13.58,"spawned":true,
          "virtualWorld":0,"interior":0,"sequence":5,"canKey":true,
          "drive":{"canEnter":false,"canControl":true,"vehicleID":12,"seat":0},
@@ -1312,7 +1313,35 @@ final class LauncherUITests: XCTestCase {
                      {"id":25,"model":420,"x":1755.4,"y":-1852.9,"z":13.58,"angle":90,"occupied":true}],
          "messages":[],"nearby":[]}
         """#
-        let app = openLauncherWithNickname(world: snapshot, crossing: true)
+    }
+
+    func testDriverReleasesThrottleWhenVehicleLeavesStream() {
+        let app = openLauncherWithNickname(world: crossingWorld, lostCar: true)
+        let enter = app.buttons["enterOnline"]
+        guard waitForTap(enter) else { return XCTFail("Не открыт лаунчер") }
+        enter.tap()
+        let gas = app.descendants(matching: .any)["drive.gas"]
+        guard waitForTap(gas) else { return XCTFail("Нет педали газа") }
+        gas.press(forDuration: 2.5)
+        let line = app.staticTexts["lastMessage"]
+        func received(_ message: String) -> Bool {
+            let expected = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == true AND label == %@", message), object: line)
+            return XCTWaiter.wait(for: [expected], timeout: 10) == .completed
+        }
+        guard received("Управление восстановлено") else {
+            capture("driver-recovery-failure")
+            return XCTFail("Ожидалась одна нейтральная команда без повтора газа")
+        }
+        XCTAssertTrue(waitForTap(app.buttons["Выйти из машины"]))
+        guard waitForTap(gas) else { return XCTFail("Газ не вернулся") }
+        capture("driver-recovered")
+        gas.press(forDuration: 0.8)
+        XCTAssertTrue(received("Повторное нажатие"))
+    }
+
+    func testDriverYieldsToCrossingVehicleAndMeasuresMotion() {
+        let app = openLauncherWithNickname(world: crossingWorld, crossing: true)
         let enter = app.buttons["enterOnline"]
         guard waitForTap(enter) else { return XCTFail("Не открыт лаунчер") }
         enter.tap()

@@ -1122,6 +1122,9 @@ struct WorldStream {
     let peers: [Peer]
     let carPoints: [Int: LocalWorldPoint]
     let currentCar: NearbyVehicle?
+    // Peace reports the seat independently of the nearest 48 vehicles.
+    // Losing the reference disables pedals, not the seat or the exit action.
+    let waitingForVehicle: Bool
     let regionKey: MapRegionKey?
     let companions: [String]
     var companionSummary: String? {
@@ -1145,12 +1148,14 @@ struct WorldStream {
     init(_ snapshot: WorldSnapshot? = nil) {
         guard let world = snapshot, world.spawned else {
             peers = []; peerKeys = []; cars = []; carIDs = []; models = []; markerCount = 0
-            carPoints = [:]; currentCar = nil; regionKey = nil; companions = []
+            carPoints = [:]; currentCar = nil; waitingForVehicle = false; regionKey = nil; companions = []
             return
         }
         var seen = Set<String>()
         let nearest = world.nearestVehicles
         currentCar = world.vehicleControl?.vehicleID.flatMap { id in nearest.first { $0.id == id } }
+        waitingForVehicle = currentCar == nil && world.drive?.vehicleID != nil &&
+            MovementContext(world).mode == .buttons
         regionKey = MapRegionKey(world, observer: currentCar)
         let origin = currentCar.flatMap { LocalWorldPoint(vehicle: $0, relativeTo: world) }
         var points = [Int: LocalWorldPoint](minimumCapacity: nearest.count)
@@ -2188,7 +2193,15 @@ struct RoadTraffic {
     private var context: MovementContext?
     private var driverModel: Int?
     private var tracks: [Key: Track] = [:]
-    private(set) var hasMotion = false
+    private var motionUntil: TimeInterval?
+    var hasMotion: Bool { motionUntil != nil }
+
+    // A press may arrive long after the last observation. Avoid building
+    // a timed sweep when all the individual predictions have expired.
+    func hasMotion(at time: TimeInterval) -> Bool {
+        guard let motionUntil else { return false }
+        return time <= motionUntil
+    }
 
     mutating func observe(_ world: WorldSnapshot?, stream: WorldStream, at time: TimeInterval) {
         guard let world, let own = stream.currentCar, time.isFinite,
@@ -2203,13 +2216,13 @@ struct RoadTraffic {
             driverModel = own.model
         }
         var fresh = [Key: Track](minimumCapacity: stream.cars.count + stream.peers.count)
-        hasMotion = false
+        motionUntil = nil
         for car in stream.cars where car.id != own.id && car.occupied == true {
             let key = Key.car(car.id, car.model)
             let sample = Track(tracks[key], point: SIMD2(car.x, car.y), height: car.z,
                                time: time, maxSpeed: 55)
             fresh[key] = sample
-            if sample.velocity != .zero { hasMotion = true }
+            if sample.velocity != .zero { motionUntil = max(motionUntil ?? sample.expires, sample.expires) }
         }
         for item in stream.peers {
             let player = item.player
@@ -2218,13 +2231,13 @@ struct RoadTraffic {
             let sample = Track(tracks[key], point: SIMD2(player.x, player.y), height: player.z ?? world.z,
                                time: time, maxSpeed: 9)
             fresh[key] = sample
-            if sample.velocity != .zero { hasMotion = true }
+            if sample.velocity != .zero { motionUntil = max(motionUntil ?? sample.expires, sample.expires) }
         }
         tracks = fresh
     }
 
     private func velocity(_ key: Key, at time: TimeInterval) -> SIMD2<Double> {
-        guard hasMotion, let track = tracks[key], time >= track.changed,
+        guard hasMotion(at: time), let track = tracks[key], time >= track.changed,
               time <= track.expires else { return .zero }
         return track.velocity
     }
@@ -2385,18 +2398,20 @@ struct RoadPath {
         let reach = radius + speed * Self.prediction
         guard along > -reach, along < horizon + reach,
               side < reach + horizon * min(1, abs(curvature) * arc) else { return nil }
-        // An overtaking car can start behind us and cut across our nose.
-        // On a straight, reject it early only if it cannot get ahead even
-        // with our vehicle stationary throughout the prediction window.
-        let behind = arc == 0 && along <= 0.00001
-        if behind && (!moving || along + dot(velocity, direction) * Self.prediction <= 0.00001) {
-            return nil
-        }
         let forward = across.map { SIMD2(-$0.y, $0.x) }
         let distanceSquared = dot(offset, offset)
         func extent(_ axis: SIMD2<Double>) -> Double {
             guard let across, let forward else { return size.x } // Pedestrian radius.
             return size.x * abs(dot(across, axis)) + size.y * abs(dot(forward, axis))
+        }
+        // A diagonal bus can reach across the front bumper even with its
+        // centre behind the driver. Keep the full projected length during
+        // both the cheap rejection and the relative first-contact check.
+        let behind = arc == 0 && along <= 0.00001
+        let rearLimit = behind ? min(0.00001, half.y - extent(direction)) : 0
+        if behind {
+            let advance = moving ? max(0, dot(velocity, direction)) * Self.prediction : 0
+            if along + advance <= rearLimit { return nil }
         }
         for index in 1..<path.count {
             let a = path[index - 1], b = path[index]
@@ -2423,7 +2438,7 @@ struct RoadPath {
             if a.right != b.right && !(overlaps(b.right) && overlaps(b.direction)) { continue }
             // Don't brake for a rear impact or trap a car escaping an
             // initial overlap. Test the relative position at first contact.
-            if behind && dot(start + (end - start) * entry, direction) <= 0.00001 { return nil }
+            if behind && dot(start + (end - start) * entry, direction) <= rearLimit { return nil }
             if index == 1 && entry == 0 && along <= 0.00001 { return nil }
             let contact = a.travel + (b.travel - a.travel) * entry
             if moving, a.seconds >= Self.prediction, a.right == b.right {
@@ -2594,6 +2609,12 @@ struct RoadPath {
 struct DriveInput {
     enum Button { case left, right, brake, gas }
     private var held: [Button] = []
+
+    mutating func stopIfMissing(_ stream: WorldStream, source: MovementContext?, release: inout MovementRelease) {
+        guard stream.waitingForVehicle, !idle else { return }
+        held.removeAll()
+        release.schedule(source)
+    }
 
     mutating func set(_ button: Button, pressed: Bool) {
         if !pressed { held.removeAll { $0 == button } }

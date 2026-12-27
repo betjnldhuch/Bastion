@@ -194,6 +194,24 @@ final class RoleplaySession: ObservableObject {
               command.action == "step", command.sequence == state.sequence + 1,
               command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
 
+        if env["BASTION_UI_LOST_CAR"] == run {
+            // Lose the car in the first throttle reply while keeping seat 0.
+            // Only a neutral step can bring it back. Any automatic replay
+            // while the same finger is still down changes the message again.
+            json["sequence"] = command.sequence
+            if command.sequence == 6 && command.dy > 0 {
+                json["vehicles"] = [cars[1]]
+                json["messages"] = ["Машина вне потока"]
+            } else if command.sequence == 7 && command.dy == 0 && stream.waitingForVehicle {
+                json["messages"] = ["Управление восстановлено"]
+            } else if command.sequence >= 8 && (command.dy > 0 || state.messages.last == "Повторное нажатие") {
+                json["messages"] = ["Повторное нажатие"]
+            } else {
+                json["messages"] = ["Неверная команда"]
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+            return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
+        }
         let tick = command.sequence - 5
         let y = state.y + command.dy * 1.8
         cars[0]["y"] = y
@@ -679,6 +697,7 @@ struct RoleplayView: View {
     }
 
     private func setDriveButton(_ button: DriveInput.Button, _ pressed: Bool, _ source: MovementContext, _ cycle: UUID) {
+        guard !session.stream.waitingForVehicle else { return }
         guard session.controls.accepts(cycle), !changingSeat, !session.needsRefresh, source.mode == .buttons, source.accepts(session.state, playing: phase == .active && inGame) else { return }
         heldContext = source
         let wasIdle = driveInput.idle
@@ -1101,12 +1120,13 @@ struct RoleplayView: View {
     private func drivingInput(_ packet: (steer: Double, pedal: Double), world: WorldSnapshot,
                               probe: inout BumperProbe) -> (steer: Double, pedal: Double) {
         let stream = session.stream
-        guard let car = stream.currentCar, VehicleSilhouette(model: car.model).roadHalfSize != nil else { return packet }
+        guard let car = stream.currentCar else { return (0, 0) }
+        guard VehicleSilhouette(model: car.model).roadHalfSize != nil else { return packet }
         let traffic = session.traffic
         let now = ProcessInfo.processInfo.systemUptime
         let region = localMap.visibleRegion(for: stream.regionKey)
         return session.roadSpeed.constrained(car, steer: packet.steer, pedal: packet.pedal,
-                                            movingTraffic: traffic.hasMotion,
+                                            movingTraffic: traffic.hasMotion(at: now),
                                             footprint: localMap.roadFootprints[car.model]) { path in
             var gap: Double?
             for other in stream.cars {
@@ -1148,6 +1168,11 @@ struct RoleplayView: View {
                 heldContext = nil
                 release.cancel()
                 stoppedForObstacle = false
+            }
+            // Do this before the next request even if SwiftUI has not yet
+            // removed the pressed button. Keep queued exit actions intact.
+            if !driveInput.idle && session.stream.waitingForVehicle {
+                driveInput.stopIfMissing(session.stream, source: heldContext, release: &release)
             }
             if !session.active || session.recovery.pending {
                 stoppedForObstacle = false
@@ -1589,7 +1614,7 @@ struct RoleplayView: View {
                             WalkStick(controlSize: controlSize) { x, down in
                                 updateStick(x: x, down: down, source: source, cycle: cycle)
                             }
-                        } else if source.mode == .buttons {
+                        } else if source.mode == .buttons && !session.stream.waitingForVehicle {
                             HStack(spacing: 4) {
                                 DriveButton("◀", label: "Руль влево", side: buttonSide, identifier: "drive.left") { setDriveButton(.left, $0, source, cycle) }
                                 DriveButton("▶", label: "Руль вправо", side: buttonSide, identifier: "drive.right") { setDriveButton(.right, $0, source, cycle) }
@@ -1651,7 +1676,12 @@ struct RoleplayView: View {
             }
             HStack {
                 if let seat = drive.seat, seat > 0 { Text("Место \(seat)") }
-                if source.mode == .buttons {
+                if session.stream.waitingForVehicle {
+                    Text("Ждём данные машины…")
+                        .font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                        .padding(8).background(.black.opacity(0.75), in: Capsule())
+                        .accessibilityIdentifier("drive.waiting")
+                } else if source.mode == .buttons {
                     let value = session.roadSpeed.metresPerSecond.map { String(Int(($0 * 3.6).rounded())) } ?? "—"
                     Text("\(value) км/ч").lineLimit(1).minimumScaleFactor(0.8)
                         .font(.subheadline.bold().monospacedDigit())
@@ -1710,7 +1740,7 @@ struct RoleplayView: View {
                     if source.mode != .buttons || verticalSizeClass == .compact {
                         rideStatus(drive, source: source, cycle: cycle)
                     }
-                    if source.mode == .buttons {
+                    if source.mode == .buttons && !session.stream.waitingForVehicle {
                         HStack(spacing: 4) {
                             DriveButton("Тормоз", label: "Тормоз и задний ход", side: buttonSide, identifier: "drive.brake") { setDriveButton(.brake, $0, source, cycle) }
                             DriveButton("Газ", label: "Газ", side: buttonSide, identifier: "drive.gas") { setDriveButton(.gas, $0, source, cycle) }
@@ -3471,6 +3501,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let node: SCNNode
             let title: String
             let width: Float
+            struct Style: Equatable {
+                let rgb: UInt32?
+                let depth: Bool
+            }
+            var style: Style?
         }
         private var plates: [String: NameTag] = [:]
         private var cars: [Int: VehicleVisual] = [:]
@@ -3959,6 +3994,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     plate = replacement
                     needsPose = true
                 }
+                let style = NameTag.Style(rgb: player.rgb, depth: world.nameTagLOS ?? true)
+                let styleChanged = plate?.style != style
                 if let plate = plate?.node {
                     if plate.parent !== anchor {
                         plate.removeFromParentNode()
@@ -3966,10 +4003,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                         plate.simdPosition = .zero
                         needsPose = true
                     }
-                    world.configureNameplate(plate)
-                    let ink = plate.geometry?.firstMaterial?.diffuse
-                    let color = player.readableNameColor
-                    if (ink?.contents as? UIColor) != color { ink?.contents = color }
+                    if styleChanged {
+                        world.configureNameplate(plate)
+                        plate.geometry?.firstMaterial?.diffuse.contents = player.readableNameColor
+                        plates[peer.key]?.style = style
+                    }
                 }
                 setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
                 walk(node, x: player.x, y: player.y, elevation: peerZ, reset: teleported || track.jumped, inVehicle: player.vehicleID != nil,

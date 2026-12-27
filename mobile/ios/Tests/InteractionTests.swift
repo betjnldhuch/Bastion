@@ -110,6 +110,26 @@ final class InteractionTests: XCTestCase {
         XCTAssertNil(RoadPath(roadCar(7, 0, 0, model: 430), pedal: 1))
     }
 
+    func testLongVehicleCornerCanBlockEitherBumperFromBehind() throws {
+        for pedal in [1.0, -1.0] {
+            let path = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal, speed: 5))
+            for side in [-1.0, 1.0] {
+                func bus(_ x: Double) -> NearbyVehicle {
+                    roadCar(2, x * side, -0.2 * pedal, angle: (pedal > 0 ? 45 : 135) * side, model: 431)
+                }
+                // Project the taxi's leading corner onto the short axis of the bus.
+                let expected: Double = 2.2 - 1.25 * sqrt(2.0)
+                let contact = try XCTUnwrap(path.gap(to: bus(5.2)))
+                XCTAssertEqual(contact, expected, accuracy: 0.0001)
+                XCTAssertLessThan(abs(path.limitedPedal(pedal, gap: contact)), 1)
+                let closing = SIMD2(-0.1 * side, 0.0)
+                XCTAssertLessThan(try XCTUnwrap(path.gap(to: bus(5.2), velocity: closing)), contact)
+                XCTAssertNil(path.gap(to: bus(5.4))) // Just outside our lane.
+                XCTAssertNil(path.gap(to: bus(4.5))) // Allow escape from an existing overlap.
+            }
+        }
+    }
+
     func testThrottleLimitPreservesDirectionAndStoppingDistance() throws {
         for pedal in [-1.0, 1.0] {
             let path = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal))
@@ -726,6 +746,77 @@ final class InteractionTests: XCTestCase {
          "nearby":[{"id":42,"name":"Walker","x":\#(walker),"y":5,"z":0,"vehicleID":\#(seated ? "2" : "null")}]}
         """#
         return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+    }
+
+    func testMissingDriverCarReleasesOnceAndResetsTrafficWithoutChangingSeat() throws {
+        let visible = try trafficWorld(6)
+        let context = MovementContext(visible)
+        let fleet = (2...49).map { id in
+            #"{"id":\#(id),"model":420,"x":\#(id),"y":5,"z":0,"angle":0}"#
+        }.joined(separator: ",")
+        let json = #"""
+        {"nick":"Driver_Test","x":0,"y":0,"z":0,"spawned":true,"sequence":6,"messages":[],
+         "virtualWorld":0,"interior":0,"drive":{"vehicleID":1,"seat":0,"canControl":true,"canEnter":false},
+         "vehicles":[\#(fleet)],"nearby":[{"id":42,"name":"Walker","x":0,"y":5,"z":0,"vehicleID":1}]}
+        """#
+        let missing = try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+        let stream = WorldStream(missing)
+        XCTAssertEqual(stream.cars.count, 48)
+        XCTAssertTrue(stream.waitingForVehicle)
+        XCTAssertNil(stream.currentCar)
+        XCTAssertTrue(stream.companions.isEmpty)
+        XCTAssertEqual(context, MovementContext(missing))
+        XCTAssertTrue(WorldAction.exit.available(in: missing))
+        XCTAssertEqual(missing.pollInterval, 0.25)
+
+        var release = MovementRelease()
+        var input = DriveInput()
+        input.set(.gas, pressed: true)
+        input.set(.right, pressed: true)
+        input.stopIfMissing(WorldStream(visible), source: context, release: &release)
+        XCTAssertEqual(input.steering, 1)
+        input.stopIfMissing(stream, source: context, release: &release)
+        XCTAssertNil(input.packet(playing: true))
+        XCTAssertNil(release.take(in: missing, busy: true, needsRefresh: false))
+        XCTAssertEqual(release.take(in: missing, busy: false, needsRefresh: false), .drive)
+        input.stopIfMissing(stream, source: context, release: &release)
+        input.stopIfMissing(WorldStream(visible), source: context, release: &release)
+        XCTAssertFalse(release.pending)
+        XCTAssertNil(input.packet(playing: true))
+        input.set(.gas, pressed: true)
+        XCTAssertEqual(input.throttle, 1)
+        XCTAssertEqual(input.steering, 0)
+
+        var traffic = RoadTraffic()
+        let earlier = try trafficWorld(8)
+        traffic.observe(earlier, stream: WorldStream(earlier), at: 1)
+        traffic.observe(visible, stream: WorldStream(visible), at: 1.2)
+        XCTAssertTrue(traffic.hasMotion(at: 1.25))
+        traffic.observe(missing, stream: stream, at: 1.3)
+        XCTAssertFalse(traffic.hasMotion)
+        traffic.observe(earlier, stream: WorldStream(earlier), at: 1.4)
+        XCTAssertFalse(traffic.hasMotion)
+        XCTAssertFalse(WorldStream(try snapshot(car: 1, seat: 1)).waitingForVehicle)
+        let legacy = json.replacingOccurrences(of: "\"drive\"", with: "\"testDrive\"")
+        let stick = try JSONDecoder().decode(WorldSnapshot.self, from: Data(legacy.utf8))
+        XCTAssertEqual(MovementContext(stick).mode, .stick)
+        XCTAssertFalse(WorldStream(stick).waitingForVehicle)
+    }
+
+    func testPredictionWindowEndsOnlyAfterLastMovingPeerExpires() throws {
+        var traffic = RoadTraffic()
+        for (time, x, walker) in [(0.0, 8.0, -2.0), (0.1, 7.0, -2.0), (0.2, 6.0, -1.5)] {
+            let world = try trafficWorld(x, walker: walker)
+            traffic.observe(world, stream: WorldStream(world), at: time)
+        }
+        let last = try trafficWorld(6, walker: -1.5)
+        let car = try XCTUnwrap(last.vehicles?.last)
+        let peer = try XCTUnwrap(last.nearby.first)
+        XCTAssertTrue(traffic.hasMotion(at: 0.4))
+        XCTAssertEqual(traffic.velocity(of: car, at: 0.4), .zero)
+        XCTAssertEqual(traffic.velocity(of: peer, at: 0.4).x, 2.5, accuracy: 1e-6)
+        XCTAssertFalse(traffic.hasMotion(at: 0.49))
+        XCTAssertEqual(traffic.velocity(of: peer, at: 0.49), .zero)
     }
 
     func testFirstMovementAfterDuplicatePollsStillPredictsBothCrossings() throws {
