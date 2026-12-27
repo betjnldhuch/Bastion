@@ -670,7 +670,7 @@ struct RoleplayView: View {
     }
 
     private var loadingRegion: Bool {
-        MapRegionKey.needsLoading(MapRegionKey(session.state), installed: localMap.assets != nil,
+        MapRegionKey.needsLoading(session.stream.regionKey, installed: localMap.assets != nil,
                                   loaded: localMap.region == nil ? nil : localMap.regionKey)
     }
 
@@ -986,7 +986,7 @@ struct RoleplayView: View {
                 await runSession()
             }
             .task(id: modelRequest) { [modelRequest] in await localMap.showModels(modelRequest.models) }
-            .task(id: MapRequest(version: localMap.version, region: MapRegionKey(session.state))) {
+            .task(id: MapRequest(version: localMap.version, region: session.stream.regionKey)) {
                 await loadVisibleRegion()
             }
             .onChange(of: guidance?.active(in: session.state)) { target in
@@ -1037,8 +1037,8 @@ struct RoleplayView: View {
     // SceneKit segment endpoints are local to the region (original Z-up coordinates).
     // Don't walk through the first wall while the installed region is loading.
     private func walkStep(_ intent: WalkIntent, in world: WorldSnapshot) -> WalkIntent? {
-        let usesMap = localMap.assets != nil && MapRegionKey(world) != nil
-        let region = usesMap ? localMap.visibleRegion(for: world) : nil
+        let usesMap = localMap.assets != nil && session.stream.regionKey != nil
+        let region = usesMap ? localMap.visibleRegion(for: session.stream.regionKey) : nil
         if usesMap && region == nil { return nil }
         let height = region != nil && freeCamera.groundRegion === region?.node
             ? freeCamera.ground.height ?? world.z : world.z
@@ -1104,7 +1104,7 @@ struct RoleplayView: View {
         guard let car = stream.currentCar, VehicleSilhouette(model: car.model).roadHalfSize != nil else { return packet }
         let traffic = session.traffic
         let now = ProcessInfo.processInfo.systemUptime
-        let region = localMap.visibleRegion(for: world)
+        let region = localMap.visibleRegion(for: stream.regionKey)
         return session.roadSpeed.constrained(car, steer: packet.steer, pedal: packet.pedal,
                                             movingTraffic: traffic.hasMotion,
                                             footprint: localMap.roadFootprints[car.model]) { path in
@@ -1313,7 +1313,7 @@ struct RoleplayView: View {
                             }
                         }.buttonStyle(.bordered)
                         DisclosureGroup("Сведения о карте") {
-                            if let region = localMap.visibleRegion(for: world) {
+                            if let region = localMap.visibleRegion(for: session.stream.regionKey) {
                                 Text("Объекты рядом: \(region.drawn) из \(region.nearby). Без текстуры: \(region.missingTextures) материалов.")
                             }
                             Text("Координаты  \(Int(navigation.x))   \(Int(navigation.y))   \(Int(navigation.z))")
@@ -1476,7 +1476,7 @@ struct RoleplayView: View {
     // Keep SceneKit's layer and loaded region alive across local panels.
     // The control overlay still unmounts immediately, cancelling held touches.
     @MainActor private func loadVisibleRegion() async {
-        await localMap.show(MapRegionKey(session.state)) { node in
+        await localMap.show(session.stream.regionKey) { node in
             guard let view = freeCamera.view else { return }
             // The renderer prepares textures and geometry asynchronously.
             // A failed prewarm still allows SceneKit's normal lazy upload.
@@ -1494,7 +1494,7 @@ struct RoleplayView: View {
                                 freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 facing: followCamera && world.vehicleControl?.vehicleID == nil ? walkingIntent?.facingDegrees : nil,
                                 orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
-                                region: localMap.visibleRegion(for: world), floors: localMap.floors, models: localMap.models)
+                                region: localMap.visibleRegion(for: session.stream.regionKey), floors: localMap.floors, models: localMap.models)
                 .contentShape(Rectangle())
                 .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
                     .updating($cameraGestureActive) { _, active, _ in active = true },
@@ -1551,7 +1551,7 @@ struct RoleplayView: View {
                         }
                     }
                     if verticalSizeClass == .compact {
-                        feed(world).frame(maxWidth: .infinity)
+                        feed.frame(maxWidth: .infinity)
                     } else { Spacer(minLength: 0) }
                     VStack(alignment: .trailing, spacing: 5) {
                         RoleplayHUD(world: world).frame(width: 148)
@@ -1575,7 +1575,7 @@ struct RoleplayView: View {
                         }.buttonStyle(WorldButtonStyle())
                     }
                 }
-                if verticalSizeClass != .compact { feed(world) }
+                if verticalSizeClass != .compact { feed }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 6) {
                     if verticalSizeClass != .compact {
@@ -1610,8 +1610,9 @@ struct RoleplayView: View {
         }
     }
 
-    @ViewBuilder private func feed(_ world: WorldSnapshot) -> some View {
-        VStack(spacing: 2) {
+    private var feed: some View {
+        let drawn = localMap.visibleRegion(for: session.stream.regionKey)?.drawn
+        return VStack(spacing: 2) {
             if !session.message.isEmpty {
                 Text(session.message).foregroundStyle(.orange).lineLimit(2)
             } else if changingSeat {
@@ -1620,7 +1621,7 @@ struct RoleplayView: View {
                 Text(feedback).lineLimit(2).accessibilityIdentifier("actionFeedback")
             } else if localMap.assets == nil {
                 Text("Режим схемы · подключи карту в меню").foregroundStyle(.orange)
-            } else if localMap.visibleRegion(for: world)?.drawn == 0 {
+            } else if drawn == 0 {
                 Text("В папке нет объектов для этой области").foregroundStyle(.orange)
             }
             if let line = latestLine {
@@ -1629,7 +1630,7 @@ struct RoleplayView: View {
         }
         .font(.caption.weight(.medium)).padding(.horizontal, 9).padding(.vertical, 4)
         .background(.black.opacity(!changingSeat && latestLine == nil && feedback == nil && session.message.isEmpty &&
-                                    (localMap.visibleRegion(for: world)?.drawn ?? 0) > 0 ? 0 : 0.64),
+                                    (drawn ?? 0) > 0 ? 0 : 0.64),
                     in: RoundedRectangle(cornerRadius: 8))
         .allowsHitTesting(false)
     }
@@ -3195,6 +3196,47 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
     private var lastDraw: TimeInterval?
     private var regionAttached: TimeInterval?
     private var firstDraw: (interval: TimeInterval, sinceAttach: TimeInterval)?
+    private weak var trackedCar: SCNNode?
+    private weak var trackedRider: SCNNode?
+    private var lastCarX: Float?
+    private var travelFrames = 0
+    private var peakCarOffset: Float = 0
+    private var peakRiderOffset: Float = 0
+
+    // Sample the transforms actually presented between packets, not only
+    // the final SceneKit properties written by the snapshot handler.
+    func watchRide(in view: SCNView, car: SCNNode, rider: SCNNode) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        guard owner == ObjectIdentifier(view) else { return "missing meter" }
+        trackedCar = car
+        trackedRider = rider
+        let aligned = peakCarOffset <= 0.02 && peakRiderOffset <= 0.02
+        return "moving-frames=\(travelFrames), car-offset=\(peakCarOffset), rider-offset=\(peakRiderOffset), aligned=\(aligned)"
+    }
+
+    private func sampleRide(_ id: ObjectIdentifier) {
+        lock.lock()
+        guard owner == id, let car = trackedCar, let rider = trackedRider else {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+        // Never hold the diagnostics lock while entering SceneKit.
+        let x = car.presentation.simdPosition.x
+        let position = car.presentation.simdWorldPosition
+        let passenger = rider.presentation.simdWorldPosition
+        lock.lock()
+        defer { lock.unlock() }
+        guard owner == id, trackedCar === car, trackedRider === rider else { return }
+        defer { self.lastCarX = x }
+        guard let lastCarX, abs(lastCarX - x) > 0.001 else { return }
+        travelFrames += 1
+        let offset = simd_length(position)
+        let drift = simd_length(passenger - position)
+        peakCarOffset = offset.isFinite ? max(peakCarOffset, offset) : .infinity
+        peakRiderOffset = drift.isFinite ? max(peakRiderOffset, drift) : .infinity
+    }
 
     func markRegionSwap(_ view: SCNView) {
         lock.lock()
@@ -3221,6 +3263,12 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
         lastDraw = nil
         regionAttached = nil
         firstDraw = nil
+        trackedCar = nil
+        trackedRider = nil
+        lastCarX = nil
+        travelFrames = 0
+        peakCarOffset = 0
+        peakRiderOffset = 0
         #endif
         counter = MotionFrames()
         lock.unlock()
@@ -3280,6 +3328,9 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
             #endif
         }
         lock.unlock()
+        #if DEBUG && targetEnvironment(simulator)
+        sampleRide(ObjectIdentifier(renderer as AnyObject))
+        #endif
     }
 
     var report: [String] {
@@ -3304,6 +3355,9 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
                 }
                 if sample.intervals > 0 {
                     line += String(format: ". Средний интервал позиций %.0f мс", sample.seconds * 1000 / Double(sample.intervals))
+                }
+                if sample.gaps > 0 {
+                    line += ". Интервалы кадров свыше 100 мс — \(sample.longGaps) из \(sample.gaps)"
                 }
                 lines.append(line)
             }
@@ -3373,7 +3427,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             uiView.accessibilityValue = waitingForVehicle ? "waiting for vehicle mesh" : context.coordinator.skinReport()
         } else if ProcessInfo.processInfo.environment["BASTION_UI_STATION_DRIVE"] != nil {
             uiView.isAccessibilityElement = true
-            uiView.accessibilityValue = context.coordinator.roadReport(stream)
+            uiView.accessibilityValue = context.coordinator.roadReport(stream, world: world, view: uiView)
         }
         #endif
     }
@@ -3497,6 +3551,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private var roadSwaps = 0
         private var roadAssets = ""
         private var lostPassenger = false
+        private var crossedBeforePlayer = false
         private var floorCheck: String?
 
         // Simulator fixture only. Measure before touching the gas. Alternate
@@ -3534,7 +3589,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                           ok ? "ok" : "failed", matches, found, selected, total, examined, median(fast), median(full))
         }
 
-        func roadReport(_ stream: WorldStream) -> String {
+        func roadReport(_ stream: WorldStream, world: WorldSnapshot, view: SCNView) -> String {
             guard let placedModels, let driver = stream.currentCar,
                   let car = cars[driver.id], stream.cars.count == 2 else { return "waiting for road" }
             for item in stream.cars {
@@ -3572,6 +3627,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 lostPassenger = true
             }
             guard !lostPassenger else { return "passenger or camera separated from car" }
+            if world.x < 1728, driver.x >= 1728, stream.regionKey?.x == 27 {
+                crossedBeforePlayer = true
+            }
+            let alignment = WorldFrameMeter.shared.watchRide(in: view, car: car.node, rider: node)
             guard !plate.isHidden, (1.7...2.1).contains(plate.simdPosition.y) else {
                 return "missing ambulance roof label"
             }
@@ -3579,7 +3638,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let walkers = stream.peers.filter { $0.player.vehicleID == nil }
             let supported = walkers.filter { peerGround.sampled($0.key) }.count
             return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d, swaps=%d, %@",
-                          driver.x, plate.simdPosition.y, supported, walkers.count, roadSwaps, floorCheck ?? "no floors") + ", " + WorldFrameMeter.shared.regionFrames + roadAssets
+                          driver.x, plate.simdPosition.y, supported, walkers.count, roadSwaps, floorCheck ?? "no floors")
+                + ", \(alignment), car-first=\(crossedBeforePlayer), " + WorldFrameMeter.shared.regionFrames + roadAssets
         }
 
         // Read the actual imported mesh after cloning, joints, axis conversion
@@ -3699,7 +3759,6 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                                    to: SceneMotion.position(x: observer.x - $0.x, y: observer.y - $0.y, z: observer.z - $0.z),
                                    vehicle: riding, elapsed: elapsed)
             } ?? true)
-            let moved = previousPosition != observer
             if teleported || support.groundRegion !== selected || world.vehicleControl?.vehicleID != nil {
                 support.ground = GroundTrack()
                 support.groundRegion = selected
@@ -3713,10 +3772,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             } else { renderZ = observer.z }
             let origin = -SceneMotion.position(x: observer.x, y: observer.y, z: renderZ)
             let refresh = newContent || teleported
-            let rideInterval = riding && moved ? cadence.rideInterval(at: stream.sampledAt) : nil
-            cadence.observe(stream.sampledAt, reset: teleported, moved: moved)
-            let motion = SceneMotion(originMoved: moved, reset: teleported || (regionChanged && !swapping),
-                                     interval: cadence.interval, riding: riding, rideInterval: rideInterval)
+            let motion = cadence.motion(from: previousPosition, to: observer, at: stream.sampledAt,
+                                        riding: riding, reset: teleported || (regionChanged && !swapping))
+            let moved = motion.originMoved
             previousWorld = world.virtualWorld
             previousInterior = world.interior
             previousDriver = world.vehicleControl?.vehicleID
@@ -3859,11 +3917,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let ride = player.vehicleID.flatMap { carMotion[$0] }
                 let insideCar = ride != nil
                 let heading = PlayerOrientation.radians(player.heading)
-                var needsPose = true
+                var needsPose: Bool
                 let track: ActorMotion
                 if let ride {
                     peerMotion.removeValue(forKey: peer.key)
                     track = ride
+                    // A seated player's visual is hidden. The plate already
+                    // inherits the car turn. Only move the anchor on travel.
+                    needsPose = motion.reset || others[peer.key]?.simdPosition != ride.position
                 } else {
                     var stride = peerMotion[peer.key] ?? ActorMotion()
                     let position = SceneMotion.position(x: player.x, y: player.y, z: peerZ)
@@ -3928,14 +3989,19 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     PlayerOrientation.turn(node, to: peerYaw)
                     SCNTransaction.commit()
                 }
-                if let plate, applyPose || cameraChanged {
+                if let plate {
                     var height: Float = 1.05
                     if let vehicle {
                         let space: Float = vehicle.boardingTarget == nil ? 0 : 0.34
                         height = vehicle.roof + 0.14 + space + 0.42 * Float(peer.labelRow)
                     }
-                    if plate.node.position.y != height { plate.node.position.y = height }
-                    fitPlate(plate, on: anchor, at: target + origin, height: height)
+                    // A roof model, boarding marker or passenger row can
+                    // change the label even while the car is parked.
+                    let resized = plate.node.position.y != height
+                    if resized { plate.node.position.y = height }
+                    if applyPose || cameraChanged || resized {
+                        fitPlate(plate, on: anchor, at: target + origin, height: height)
+                    }
                 }
             }
             for name in Array(others.keys) where !stream.peerKeys.contains(name) {

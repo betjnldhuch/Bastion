@@ -524,6 +524,10 @@ final class LauncherUITests: XCTestCase {
         let finish = scene.value as? String ?? "missing"
         XCTAssertTrue(finish.hasPrefix(prefix), finish)
         XCTAssertTrue(finish.contains(boundary ? "swaps=1," : "swaps=0,"), finish)
+        let frames = finish.components(separatedBy: "moving-frames=").last?.split(separator: ",").first
+        XCTAssertGreaterThan(Int(frames.map(String.init) ?? "") ?? 0, 10, finish)
+        XCTAssertTrue(finish.contains("aligned=true,"), finish)
+        XCTAssertTrue(finish.contains("car-first=\(boundary),"), finish)
         XCTAssertNotEqual(start, finish)
         XCTAssertTrue(start?.contains("shared=0/") == true, start ?? "missing first region")
         XCTAssertTrue(start?.hasSuffix("missing=0") == true, start ?? "missing first region")
@@ -1354,6 +1358,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertFalse(report.label.contains("Ivan_Petrov"))
         XCTAssertTrue(row?.contains("До начала кадра") == true && row?.contains("обновление сцены") == true, report.label)
         XCTAssertTrue(row?.contains("на интерполяции") == true && row?.contains("Средний интервал позиций") == true, report.label)
+        XCTAssertTrue(row?.contains("Интервалы кадров свыше 100 мс") == true, report.label)
         print("Bastion simulator render sample", captureName, row ?? "missing")
     }
 

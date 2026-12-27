@@ -496,8 +496,8 @@ final class LocalMapSession: ObservableObject {
         } catch { return }
     }
 
-    func visibleRegion(for world: WorldSnapshot) -> BastionMapRegion? {
-        guard let key = MapRegionKey(world), let loaded = regionKey, key.overlaps(loaded) else { return nil }
+    func visibleRegion(for key: MapRegionKey?) -> BastionMapRegion? {
+        guard let key, let loaded = regionKey, key.overlaps(loaded) else { return nil }
         // Adjacent cells share the installed region's 240 m search radius.
         return region
     }

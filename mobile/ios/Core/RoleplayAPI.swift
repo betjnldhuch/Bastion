@@ -694,6 +694,26 @@ struct SceneCadence {
     private(set) var last: TimeInterval?
     private(set) var interval: TimeInterval = 0.25
     private var lastMove: TimeInterval?
+    private var horizontalEnd: TimeInterval?
+
+    // Snapshot coordinates are Z-up. A height correction must not restart
+    // the horizontal travel or change the next packet's jump threshold.
+    mutating func motion(from previous: SIMD3<Double>?, to current: SIMD3<Double>,
+                         at time: TimeInterval, riding: Bool, reset: Bool) -> SceneMotion {
+        let moved = previous != current
+        let horizontal = previous?.x != current.x || previous?.y != current.y
+        let ride = riding && horizontal ? rideInterval(at: time) : nil
+        var remaining: TimeInterval?
+        if !reset, moved, !horizontal, let horizontalEnd, time >= (last ?? time), horizontalEnd > time {
+            remaining = horizontalEnd - time
+        }
+        observe(time, reset: reset, moved: horizontal)
+        let scene = SceneMotion(originMoved: moved, reset: reset, interval: interval,
+                                riding: riding, rideInterval: ride, remainingTravel: remaining)
+        if reset { horizontalEnd = nil }
+        else if horizontal { horizontalEnd = time + scene.mapDuration }
+        return scene
+    }
 
     // Vehicle positions can update less often than player packets.
     // A repeat must not make a normal displacement look like a jump.
@@ -734,8 +754,9 @@ struct SceneMotion {
     var interval: TimeInterval? = nil
     var riding = false
     var rideInterval: TimeInterval? = nil
+    var remainingTravel: TimeInterval? = nil
     var mapDuration: TimeInterval {
-        let duration = riding ? rideInterval ?? interval : interval
+        let duration = remainingTravel ?? (riding ? rideInterval ?? interval : interval)
         return reset ? 0 : min(riding ? 0.28 : 0.16, duration ?? 0.10)
     }
 
@@ -785,14 +806,19 @@ struct MotionFrames {
     struct Sample {
         var frames = 0
         var intervals = 0
+        var gaps = 0
+        var longGaps = 0
         var seconds: TimeInterval = 0
         var peak = Gap()
         var longest: TimeInterval { peak.length }
         var rate: Double? { seconds >= 1 ? Double(frames) / seconds : nil }
 
-        mutating func add(frames count: Int, seconds duration: TimeInterval, gap: Gap) {
+        mutating func add(frames count: Int, seconds duration: TimeInterval, gap: Gap,
+                          gaps measured: Int, longGaps delayed: Int) {
             frames += count
             intervals += 1
+            gaps += measured
+            longGaps += delayed
             seconds += duration
             if gap.length > peak.length { peak = gap }
         }
@@ -802,6 +828,8 @@ struct MotionFrames {
     private(set) var riding = Sample()
     private var previous: (point: SIMD3<Float>, vehicle: Int?, sample: TimeInterval, started: TimeInterval)?
     private var pending = 0
+    private var pendingGaps = 0
+    private var pendingLongGaps = 0
     private var lastDraw: TimeInterval?
     private var renderStart: TimeInterval?
     private var updateStart: TimeInterval?
@@ -840,6 +868,11 @@ struct MotionFrames {
         guard previous != nil else { return }
         pending += 1
         guard let time, time.isFinite else { return }
+        // Only commit these counts when the next position confirms motion.
+        if let lastDraw, time > lastDraw {
+            pendingGaps += 1
+            if time - lastDraw > 0.100 { pendingLongGaps += 1 }
+        }
         // Keep the two parts of the same peak, never unrelated maxima.
         if let lastDraw, time - lastDraw > peak.length {
             peak = Gap(length: time - lastDraw)
@@ -862,6 +895,8 @@ struct MotionFrames {
     }
 
     private mutating func clearDraw() {
+        pendingGaps = 0
+        pendingLongGaps = 0
         lastDraw = nil
         renderStart = nil
         updateStart = nil
@@ -880,6 +915,8 @@ struct MotionFrames {
         if previous?.sample == sample { return }
         defer {
             pending = 0
+            pendingGaps = 0
+            pendingLongGaps = 0
             peak = Gap()
             previous = (point, vehicle, sample, now)
         }
@@ -896,9 +933,9 @@ struct MotionFrames {
             return
         }
         if vehicle == nil {
-            walking.add(frames: pending, seconds: elapsed, gap: peak)
+            walking.add(frames: pending, seconds: elapsed, gap: peak, gaps: pendingGaps, longGaps: pendingLongGaps)
         } else {
-            riding.add(frames: pending, seconds: elapsed, gap: peak)
+            riding.add(frames: pending, seconds: elapsed, gap: peak, gaps: pendingGaps, longGaps: pendingLongGaps)
         }
     }
 }
@@ -931,16 +968,19 @@ struct ActorMotion {
         let needsPose = reset || moved || heading != lastHeading
         let delta = SIMD2(target.x - position.x, target.z - position.z)
         lastHeading = heading
-        if reset || moved {
-            changedAt = time
-            position = target
-        }
+        let horizontal = delta != .zero
+        if reset || horizontal { changedAt = time }
+        if reset || moved { position = target }
         if reset || localCar {
             // The local car cancels the identical translation of its parent.
             duration = reset ? 0 : scene.mapDuration
             moveEnd = time
             lastTravel = .zero
             shortRun = false
+        } else if moved && !horizontal {
+            // SceneKit replaces the entire position animation when only Y
+            // changes. Finish the active stride at its original time.
+            duration = moveEnd > time ? moveEnd - time : (scene.interval ?? 0.20)
         } else if moved && (0.035...0.55).contains(elapsed) {
             // When two packets arrive close together, the new target includes
             // the unfinished part of the previous stride. Preserve that time
@@ -1082,6 +1122,7 @@ struct WorldStream {
     let peers: [Peer]
     let carPoints: [Int: LocalWorldPoint]
     let currentCar: NearbyVehicle?
+    let regionKey: MapRegionKey?
     let companions: [String]
     var companionSummary: String? {
         guard let first = companions.first else { return nil }
@@ -1104,12 +1145,13 @@ struct WorldStream {
     init(_ snapshot: WorldSnapshot? = nil) {
         guard let world = snapshot, world.spawned else {
             peers = []; peerKeys = []; cars = []; carIDs = []; models = []; markerCount = 0
-            carPoints = [:]; currentCar = nil; companions = []
+            carPoints = [:]; currentCar = nil; regionKey = nil; companions = []
             return
         }
         var seen = Set<String>()
         let nearest = world.nearestVehicles
         currentCar = world.vehicleControl?.vehicleID.flatMap { id in nearest.first { $0.id == id } }
+        regionKey = MapRegionKey(world, observer: currentCar)
         let origin = currentCar.flatMap { LocalWorldPoint(vehicle: $0, relativeTo: world) }
         var points = [Int: LocalWorldPoint](minimumCapacity: nearest.count)
         for car in nearest {
@@ -1187,14 +1229,15 @@ struct MapRegionKey: Hashable {
     let virtualWorld: Int
     let interior: UInt8
 
-    init?(_ world: WorldSnapshot?) {
+    init?(_ world: WorldSnapshot?, observer: NearbyVehicle? = nil) {
         guard let world, world.spawned,
               let instance = world.virtualWorld, instance >= 0,
-              let area = world.interior, let layer = UInt8(exactly: area),
-              [world.x, world.y, world.z].allSatisfy({ $0.isFinite && abs($0) <= 100_000 }) else { return nil }
-        x = Int(floor(world.x / 64))
-        y = Int(floor(world.y / 64))
-        z = Int(floor(world.z / 32))
+              let area = world.interior, let layer = UInt8(exactly: area) else { return nil }
+        let east = observer?.x ?? world.x, north = observer?.y ?? world.y, height = observer?.z ?? world.z
+        guard [east, north, height].allSatisfy({ $0.isFinite && abs($0) <= 100_000 }) else { return nil }
+        x = Int(floor(east / 64))
+        y = Int(floor(north / 64))
+        z = Int(floor(height / 32))
         virtualWorld = instance
         interior = layer
     }
@@ -2016,6 +2059,11 @@ struct RoadSpeed {
 
     mutating func observe(_ car: NearbyVehicle?, at now: TimeInterval) {
         guard let car, car.isValid, now.isFinite else { self = Self(); return }
+        // A release acknowledgement can repeat the last server tick almost
+        // immediately. Keep both the braking horizon and the speed baseline.
+        if let old = previous, let time, (0..<0.035).contains(now - time),
+           old.id == car.id, old.model == car.model,
+           old.x == car.x, old.y == car.y, old.z == car.z { return }
         let originTime = positionTime
         positionTime = now
         defer { previous = car; time = now }
@@ -2985,8 +3033,11 @@ struct WalkingPhase {
         }
         // The walking ankle covers 62 cm in half a cycle. Running has a shorter contact phase.
         advance = hypot(distance, rise) / (1.24 + 0.76 * runBlend)
-        playback = min(1, advance) + remaining
-        phase = (phase + advance).truncatingRemainder(dividingBy: 1)
+        // A large correction can exceed one cycle. Advance the end pose
+        // by exactly what will play, or the first frame skips ahead.
+        let played = min(1, advance)
+        playback = played + remaining
+        phase = (phase + played).truncatingRemainder(dividingBy: 1)
         return .step(phase)
     }
 

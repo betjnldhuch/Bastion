@@ -517,6 +517,67 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(track.duration, 0)
     }
 
+    func testStepHeightDoesNotRestartRemoteTravelOrChangeTheNextStride() {
+        let scene = SceneMotion(originMoved: true, reset: false, interval: 0.08)
+        for vehicle in [false, true] {
+            var actor = ActorMotion()
+            let speed: Float = vehicle ? 12 : 3
+            actor.observe(position: .zero, time: 0, scene: scene, vehicle: vehicle)
+            let first = SIMD3<Float>(speed * 0.30, 0, 0)
+            actor.observe(position: first, time: 0.30, scene: scene, vehicle: vehicle)
+            var control = actor
+            let step = SIMD3<Float>(first.x, 0.12, 0)
+            XCTAssertTrue(actor.observe(position: step, time: 0.35, scene: scene, vehicle: vehicle))
+            XCTAssertEqual(actor.duration, 0.25, accuracy: 1e-6)
+            XCTAssertEqual(actor.position, step)
+            let next = SIMD3<Float>(speed * 0.40, 0.12, 0)
+            actor.observe(position: next, time: 0.40, scene: scene, vehicle: vehicle)
+            control.observe(position: next, time: 0.40, scene: scene, vehicle: vehicle)
+            XCTAssertEqual(actor.duration, control.duration, accuracy: 1e-6)
+            XCTAssertEqual(actor.duration, 0.28, accuracy: 1e-6)
+            actor.observe(position: SIMD3(next.x, 0.24, 0), time: 0.72, scene: scene, vehicle: vehicle)
+            XCTAssertEqual(actor.duration, 0.08, accuracy: 1e-6)
+            actor.observe(position: SIMD3(next.x, 32, 0), time: 0.75, scene: scene, vehicle: vehicle)
+            XCTAssertTrue(actor.jumped)
+            XCTAssertEqual(actor.duration, 0)
+        }
+    }
+
+    func testHeightOnlyReplyKeepsCameraAndCarOnTheSameClock() {
+        var clock = SceneCadence()
+        var local = ActorMotion(), remote = ActorMotion()
+        var previous: SIMD3<Double>?
+        func packet(_ time: Double, north: Double, height: Double, reset: Bool = false) -> SceneMotion {
+            let observer = SIMD3<Double>(0, north, height)
+            let motion = clock.motion(from: previous, to: observer, at: time, riding: true, reset: reset)
+            let point = SceneMotion.position(x: 0, y: north, z: height)
+            local.observe(position: point, time: time, scene: motion, vehicle: true, localCar: true)
+            remote.observe(position: point, time: time, scene: motion, vehicle: true)
+            previous = observer
+            XCTAssertEqual(local.duration, motion.mapDuration, accuracy: 1e-6)
+            return motion
+        }
+        _ = packet(0, north: 0, height: 0, reset: true)
+        _ = packet(0.10, north: 0, height: 0)
+        _ = packet(0.20, north: 0, height: 0.02)
+        XCTAssertEqual(clock.travelTime(at: 0.30), 0.30, accuracy: 1e-6)
+        let travel = packet(0.30, north: 14, height: 0.02)
+        XCTAssertFalse(remote.jumped)
+        XCTAssertEqual(remote.duration, 0.30, accuracy: 1e-6)
+        XCTAssertEqual(travel.mapDuration, 0.28, accuracy: 1e-6)
+        let vertical = packet(0.35, north: 14, height: 0.04)
+        XCTAssertTrue(vertical.originMoved)
+        XCTAssertEqual(vertical.mapDuration, 0.23, accuracy: 1e-6)
+        XCTAssertEqual(remote.duration, 0.25, accuracy: 1e-6)
+        let same = packet(0.36, north: 14, height: 0.04)
+        XCTAssertFalse(same.originMoved)
+        let next = packet(0.38, north: 14, height: 0.05)
+        XCTAssertEqual(next.mapDuration, 0.20, accuracy: 1e-6)
+        _ = packet(0.40, north: 14, height: 0, reset: true)
+        let released = packet(0.43, north: 14, height: 0.1)
+        XCTAssertNil(released.remainingTravel)
+    }
+
     func testEarlyRemotePacketSharesRemainingTravelTimeWithStride() {
         let scene = SceneMotion(originMoved: true, reset: false, interval: 0.12)
         for vehicle in [false, true] {
@@ -894,6 +955,28 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(traffic.velocity(of: car, at: 0.36).x, -10, accuracy: 0.001)
     }
 
+    func testLongFrameCountsDiscardIdleIntervalsAndSeparateSeats() {
+        var meter = MotionFrames()
+        meter.observe(point: .zero, vehicle: 8, at: 0)
+        for t in [0.01, 0.04, 0.23, 0.39] { meter.rendered(at: t) }
+        meter.observe(point: SIMD3(1, 0, 0), vehicle: 8, at: 0.4)
+        XCTAssertEqual(meter.riding.gaps, 3)
+        XCTAssertEqual(meter.riding.longGaps, 2)
+        meter.rendered(at: 0.56)
+        meter.observe(point: SIMD3(1, 0, 0), vehicle: 8, at: 0.6)
+        meter.rendered(at: 0.62)
+        meter.rendered(at: 0.78)
+        meter.pause()
+        meter.observe(point: .zero, vehicle: nil, at: 1)
+        meter.rendered(at: 1.01)
+        meter.rendered(at: 1.04)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: nil, at: 1.1)
+        XCTAssertEqual(meter.walking.gaps, 1)
+        XCTAssertEqual(meter.walking.longGaps, 0)
+        XCTAssertEqual(meter.riding.gaps, 3)
+        XCTAssertEqual(meter.riding.longGaps, 2)
+    }
+
     func testFrameMeterExcludesMenuTimeAndTracksGapsDuringMotion() throws {
         var meter = MotionFrames()
         for i in 0..<12 {
@@ -1013,6 +1096,33 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(meter.walking.longest, 0.09, accuracy: 0.00001)
         XCTAssertNil(meter.walking.peak.beforeRender)
         XCTAssertNil(meter.walking.peak.rendering)
+    }
+
+    func testRapidDriveAcknowledgementDoesNotResetBrakingOrInventSpeed() throws {
+        for sign: Double in [-1, 1] {
+            var speed = RoadSpeed()
+            speed.observe(roadCar(7, 0, 0), at: 0)
+            let first = roadCar(7, 0, sign * 5)
+            speed.observe(first, at: 0.25)
+            var control = speed
+            speed.observe(first, at: 0.25)
+            speed.observe(first, at: 0.27)
+            XCTAssertEqual(speed.sampleInterval, control.sampleInterval)
+            XCTAssertEqual(try XCTUnwrap(speed.rollingSpeed), sign * 20, accuracy: 1e-6)
+            let next = roadCar(7, 0, sign * 7)
+            control.observe(next, at: 0.35)
+            speed.observe(next, at: 0.35)
+            XCTAssertEqual(speed.rollingSpeed, control.rollingSpeed)
+            XCTAssertEqual(speed.sampleInterval, control.sampleInterval)
+            speed.observe(next, at: 0.34)
+            XCTAssertNil(speed.metresPerSecond)
+            speed = control
+            speed.observe(roadCar(7, 0, sign * 7, model: 431), at: 0.36)
+            XCTAssertNil(speed.metresPerSecond)
+            speed = control
+            speed.observe(next, at: 0.55)
+            XCTAssertEqual(speed.metresPerSecond, 0)
+        }
     }
 
     func testRepeatedDriveRepliesPreserveSteeringAndBumperCourseUntilStop() throws {
@@ -1163,6 +1273,31 @@ final class InteractionTests: XCTestCase {
         XCTAssertNil(meter.metresPerSecond)
         meter.observe(roadCar(8, 0, 101, model: 431), at: 3)
         XCTAssertNil(meter.metresPerSecond)
+    }
+
+    func testStationRegionUsesVehicleUntilItLeavesVisibility() throws {
+        for seat in [0, 1] {
+            for x in [1729, 1793, 1810] {
+                let json = #"""
+                {"nick":"Me","x":1727,"y":-1859,"z":13.58,"spawned":true,"sequence":5,"messages":[],
+                 "virtualWorld":8,"interior":0,"nearby":[],
+                 "drive":{"vehicleID":12,"seat":\#(seat),"canControl":\#(seat == 0 ? "true" : "false"),"canEnter":false},
+                 "vehicles":[{"id":12,"model":420,"x":\#(x),"y":-1859,"z":13.58,"angle":270}]}
+                """#
+                let world = try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
+                let stream = WorldStream(world)
+                let key = try XCTUnwrap(stream.regionKey)
+                let raw = try XCTUnwrap(MapRegionKey(world))
+                XCTAssertEqual(raw.x, 26)
+                XCTAssertEqual(key.x, x == 1810 ? 26 : x / 64)
+                XCTAssertEqual(key.virtualWorld, 8)
+                XCTAssertEqual(key, MapRegionKey(world.navigation(in: stream)))
+                XCTAssertEqual(MapRegionKey.needsLoading(key, installed: true, loaded: raw), x == 1793)
+                XCTAssertEqual(stream.currentCar == nil, x == 1810)
+                XCTAssertEqual(world.x, 1727)
+            }
+        }
+        XCTAssertNil(WorldStream().regionKey)
     }
 
     func testPassengerRadarAndRouteStayOnVehicleWithoutShiftingRemoteTargets() throws {
@@ -2082,6 +2217,25 @@ final class InteractionTests: XCTestCase {
         _ = gait.update(x: 2.4, y: 0, reset: false, now: 0.8)
         XCTAssertEqual(gait.sample(fraction: 0).phase, 0.6, accuracy: 1e-8)
         XCTAssertEqual(gait.sample(fraction: 1).phase, 0.2, accuracy: 1e-8)
+    }
+
+    func testLargeCorrectionKeepsVisibleStrideWhenCappedAtOneCycle() {
+        for delay in [0.10, 0.30] {
+            for height in [0.0, 1.4] {
+                var gait = WalkingPhase()
+                _ = gait.update(x: 0, y: 0, reset: true, now: 0)
+                _ = gait.update(x: 0.6, y: 0, reset: false, travelTime: 0.25, now: 0.2)
+                let visible = gait.sample(fraction: delay / gait.duration)
+                let strength = gait.amplitude(at: delay)
+                _ = gait.update(x: 2.8, y: 0, reset: false, elevation: height,
+                                travelTime: 0.28, now: 0.2 + delay)
+                XCTAssertGreaterThan(gait.advance, 1)
+                XCTAssertEqual(gait.sample(fraction: 0).phase, visible.phase, accuracy: 1e-6)
+                XCTAssertEqual(gait.sample(fraction: 0).blend, visible.blend, accuracy: 1e-6)
+                XCTAssertEqual(gait.amplitude(at: 0), strength, accuracy: 1e-6)
+                XCTAssertEqual(gait.sample(fraction: 1).phase, 0.3, accuracy: 1e-6)
+            }
+        }
     }
 
     func testInterruptedRunResumesFromDisplayedPose() {
