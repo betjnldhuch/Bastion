@@ -43,6 +43,37 @@ final class LauncherUITests: XCTestCase {
         return false
     }
 
+    // On a cold launch the simulator can expose a zero-sized text field
+    // while UIKit switches orientation. Read frames before asking XCTest
+    // for an activation point. Snapshot retrieval itself may take seconds.
+    private func nicknameReady(_ field: XCUIElement, in app: XCUIApplication, landscape: Bool) -> Bool {
+        let until = ProcessInfo.processInfo.systemUptime + 60
+        var previous: CGRect?
+        repeat {
+            let screen = app.frame
+            if !screen.isEmpty, (screen.width > screen.height) == landscape, field.exists {
+                let box = field.frame
+                if !box.isEmpty, screen.contains(box), previous == box, field.isEnabled, field.isHittable {
+                    return true
+                }
+                previous = box
+            } else {
+                previous = nil
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
+        } while ProcessInfo.processInfo.systemUptime < until
+        return false
+    }
+
+    private func dismissKeyboardTip(_ app: XCUIApplication) {
+        let tip = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sliding your finger across the letters")).firstMatch
+        guard tip.exists else { return }
+        let next = app.buttons["Continue"]
+        guard waitForTap(next, timeout: 8) else { return XCTFail("Не закрывается подсказка клавиатуры") }
+        next.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+    }
+
     private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false, holdBus: Bool = false, crossing: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
@@ -57,19 +88,19 @@ final class LauncherUITests: XCTestCase {
         if recall { app.launchEnvironment["BASTION_UI_RECALL"] = "1" }
         app.launch()
         let nickname = app.textFields["nickname"]
-        XCTAssertTrue(nickname.waitForExistence(timeout: 12))
+        guard nicknameReady(nickname, in: app, landscape: landscape) else {
+            capture("nickname-unreachable")
+            XCTFail("Поле ника недоступно для ввода после запуска")
+            return app
+        }
         if nickname.value as? String != "Ivan_Petrov" {
-            guard waitForTap(nickname) else {
-                capture("nickname-unreachable")
-                XCTFail("Поле ника не доступно для ввода")
-                return app
-            }
             nickname.tap()
             // A cold simulator can take several seconds to launch the input service.
             if !app.keyboards.firstMatch.waitForExistence(timeout: 8) {
                 capture("nickname-focus")
                 nickname.tap()
             }
+            dismissKeyboardTip(app)
             nickname.typeText("ivan petrov")
             // The input service may publish a prefix before the last keystrokes.
             // Never tap the correction for a partial nickname.
@@ -1249,6 +1280,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(row?.contains("макс. интервал") == true, report.label)
         XCTAssertTrue(row?.contains("до отрисовки") == true && row?.contains("отрисовка") == true, report.label)
         XCTAssertFalse(report.label.contains("Ivan_Petrov"))
+        XCTAssertTrue(row?.contains("До начала кадра") == true && row?.contains("обновление сцены") == true, report.label)
         print("Bastion simulator render sample", captureName, row ?? "missing")
     }
 

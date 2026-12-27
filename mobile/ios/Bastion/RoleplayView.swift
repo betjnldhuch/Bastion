@@ -3180,6 +3180,13 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
                         observedAt: CACurrentMediaTime())
     }
 
+    func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        let now = CACurrentMediaTime()
+        lock.lock()
+        if owner == ObjectIdentifier(renderer as AnyObject) { counter.willUpdate(at: now) }
+        lock.unlock()
+    }
+
     func renderer(_ renderer: SCNSceneRenderer, willRenderScene scene: SCNScene, atTime time: TimeInterval) {
         let now = CACurrentMediaTime()
         lock.lock()
@@ -3206,6 +3213,9 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
                     line += String(format: ", макс. интервал %.0f мс", sample.longest * 1000)
                     if let before = sample.peak.beforeRender, let drawing = sample.peak.rendering {
                         line += String(format: " (до отрисовки %.1f мс, отрисовка %.1f мс)", before * 1000, drawing * 1000)
+                        if let wait = sample.peak.beforeUpdate, let update = sample.peak.updating {
+                            line += String(format: ". До начала кадра %.1f мс, обновление сцены %.1f мс", wait * 1000, update * 1000)
+                        }
                     }
                 }
                 lines.append(line)
@@ -3396,7 +3406,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         // Simulator fixture only. Measure before touching the gas. Alternate
         // order so the full scan does not always pay the first-query cost.
         private func compareFloors(_ floors: MapFloors) -> String {
-            var matches = 0, found = 0, selected = 0, total = 0
+            var matches = 0, found = 0, selected = 0, examined = 0, total = 0
             var fast = [Double](), full = [Double]()
             for i in 0..<24 {
                 let x = 1738.15 + Double(i / 2) * 1.65
@@ -3411,6 +3421,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let first = (i / 2).isMultiple(of: 2)
                 let a = measure(first)
                 let b = measure(!first)
+                examined += first ? a.examined : b.examined
                 selected += first ? a.candidates : b.candidates
                 total += first ? b.candidates : a.candidates
                 if let p = a.height, let q = b.height {
@@ -3418,13 +3429,13 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     if abs(p - q) <= 0.003 { matches += 1 }
                 } else if a.height == nil && b.height == nil { matches += 1 }
             }
-            let ok = matches == 24 && found > 0 && selected > 0 && selected < total
+            let ok = matches == 24 && found == 24 && selected > 0 && selected <= examined && examined < total
             func median(_ samples: [Double]) -> Double {
                 let sorted = samples.sorted()
                 return (sorted[11] + sorted[12]) / 2
             }
-            return String(format: "floors=%@ %d/24, present=%d, candidates=%d/%d, median-us=%.1f/%.1f",
-                          ok ? "ok" : "failed", matches, found, selected, total, median(fast), median(full))
+            return String(format: "floors=%@ %d/24, present=%d, candidates=%d/%d, boxes=%d, median-us=%.1f/%.1f",
+                          ok ? "ok" : "failed", matches, found, selected, total, examined, median(fast), median(full))
         }
 
         func roadReport(_ stream: WorldStream) -> String {

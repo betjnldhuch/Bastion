@@ -330,6 +330,30 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    func testFloorCellsKeepOrderAndBoundaryHitsWithoutScanningWholeMap() {
+        var grid = FloorCells()
+        grid.add(0, low: .init(-9, -18, 0), high: .init(8, 0, 0))
+        grid.add(1, low: .init(repeating: -.infinity), high: .init(repeating: .infinity))
+        grid.add(2, low: .init(-8, -8, 0), high: .init(0, 0, 8))
+        grid.add(3, low: .init(-5000, -5000, 0), high: .init(5000, 5000, 0))
+        grid.add(4, low: .init(8, 0, 0), high: .init(8, 0, 1))
+        for i in 5..<1005 {
+            grid.add(i, low: .init(Float(i * 8), 0, 0), high: .init(Float(i * 8 + 5), 2, 1))
+        }
+        func list(_ x: Float, _ y: Float) -> [Int] {
+            var ids: [Int] = []
+            grid.visit(x: x, y: y) { ids.append($0) }
+            return ids
+        }
+        XCTAssertEqual(list(-8.01, -8), [0,1,3])
+        XCTAssertEqual(list(-8, -8), [0,1,2,3])
+        XCTAssertEqual(list(-0.1, -0.01), [0,1,2,3])
+        XCTAssertEqual(list(0, 0), [0,1,2,3])
+        XCTAssertEqual(list(8, 0), [0,1,3,4])
+        XCTAssertEqual(list(8000, 1), [1,3,1000])
+        XCTAssertEqual(list(.nan, 0), [1,3])
+    }
+
     #if canImport(SceneKit)
     func testIndexedFloorsKeepRotatedLongMeshesStackedRoadsAndEmptySpace() throws {
         let scene = SCNScene()
@@ -367,7 +391,9 @@ final class InteractionTests: XCTestCase {
                 XCTAssertEqual(try XCTUnwrap(a.height), try XCTUnwrap(b.height), accuracy: 0.002)
                 XCTAssertEqual(try XCTUnwrap(a.height), center - 0.0375, accuracy: 0.003)
                 XCTAssertEqual(a.candidates, 2)
+                XCTAssertLessThan(a.examined, 5)
                 XCTAssertEqual(b.candidates, 42)
+                XCTAssertEqual(b.examined, 42)
             }
         }
         let clear = floors.probe(x: 30, y: 12, center: 2, reach: 1)
@@ -842,6 +868,36 @@ final class InteractionTests: XCTestCase {
         meter.rendered(at: 14.58)
         meter.observe(point: SIMD3(0, 0, 1), vehicle: 2, at: 14.6)
         XCTAssertEqual(meter.riding.longest, 0.10, accuracy: 0.00001)
+    }
+
+    func testFrameUpdateSplitUsesOnlyTheMatchingRenderAndIgnoresPauses() throws {
+        var meter = MotionFrames()
+        meter.observe(point: .zero, vehicle: 7, at: 1)
+        meter.rendered(at: 1.010)
+        meter.willUpdate(at: 1.071)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: 7, at: 1.075)
+        meter.willRender(at: 1.081)
+        meter.rendered(at: 1.089)
+        meter.willUpdate(at: 1.090)
+        meter.willRender(at: 1.140)
+        meter.rendered(at: 1.145)
+        meter.observe(point: SIMD3(0, 0, 2), vehicle: 7, at: 1.180)
+        let peak = meter.riding.peak
+        XCTAssertEqual(peak.length, 0.079, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(peak.beforeUpdate), 0.061, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(peak.updating), 0.010, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(peak.rendering), 0.008, accuracy: 1e-6)
+        meter.willUpdate(at: 1.20)
+        meter.pause()
+        meter.observe(point: .zero, vehicle: nil, at: 2)
+        meter.rendered(at: 2.01)
+        meter.willUpdate(at: 2.00)
+        meter.willRender(at: 2.05)
+        meter.rendered(at: 2.08)
+        meter.observe(point: SIMD3(0, 0, 1), vehicle: nil, at: 2.15)
+        XCTAssertNil(meter.walking.peak.updating)
+        XCTAssertNil(meter.walking.peak.beforeUpdate)
+        XCTAssertEqual(try XCTUnwrap(meter.walking.peak.beforeRender), 0.04, accuracy: 1e-6)
     }
 
     func testRenderPhasesBelongToTheSameMovingFrameAcrossSnapshots() throws {

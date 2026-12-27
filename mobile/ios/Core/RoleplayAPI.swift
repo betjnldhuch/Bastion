@@ -748,6 +748,11 @@ struct MotionFrames {
     struct Gap {
         var length: TimeInterval = 0
         var beforeRender: TimeInterval?
+        var beforeUpdate: TimeInterval?
+        var updating: TimeInterval? {
+            guard let beforeRender, let beforeUpdate else { return nil }
+            return beforeRender - beforeUpdate
+        }
         var rendering: TimeInterval? { beforeRender.map { length - $0 } }
     }
 
@@ -771,14 +776,20 @@ struct MotionFrames {
     private var pending = 0
     private var lastDraw: TimeInterval?
     private var renderStart: TimeInterval?
+    private var updateStart: TimeInterval?
     private var peak = Gap()
+
+    mutating func willUpdate(at time: TimeInterval) {
+        updateStart = previous != nil && time.isFinite ? time : nil
+        renderStart = nil
+    }
 
     mutating func willRender(at time: TimeInterval) {
         renderStart = previous != nil && time.isFinite ? time : nil
     }
 
     mutating func rendered(at time: TimeInterval? = nil) {
-        defer { renderStart = nil }
+        defer { renderStart = nil; updateStart = nil }
         guard previous != nil else { return }
         pending += 1
         guard let time, time.isFinite else { return }
@@ -787,6 +798,9 @@ struct MotionFrames {
             peak = Gap(length: time - lastDraw)
             if let renderStart, (lastDraw...time).contains(renderStart) {
                 peak.beforeRender = renderStart - lastDraw
+                if let updateStart, (lastDraw...renderStart).contains(updateStart) {
+                    peak.beforeUpdate = updateStart - lastDraw
+                }
             }
         }
         lastDraw = time
@@ -797,6 +811,7 @@ struct MotionFrames {
         previous = nil
         lastDraw = nil
         renderStart = nil
+        updateStart = nil
         peak = Gap()
     }
 
@@ -816,6 +831,7 @@ struct MotionFrames {
         guard let last = previous, last.vehicle == vehicle, sample > last.sample else {
             lastDraw = nil
             renderStart = nil
+            updateStart = nil
             return
         }
         let elapsed = now - last.started
@@ -825,6 +841,7 @@ struct MotionFrames {
                                   elapsed: elapsed) else {
             lastDraw = nil
             renderStart = nil
+            updateStart = nil
             return
         }
         if vehicle == nil {
@@ -2511,6 +2528,56 @@ struct BoardingState {
     }
 }
 
+// One list of placement offsets per horizontal cell. Large or unknown
+// bounds stay in a small shared list instead of filling the entire grid.
+struct FloorCells {
+    private struct Key: Hashable {
+        let x, y: Int
+
+        init?(_ x: Float, _ y: Float) {
+            guard abs(x) <= 1_000_000, abs(y) <= 1_000_000 else { return nil }
+            self.x = Int(floor(x / 8))
+            self.y = Int(floor(y / 8))
+        }
+
+        init(column: Int, row: Int) { x = column; y = row }
+    }
+
+    private var cells: [Key: [Int]] = [:]
+    private var shared: [Int] = []
+
+    mutating func add(_ id: Int, low: SIMD3<Float>, high: SIMD3<Float>) {
+        guard let a = Key(low.x, low.y), let b = Key(high.x, high.y),
+              a.x <= b.x, a.y <= b.y, (b.x - a.x + 1) * (b.y - a.y + 1) <= 128 else {
+            shared.append(id)
+            return
+        }
+        for y in a.y...b.y {
+            for x in a.x...b.x {
+                cells[Key(column: x, row: y), default: []].append(id)
+            }
+        }
+    }
+
+    // Merge the two sorted lists without allocating on the frame path.
+    // Preserve the loader's tie order when two surfaces are equally close.
+    func visit(x: Float, y: Float, _ body: (Int) -> Void) {
+        let local = Key(x, y).flatMap { cells[$0] } ?? []
+        var cursor = 0
+        for id in local {
+            while cursor < shared.count && shared[cursor] < id {
+                body(shared[cursor])
+                cursor += 1
+            }
+            body(id)
+        }
+        while cursor < shared.count {
+            body(shared[cursor])
+            cursor += 1
+        }
+    }
+}
+
 #if canImport(SceneKit)
 // An immutable region consists of placed models, each with its own
 // transformed frame hierarchy. Build this on the reader before publication.
@@ -2519,6 +2586,7 @@ final class MapFloors {
     struct Result {
         let height: Double?
         let candidates: Int
+        let examined: Int
     }
     private struct Placement {
         let node: SCNNode
@@ -2560,6 +2628,7 @@ final class MapFloors {
     }
 
     private let entries: [Placement]
+    private let cells: FloorCells
     let region: SCNNode
     private static let options: [String: Any] = [
         SCNHitTestOption.backFaceCulling.rawValue: false,
@@ -2568,7 +2637,13 @@ final class MapFloors {
 
     init(_ region: SCNNode) {
         self.region = region
-        entries = region.childNodes.map(Placement.init)
+        let placements = region.childNodes.map(Placement.init)
+        var grid = FloorCells()
+        for (i, item) in placements.enumerated() {
+            grid.add(i, low: item.low, high: item.high)
+        }
+        entries = placements
+        cells = grid
     }
 
     func probe(x: Double, y: Double, center: Double, reach: Double, indexed: Bool = true) -> Result {
@@ -2586,17 +2661,22 @@ final class MapFloors {
                 if best.map({ abs(h - center) < abs($0 - center) }) ?? true { best = h }
             }
         }
+        var examined = 0
         if indexed && region.geometry == nil && !entries.isEmpty {
-            for item in entries where item.intersects(px, py, bottom, top) {
+            cells.visit(x: px, y: py) { id in
+                examined += 1
+                let item = entries[id]
+                guard item.intersects(px, py, bottom, top) else { return }
                 tested += 1
                 let node = item.node
                 search(node, node.convertPosition(start, from: region), node.convertPosition(end, from: region))
             }
         } else {
             tested = entries.count
+            examined = entries.count
             search(region, start, end)
         }
-        return Result(height: best, candidates: tested)
+        return Result(height: best, candidates: tested, examined: examined)
     }
 }
 
