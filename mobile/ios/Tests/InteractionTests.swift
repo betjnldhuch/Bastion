@@ -1406,6 +1406,34 @@ final class InteractionTests: XCTestCase {
         XCTAssertNil(gait.update(x: 0.3, y: 0, reset: false, elevation: 3, now: 0.4))
     }
 
+    func testVehicleObserverUsesPositionCadenceAcrossDuplicatesAndKeepsLocalCarAligned() throws {
+        var clock = SceneCadence()
+        var car = ActorMotion()
+        for i in 0...2 {
+            let time = Double(i) / 10
+            clock.observe(time, reset: i == 0, moved: i == 0)
+            let scene = SceneMotion(originMoved: false, reset: i == 0, interval: clock.interval, riding: true)
+            car.observe(position: .zero, time: time, scene: scene, vehicle: true, localCar: true)
+        }
+        let next = SIMD3<Float>(14,0,0)
+        let elapsed = clock.travelTime(at: 0.30)
+        XCTAssertEqual(elapsed, 0.30, accuracy: 1e-6)
+        XCTAssertFalse(SceneMotion.jumped(from: .zero, to: next, vehicle: true, elapsed: elapsed))
+        XCTAssertTrue(SceneMotion.jumped(from: .zero, to: next * 2, vehicle: true, elapsed: elapsed))
+        let ride = clock.rideInterval(at: 0.30)
+        clock.observe(0.30, reset: false, moved: true)
+        let scene = SceneMotion(originMoved: true, reset: false, interval: clock.interval,
+                                riding: true, rideInterval: ride)
+        car.observe(position: next, time: 0.30, scene: scene, vehicle: true, localCar: true)
+        XCTAssertEqual(scene.mapDuration, 0.28, accuracy: 1e-6)
+        XCTAssertEqual(car.duration, scene.mapDuration)
+        XCTAssertFalse(car.jumped)
+        XCTAssertLessThan(try XCTUnwrap(scene.interval), 0.13)
+        clock.observe(0.4, reset: false, moved: false)
+        clock.observe(1.4, reset: false, moved: false)
+        XCTAssertEqual(clock.travelTime(at: 1.5), 0.1, accuracy: 1e-6)
+    }
+
     func testSceneCadenceIgnoresRedrawsAndRecoversAfterPause() {
         var clock = SceneCadence()
         clock.observe(1, reset: true)

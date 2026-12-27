@@ -898,6 +898,10 @@ final class LauncherUITests: XCTestCase {
         let jump = app.buttons["chatJumpToLatest"]
         XCTAssertTrue(jump.waitForExistence(timeout: 4))
         XCTAssertEqual(jump.label, "Вниз")
+        XCTAssertTrue(jump.isHittable)
+        XCTAssertLessThanOrEqual(jump.frame.maxY, history.frame.minY + 1)
+        XCTAssertFalse(jump.frame.intersects(app.buttons["resumeOnline"].frame))
+        XCTAssertFalse(jump.frame.intersects(app.buttons["chatOlder"].frame))
         capture("chat-history")
         jump.tap()
         XCTAssertTrue(newest.isHittable)

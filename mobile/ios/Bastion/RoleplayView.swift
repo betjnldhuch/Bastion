@@ -1747,7 +1747,7 @@ private struct WorldButtonStyle: ButtonStyle {
 private struct ChatTranscript: View {
     let history: [ChatLine]
     let limit: Int
-    @State private var window = ChatWindow()
+    @Binding var window: ChatWindow
     @Namespace private var space
 
     var body: some View {
@@ -1789,19 +1789,10 @@ private struct ChatTranscript: View {
                     window.layoutChanged()
                     if !window.readingHistory { reader.scrollTo("bottom", anchor: .bottom) }
                 }
-                .overlay(alignment: .bottomTrailing) {
-                    if window.readingHistory {
-                        Button {
-                            window.follow()
-                            reader.scrollTo("bottom", anchor: .bottom)
-                        } label: {
-                            Label(window.hasUpdates(history, limit: limit) ? "Новые сообщения" : "Вниз",
-                                  systemImage: "arrow.down.circle.fill")
-                                .font(.subheadline.bold()).padding(.horizontal, 12).frame(minHeight: 44)
-                                .background(.regularMaterial, in: Capsule())
-                        }
-                        .accessibilityIdentifier("chatJumpToLatest")
-                    }
+                .onChange(of: window.readingHistory) { reading in
+                    // The pinned and live lists can be identical. In that
+                    // case the rows' onChange above will not run on tap.
+                    if !reading { reader.scrollTo("bottom", anchor: .bottom) }
                 }
             }
         }
@@ -1813,6 +1804,7 @@ private struct GameChat: View {
     @Binding var composition: ChatComposition
     @State private var retryRevision: UUID?
     let close: () -> Void
+    @State private var window = ChatWindow()
     @AppStorage("ios.chatLines") private var chatLines = 10
     @AppStorage("ios.chatKeyboard") private var keyboard = 0
     // A temporary switch belongs to this chat panel, not the saved preference.
@@ -1824,7 +1816,7 @@ private struct GameChat: View {
         let input = ChatRequest.Draft(composition.text)
         let suggestions = composition.suggestions
         VStack(spacing: 8) {
-            ChatTranscript(history: session.chatHistory, limit: chatLines)
+            ChatTranscript(history: session.chatHistory, limit: chatLines, window: $window)
             if !suggestions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -1881,6 +1873,21 @@ private struct GameChat: View {
         }.padding(.horizontal, 8).padding(.bottom, 8)
 
             .toolbar {
+                if window.readingHistory {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        let unread = window.hasUpdates(session.chatHistory, limit: chatLines)
+                        Button { window.follow() } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: unread ? "arrow.down.circle.fill" : "arrow.down.circle")
+                                Text(unread ? "Новые" : "Вниз")
+                                    .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                            }
+                            .frame(minHeight: 40)
+                        }
+                        .accessibilityLabel(unread ? "Новые сообщения" : "Вниз")
+                        .accessibilityIdentifier("chatJumpToLatest")
+                    }
+                }
                 if !session.sentChat.messages.isEmpty || composition.browsing {
                     ToolbarItem(placement: .principal) {
                         HStack(spacing: 0) {
@@ -3571,7 +3578,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             let sceneChanged = previousInterior != world.interior || previousWorld != world.virtualWorld
             let riding = world.vehicleControl?.vehicleID != nil
-            let elapsed = stream.sampledAt - (cadence.last ?? stream.sampledAt)
+            let elapsed = cadence.travelTime(at: stream.sampledAt)
             let anchorChanged = previousAnchor != stream.currentCar?.id
             let teleported = sceneChanged || anchorChanged || previousDriver != world.vehicleControl?.vehicleID || (previousPosition.map {
                 SceneMotion.jumped(from: .zero,
@@ -3593,8 +3600,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let origin = -SceneMotion.position(x: observer.x, y: observer.y, z: renderZ)
             let refresh = newSnapshot || teleported || regionChanged ||
                 renderedModels.count != models.count || models.contains { renderedModels[$0.key] !== $0.value }
-            cadence.observe(stream.sampledAt, reset: teleported)
-            let motion = SceneMotion(originMoved: moved, reset: teleported || regionChanged, interval: cadence.interval, riding: riding)
+            let rideInterval = riding && moved ? cadence.rideInterval(at: stream.sampledAt) : nil
+            cadence.observe(stream.sampledAt, reset: teleported, moved: moved)
+            let motion = SceneMotion(originMoved: moved, reset: teleported || regionChanged,
+                                     interval: cadence.interval, riding: riding, rideInterval: rideInterval)
             previousWorld = world.virtualWorld
             previousInterior = world.interior
             previousDriver = world.vehicleControl?.vehicleID

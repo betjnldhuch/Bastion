@@ -693,13 +693,34 @@ struct LocalWorldPoint: Equatable {
 struct SceneCadence {
     private(set) var last: TimeInterval?
     private(set) var interval: TimeInterval = 0.25
+    private var lastMove: TimeInterval?
 
-    mutating func observe(_ time: TimeInterval, reset: Bool) {
+    // Vehicle positions can update less often than player packets.
+    // A repeat must not make a normal displacement look like a jump.
+    func travelTime(at time: TimeInterval) -> TimeInterval {
+        time - (lastMove ?? last ?? time)
+    }
+
+    func rideInterval(at time: TimeInterval) -> TimeInterval? {
+        let travel = travelTime(at: time)
+        guard let lastMove, let last, lastMove < last,
+              (0.035...0.55).contains(travel) else { return nil }
+        // Only compensate for a missing movement sample. A long idle
+        // period should not make the first parking manoeuvre sluggish.
+        return max(interval, min(0.28, travel))
+    }
+
+    mutating func observe(_ time: TimeInterval, reset: Bool, moved: Bool = true) {
         guard time.isFinite else { self = Self(); return }
         defer { last = time }
+        if moved || reset || lastMove == nil { lastMove = time }
         guard !reset, let last else { interval = 0.25; return }
         let delta = time - last
-        if delta > 0.55 || delta < 0 { interval = 0.25; return }
+        if delta > 0.55 || delta < 0 {
+            lastMove = time
+            interval = 0.25
+            return
+        }
         guard delta >= 0.035 else { return }
         let bounded = min(0.32, max(0.08, delta))
         interval += (bounded - interval) * 0.5
@@ -712,7 +733,11 @@ struct SceneMotion {
 
     var interval: TimeInterval? = nil
     var riding = false
-    var mapDuration: TimeInterval { reset ? 0 : min(riding ? 0.28 : 0.16, interval ?? 0.10) }
+    var rideInterval: TimeInterval? = nil
+    var mapDuration: TimeInterval {
+        let duration = riding ? rideInterval ?? interval : interval
+        return reset ? 0 : min(riding ? 0.28 : 0.16, duration ?? 0.10)
+    }
 
     // Only the parent moves with the street. Its children keep absolute
     // SceneKit coordinates, including when a new checkpoint replaces one.
