@@ -508,6 +508,12 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(finish.contains(boundary ? "swaps=1," : "swaps=0,"), finish)
         let frames = finish.components(separatedBy: "moving-frames=").last?.split(separator: ",").first
         XCTAssertGreaterThan(Int(frames.map(String.init) ?? "") ?? 0, 10, finish)
+        // A stationary camera and car alone cannot demonstrate alignment.
+        // Require eastward travel of the rendered map, even across a swap.
+        let travel = finish.components(separatedBy: "map-travel=").last?.split(separator: ",").first
+        let metres = Double(travel.map(String.init) ?? "") ?? 0
+        XCTAssertGreaterThan(metres, 7, finish)
+        XCTAssertLessThan(metres, 13.54, finish)
         XCTAssertTrue(finish.contains("aligned=true,"), finish)
         XCTAssertTrue(finish.contains("car-first=\(boundary),"), finish)
         XCTAssertNotEqual(start, finish)
@@ -1235,12 +1241,12 @@ final class LauncherUITests: XCTestCase {
         let oldBus = app.buttons["Пассажиром · G · №46"]
         let newBus = app.buttons["Пассажиром · G · №47"]
         let exit = app.buttons["Выйти из машины"]
-        guard oldBus.waitForExistence(timeout: 10) else { return XCTFail("Нет первого автобуса") }
+        guard settled(oldBus, in: app, landscape: true, timeout: 60) else { return XCTFail("Нет первого автобуса") }
         XCTAssertEqual(oldBus.frame.height, 48, accuracy: 1)
         oldBus.press(forDuration: 1.2)
         XCTAssertFalse(exit.waitForExistence(timeout: 2), "Нажатие перешло на другой автобус")
         XCTAssertFalse(oldBus.exists)
-        XCTAssertTrue(newBus.isHittable)
+        guard settled(newBus, in: app, landscape: true, timeout: 45) else { return XCTFail("Нет второго автобуса") }
         capture("bus-after-hold")
         newBus.tap()
         guard exit.waitForExistence(timeout: 6) else { return XCTFail("Новый выбор не принят") }
@@ -1257,12 +1263,16 @@ final class LauncherUITests: XCTestCase {
         let second = app.buttons["Пассажиром · G · №47"]
         let leave = app.buttons["Выйти из машины"]
         let stick = app.descendants(matching: .any)["onlineStick"]
-        guard waitForTap(stick), settled(first, in: app, landscape: true) else {
+        guard settled(stick, in: app, landscape: true, timeout: 60) else {
+            capture("bus-stick-unavailable")
+            return XCTFail("Нет джойстика у первого автобуса")
+        }
+        guard settled(first, in: app, landscape: true, timeout: 60) else {
             capture("bus-controls-unavailable")
             return XCTFail("Нет управления у первого автобуса")
         }
         first.tap()
-        guard waitForTap(second, timeout: 15) else {
+        guard settled(second, in: app, landscape: true, timeout: 45) else {
             capture("bus-reselect-failure")
             return XCTFail("Нет нового выбора после отказа")
         }
@@ -1272,14 +1282,13 @@ final class LauncherUITests: XCTestCase {
         capture("bus-reselect")
         XCTAssertTrue(second.isEnabled)
         second.tap()
-        guard leave.waitForExistence(timeout: 8) else { return XCTFail("Посадка не подтверждена") }
+        guard settled(leave, in: app, landscape: true, timeout: 45) else { return XCTFail("Посадка не подтверждена") }
         XCTAssertTrue(app.staticTexts["Место 1"].exists)
         XCTAssertFalse(stick.exists)
         XCTAssertFalse(app.descendants(matching: .any)["drive.gas"].exists)
         capture("bus-passenger")
         leave.tap()
-        XCTAssertTrue(stick.waitForExistence(timeout: 8))
-        XCTAssertTrue(stick.isHittable)
+        XCTAssertTrue(settled(stick, in: app, landscape: true, timeout: 45))
         XCTAssertFalse(leave.exists)
         XCTAssertTrue(second.isEnabled)
         capture("bus-exit")

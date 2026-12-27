@@ -1456,6 +1456,59 @@ final class InteractionTests: XCTestCase {
     }
 
     #if canImport(SceneKit)
+    func testObserverCarKeepsRiderAtOriginThroughRegionChangeAndReturnsToWorld() {
+        let root = SCNNode(), world = SCNNode(), rider = SCNNode()
+        root.addChildNode(world)
+        let taxi = VehicleVisual(model: 420)
+        let van = VehicleVisual(model: 416)
+        let first = SIMD3<Float>(1723, 13.58, 1859)
+        let parked = first + SIMD3<Float>(20, 0, 0)
+        var track = ActorMotion(), idle = ActorMotion()
+        let motion = SceneMotion(originMoved: true, reset: false, interval: 0.2, riding: true)
+        track.observe(position: first, time: 0, scene: motion, vehicle: true, heading: 0)
+        idle.observe(position: parked, time: 0, scene: motion, vehicle: true, heading: 0)
+        XCTAssertTrue(taxi.place(root: root, world: world, local: false, track: track, heading: 0))
+        XCTAssertTrue(van.place(root: root, world: world, local: false, track: idle, heading: 0))
+        XCTAssertTrue(taxi.node.parent === world)
+        XCTAssertEqual(taxi.node.simdPosition, first)
+        rider.simdPosition = .zero
+        taxi.node.addChildNode(rider)
+        world.simdPosition = -first
+        XCTAssertTrue(taxi.place(root: root, world: world, local: true, track: track, heading: 0))
+        XCTAssertTrue(taxi.node.parent === root)
+        var region = SCNNode()
+        world.addChildNode(region)
+        for i in 1...26 {
+            let point = first + SIMD3<Float>(Float(i) * 0.5, Float(i) * 0.01, 0)
+            if i == 10 {
+                region.removeFromParentNode()
+                region = SCNNode()
+                world.addChildNode(region)
+            }
+            track.observe(position: point, time: Double(i) * 0.2, scene: motion,
+                          vehicle: true, localCar: true, heading: 0)
+            XCTAssertTrue(track.poseChanged)
+            XCTAssertFalse(taxi.place(root: root, world: world, local: true, track: track, heading: 0))
+            for position in [point - SIMD3<Float>(0.25, 0, 0), point] {
+                world.simdPosition = -position
+                XCTAssertEqual(region.simdWorldPosition, -position)
+                XCTAssertEqual(taxi.node.simdWorldPosition, .zero)
+                XCTAssertEqual(rider.simdWorldPosition, .zero)
+                XCTAssertEqual(van.node.simdWorldPosition, parked - position)
+            }
+        }
+        XCTAssertTrue(taxi.place(root: root, world: world, local: true, track: track, heading: 0.5))
+        XCTAssertEqual(PlayerOrientation.yaw(of: taxi.node), 0.5, accuracy: 1e-5)
+        XCTAssertTrue(taxi.place(root: root, world: world, local: false, track: track, heading: 0.5))
+        XCTAssertTrue(taxi.node.parent === world)
+        XCTAssertEqual(taxi.node.simdPosition, track.position)
+        XCTAssertTrue(rider.parent === taxi.node)
+        world.simdPosition = -parked
+        XCTAssertTrue(van.place(root: root, world: world, local: true, track: idle, heading: 0))
+        XCTAssertEqual(van.node.simdWorldPosition, .zero)
+        XCTAssertEqual(rider.simdWorldPosition, track.position - parked)
+    }
+
     func testPassengerInheritsMotionAndDetachesWithoutLosingTheRigOrHeading() {
         let world = SCNNode(), rider = SCNNode(), body = SCNNode()
         let a = SCNNode(), b = SCNNode()

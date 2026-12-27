@@ -444,6 +444,7 @@ struct NameplateFit {
 
 #if canImport(SceneKit)
 import SceneKit
+import QuartzCore
 import simd
 #if canImport(UIKit)
 import UIKit
@@ -532,6 +533,8 @@ private final class VehicleFinish {
 final class VehicleVisual {
     let model: Int
     let node = SCNNode()
+    private var lastHeading: Float?
+    private static let linearMotion = CAMediaTimingFunction(name: .linear)
     private(set) var body: SCNNode?
     private(set) var roof: Float = 1
     private(set) var boardingTarget: SCNNode?
@@ -563,6 +566,34 @@ final class VehicleVisual {
     init(model: Int) {
         self.model = model
         node.name = String(model)
+    }
+
+    // The local observer is the vehicle pivot. Animate the map once under
+    // the camera, instead of trying to cancel that motion a transaction later.
+    // Keep absolute coordinates in ActorMotion for boarding and detaching.
+    @discardableResult
+    func place(root: SCNNode, world: SCNNode, local: Bool, track: ActorMotion, heading: Float) -> Bool {
+        let parent = local ? root : world
+        let changed = node.parent !== parent
+        let turn = lastHeading != heading
+        guard changed || turn || (!local && track.poseChanged) else { return false }
+        let target = local ? SIMD3<Float>.zero : track.position
+        SCNTransaction.begin()
+        if changed {
+            SCNTransaction.disableActions = true
+            // Cancel animations in the old coordinate space on this node only.
+            node.removeAllAnimations()
+            node.removeFromParentNode()
+            parent.addChildNode(node)
+        } else {
+            SCNTransaction.animationTimingFunction = Self.linearMotion
+            SCNTransaction.animationDuration = track.duration
+        }
+        if node.simdPosition != target { node.simdPosition = target }
+        if changed || turn { PlayerOrientation.turn(node, to: heading) }
+        lastHeading = heading
+        SCNTransaction.commit()
+        return true
     }
 
     // Keep motion and the boarding label on the same parent while a model
@@ -974,7 +1005,7 @@ struct ActorMotion {
         if reset || horizontal { changedAt = time }
         if reset || moved { position = target }
         if reset || localCar {
-            // The local car cancels the identical translation of its parent.
+            // Keep the turn and the surrounding map on the same clock.
             duration = reset ? 0 : scene.mapDuration
             moveEnd = time
             lastTravel = .zero

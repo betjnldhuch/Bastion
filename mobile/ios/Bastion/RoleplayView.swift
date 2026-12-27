@@ -3226,41 +3226,52 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
     private var lastDraw: TimeInterval?
     private var regionAttached: TimeInterval?
     private var firstDraw: (interval: TimeInterval, sinceAttach: TimeInterval)?
+    private weak var trackedWorld: SCNNode?
     private weak var trackedCar: SCNNode?
     private weak var trackedRider: SCNNode?
-    private var lastCarX: Float?
+    private var lastWorldX: Float?
+    private var startWorldX: Float?
+    private var routeDistance: Float = 0
     private var travelFrames = 0
     private var peakCarOffset: Float = 0
     private var peakRiderOffset: Float = 0
 
     // Sample the transforms actually presented between packets, not only
     // the final SceneKit properties written by the snapshot handler.
-    func watchRide(in view: SCNView, car: SCNNode, rider: SCNNode) -> String {
+    func watchRide(in view: SCNView, world: SCNNode, car: SCNNode, rider: SCNNode) -> String {
         lock.lock()
         defer { lock.unlock() }
         guard owner == ObjectIdentifier(view) else { return "missing meter" }
+        if trackedWorld !== world || trackedCar !== car {
+            startWorldX = nil
+            lastWorldX = nil
+            routeDistance = 0
+        }
+        trackedWorld = world
         trackedCar = car
         trackedRider = rider
         let aligned = peakCarOffset <= 0.02 && peakRiderOffset <= 0.02
-        return "moving-frames=\(travelFrames), car-offset=\(peakCarOffset), rider-offset=\(peakRiderOffset), aligned=\(aligned)"
+        return "moving-frames=\(travelFrames), map-travel=\(routeDistance), car-offset=\(peakCarOffset), rider-offset=\(peakRiderOffset), aligned=\(aligned)"
     }
 
     private func sampleRide(_ id: ObjectIdentifier) {
         lock.lock()
-        guard owner == id, let car = trackedCar, let rider = trackedRider else {
+        guard owner == id, let world = trackedWorld, let car = trackedCar, let rider = trackedRider else {
             lock.unlock()
             return
         }
         lock.unlock()
         // Never hold the diagnostics lock while entering SceneKit.
-        let x = car.presentation.simdPosition.x
+        let x = world.presentation.simdPosition.x
         let position = car.presentation.simdWorldPosition
         let passenger = rider.presentation.simdWorldPosition
         lock.lock()
         defer { lock.unlock() }
-        guard owner == id, trackedCar === car, trackedRider === rider else { return }
-        defer { self.lastCarX = x }
-        guard let lastCarX, abs(lastCarX - x) > 0.001 else { return }
+        guard owner == id, trackedWorld === world, trackedCar === car, trackedRider === rider else { return }
+        defer { self.lastWorldX = x }
+        if startWorldX == nil { startWorldX = x }
+        guard let startWorldX, let lastWorldX, abs(lastWorldX - x) > 0.001 else { return }
+        routeDistance = max(routeDistance, startWorldX - x)
         travelFrames += 1
         let offset = simd_length(position)
         let drift = simd_length(passenger - position)
@@ -3293,9 +3304,12 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
         lastDraw = nil
         regionAttached = nil
         firstDraw = nil
+        trackedWorld = nil
         trackedCar = nil
         trackedRider = nil
-        lastCarX = nil
+        startWorldX = nil
+        lastWorldX = nil
+        routeDistance = 0
         travelFrames = 0
         peakCarOffset = 0
         peakRiderOffset = 0
@@ -3656,8 +3670,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                   }) else { return "waiting for passenger and pedestrian" }
             guard rider.point.x == 0, rider.point.z == 0,
                   stream.carPoints[driver.id] == rider.point else { return "radar drifted from car" }
+            let expected = SceneMotion.position(x: driver.x, y: driver.y, z: driver.z)
             if placedModels.parent !== worldOrigin || placedModels.simdPosition != .zero ||
-                car.node.parent !== worldOrigin || node.parent !== car.node || node.simdPosition != .zero ||
+                worldOrigin.simdPosition != -expected || carMotion[driver.id]?.position != expected ||
+                car.node.parent !== scene.rootNode || car.node.simdPosition != .zero ||
+                ambulance.node.parent !== worldOrigin || node.parent !== car.node || node.simdPosition != .zero ||
                 node.simdWorldPosition != car.node.simdWorldPosition || plates[rider.key] != nil ||
                 plate.parent !== ambulance.node || simd_length(car.node.simdWorldPosition) > 0.01 {
                 lostPassenger = true
@@ -3666,7 +3683,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if world.x < 1728, driver.x >= 1728, stream.regionKey?.x == 27 {
                 crossedBeforePlayer = true
             }
-            let alignment = WorldFrameMeter.shared.watchRide(in: view, car: car.node, rider: node)
+            let alignment = WorldFrameMeter.shared.watchRide(in: view, world: worldOrigin, car: car.node, rider: node)
             guard !plate.isHidden, (1.7...2.1).contains(plate.simdPosition.y) else {
                 return "missing ambulance roof label"
             }
@@ -3905,12 +3922,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
                 let existing = cars[car.id]
                 let visual = existing ?? VehicleVisual(model: car.model)
-                let node = visual.node
                 visual.update(prototype: models[.vehicle(car.model)], paint: car.paint) {
                     vehicleModel(model: car.model, primary: car.paint.primary)
                 }
                 if existing == nil {
-                    worldOrigin.addChildNode(node)
                     cars[car.id] = visual
                     carMotion[car.id] = ActorMotion()
                 }
@@ -3926,17 +3941,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let target = SceneMotion.position(x: car.x, y: car.y, z: car.z)
                 var track = carMotion[car.id] ?? ActorMotion()
                 let heading = car.heading
-                let needsPose = track.observe(position: target, time: stream.sampledAt, scene: motion,
-                                              vehicle: true, localCar: stream.currentCar?.id == car.id,
-                                              heading: heading)
+                let local = stream.currentCar?.id == car.id
+                track.observe(position: target, time: stream.sampledAt, scene: motion,
+                              vehicle: true, localCar: local, heading: heading)
                 carMotion[car.id] = track
-                guard needsPose else { continue }
-                SCNTransaction.begin()
-                SCNTransaction.animationTimingFunction = linearMotion
-                SCNTransaction.animationDuration = track.duration
-                if node.simdPosition != target { node.simdPosition = target }
-                PlayerOrientation.turn(node, to: heading)
-                SCNTransaction.commit()
+                visual.place(root: scene.rootNode, world: worldOrigin, local: local, track: track, heading: heading)
             }
             for id in Array(cars.keys) where !streamedIDs.contains(id) {
                 carMotion.removeValue(forKey: id)
