@@ -3179,10 +3179,37 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
     private var counter = MotionFrames()
     private var rate = 0
     private var quality = 0
+    #if DEBUG && targetEnvironment(simulator)
+    private var lastDraw: TimeInterval?
+    private var regionAttached: TimeInterval?
+    private var firstDraw: (interval: TimeInterval, sinceAttach: TimeInterval)?
+
+    func markRegionSwap(_ view: SCNView) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard owner == ObjectIdentifier(view) else { return }
+        firstDraw = nil
+        regionAttached = CACurrentMediaTime()
+    }
+
+    var regionFrames: String {
+        lock.lock()
+        let frame = firstDraw
+        lock.unlock()
+        guard let frame else { return "" }
+        return String(format: "swap-frame=%.1f ms, after-attach=%.1f ms, ",
+                      1000 * frame.interval, 1000 * frame.sinceAttach)
+    }
+    #endif
 
     @MainActor func attach(_ view: SCNView) {
         lock.lock()
         owner = ObjectIdentifier(view)
+        #if DEBUG && targetEnvironment(simulator)
+        lastDraw = nil
+        regionAttached = nil
+        firstDraw = nil
+        #endif
         counter = MotionFrames()
         lock.unlock()
         view.delegate = self
@@ -3230,7 +3257,16 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
     func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
         let now = CACurrentMediaTime()
         lock.lock()
-        if owner == ObjectIdentifier(renderer as AnyObject) { counter.rendered(at: now) }
+        if owner == ObjectIdentifier(renderer as AnyObject) {
+            counter.rendered(at: now)
+            #if DEBUG && targetEnvironment(simulator)
+            if let regionAttached, let lastDraw, now >= regionAttached {
+                firstDraw = (now - lastDraw, now - regionAttached)
+                self.regionAttached = nil
+            }
+            lastDraw = now
+            #endif
+        }
         lock.unlock()
     }
 
@@ -3447,6 +3483,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         // imported materials once per body without forcing extra draws.
         private var texturedBodies = Set<ObjectIdentifier>()
         private var roadSwaps = 0
+        private var roadAssets = ""
         private var lostPassenger = false
         private var floorCheck: String?
 
@@ -3530,7 +3567,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let walkers = stream.peers.filter { $0.player.vehicleID == nil }
             let supported = walkers.filter { peerGround.sampled($0.key) }.count
             return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d, swaps=%d, %@",
-                          driver.x, plate.simdPosition.y, supported, walkers.count, roadSwaps, floorCheck ?? "no floors")
+                          driver.x, plate.simdPosition.y, supported, walkers.count, roadSwaps, floorCheck ?? "no floors") + ", " + WorldFrameMeter.shared.regionFrames + roadAssets
         }
 
         // Read the actual imported mesh after cloning, joints, axis conversion
@@ -3620,6 +3657,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if regionChanged {
                 #if DEBUG && targetEnvironment(simulator)
                 if swapping { roadSwaps += 1 }
+                if let region {
+                    roadAssets = "shared=\(region.reusedModels)/\(region.uniqueModels), objects=\(region.drawn), missing=\(region.missingTextures)"
+                }
                 #endif
                 placedModels?.removeFromParentNode()
                 placedModels = selected
@@ -3632,6 +3672,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 if let selected {
                     selected.simdPosition = .zero
                     worldOrigin.addChildNode(selected)
+                    #if DEBUG && targetEnvironment(simulator)
+                    if swapping, let view = support.view { WorldFrameMeter.shared.markRegionSwap(view) }
+                    #endif
                 }
             }
             let sceneChanged = previousInterior != world.interior || previousWorld != world.virtualWorld

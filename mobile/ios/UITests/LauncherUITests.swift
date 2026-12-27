@@ -408,6 +408,8 @@ final class LauncherUITests: XCTestCase {
         checkStationDrive(app, crowd: true, boundary: true)
     }
 
+    private var coldStationAssets: String?
+
     private func checkStationDrive(_ app: XCUIApplication, crowd: Bool = false, boundary: Bool = false) {
         let route = boundary ? "boundary" : (crowd ? "crowd" : "road")
         // Keep this installation and profile. Use the normal renderer and
@@ -498,13 +500,29 @@ final class LauncherUITests: XCTestCase {
         }
         if boundary {
             let replaced = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value CONTAINS %@", "swaps=1,"), object: scene)
+                predicate: NSPredicate(format: "value CONTAINS %@", "swap-frame="), object: scene)
             XCTAssertEqual(XCTWaiter.wait(for: [replaced], timeout: 12), .completed, "Не подменился участок карты")
         }
         let finish = scene.value as? String ?? "missing"
         XCTAssertTrue(finish.hasPrefix(prefix), finish)
         XCTAssertTrue(finish.contains(boundary ? "swaps=1," : "swaps=0,"), finish)
         XCTAssertNotEqual(start, finish)
+        XCTAssertTrue(start?.contains("shared=0/") == true, start ?? "missing first region")
+        if boundary {
+            // Compare the loaded placements AND the missing-material count
+            // against the cold load of this exact destination cell.
+            let expected = coldStationAssets
+            let assets = finish.components(separatedBy: "objects=").last
+            XCTAssertNotNil(expected)
+            XCTAssertEqual(assets, expected, finish)
+            XCTAssertTrue(finish.contains("swap-frame="), finish)
+            XCTAssertFalse(finish.contains("shared=0/"), finish)
+            XCTAssertTrue(finish.contains("shared="), finish)
+        } else {
+            XCTAssertTrue(finish.contains("shared=0/"), finish)
+            XCTAssertTrue(finish.contains("objects="), finish)
+            coldStationAssets = finish.components(separatedBy: "objects=").last
+        }
         XCTAssertTrue(finish.contains(crowd ? "probed=4/4" : "probed=1/1"), finish)
         XCTAssertTrue(finish.contains("floors=ok 24/24"), finish)
         print("Bastion road test", route, finish, line.label)

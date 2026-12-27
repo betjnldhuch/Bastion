@@ -11,7 +11,25 @@
 
 using namespace bastion::art;
 
+// These roots are never attached to a scene. Only their clones receive
+// placement transforms. Geometry and materials remain shared and read-only.
+@interface BastionStaticModel : NSObject {
+@public
+    SCNNode *prototype;
+    NSUInteger vertices;
+    std::set<std::string> missing;
+}
+@end
+@implementation BastionStaticModel
+@end
+
+@interface BastionMapRegion ()
+@property(nonatomic, copy) NSDictionary<NSString*,BastionStaticModel*> *models;
+@property(nonatomic, readwrite) NSUInteger reusedModels;
+@end
+
 @implementation BastionMapRegion
+- (NSUInteger)uniqueModels { return _models.count; }
 - (instancetype)initWithNode:(SCNNode *)node drawn:(NSUInteger)drawn nearby:(NSUInteger)nearby
              missingTextures:(NSUInteger)missing {
     if ((self = [super init])) {
@@ -94,6 +112,9 @@ simd_float4x4 frameMatrix(const Axes& axes) {
 
 @implementation BastionMapFiles {
     std::unique_ptr<Catalog> _catalog;
+    // LocalMapReader serializes builds. The loaded region owns the models,
+    // so leaving the game also releases the cache, even with the index open.
+    __weak BastionMapRegion *_previousRegion;
     NSDictionary<NSString*,NSURL*> *_streetTextures;
     NSCache<NSString*,UIImage*> *_images;
     NSURL *_directory;
@@ -336,35 +357,52 @@ simd_float4x4 frameMatrix(const Axes& axes) {
     auto objects=_catalog->near(x,y,z,240,interior);
     auto root=[SCNNode node];
     root.eulerAngles=SCNVector3Make(-M_PI_2,0,0);
-    NSMutableDictionary<NSString*,SCNNode*> *prototypes=[NSMutableDictionary dictionary];
+    NSDictionary<NSString*,BastionStaticModel*> *previous=_previousRegion.models;
+    NSMutableDictionary<NSString*,BastionStaticModel*> *prototypes=[NSMutableDictionary dictionary];
     std::set<std::string> skipped, missing;
-    NSUInteger drawn=0, vertices=0;
+    NSUInteger drawn=0, vertices=0, reused=0;
     for(const auto* placement:objects) { @autoreleasepool {
         if(drawn>=1000) break;
         auto& p=*placement;
         auto materialKey=p.model+"/"+p.dictionary;
         NSString *key=[NSString stringWithUTF8String:materialKey.c_str()];
         if(!key || skipped.count(materialKey)) continue;
-        auto proto=prototypes[key];
-        if(!proto) {
+        BastionStaticModel *entry=prototypes[key];
+        if(!entry) {
             if(vertices>=600000) continue;
-            try {
-                auto asset=_catalog->model(p.model);
-                if(!asset) continue;
-                auto model=Model::decode(asset->read(24*1024*1024));
-                std::size_t cost=0;
-                for(auto& mesh:model.meshes) cost+=mesh.positions.size();
-                if(cost>600000-vertices) { skipped.insert(materialKey); continue; }
-                proto=[self prototype:model dictionary:p.dictionary missing:missing];
-                prototypes[key]=proto; vertices+=cost;
-            } catch(const std::exception&) { skipped.insert(materialKey); continue; }
+            entry=previous[key];
+            if(entry) {
+                // Charge the same vertex budget, in the same near-first
+                // order, even when the previous cell already decoded it.
+                if(entry->vertices>600000-vertices) { skipped.insert(materialKey); continue; }
+                ++reused;
+            } else {
+                try {
+                    auto asset=_catalog->model(p.model);
+                    if(!asset) continue;
+                    auto model=Model::decode(asset->read(24*1024*1024));
+                    std::size_t cost=0;
+                    for(const auto& mesh:model.meshes) cost+=mesh.positions.size();
+                    if(cost>600000-vertices) { skipped.insert(materialKey); continue; }
+                    entry=[BastionStaticModel new];
+                    entry->vertices=cost;
+                    entry->prototype=[self prototype:model dictionary:p.dictionary missing:entry->missing];
+                } catch(const std::exception&) { skipped.insert(materialKey); continue; }
+            }
+            missing.insert(entry->missing.begin(),entry->missing.end());
+            prototypes[key]=entry;
+            vertices+=entry->vertices;
         }
-        auto placed=[proto clone];
+        auto placed=[entry->prototype clone];
         placed.simdPosition=(simd_float3){p.position[0],p.position[1],p.position[2]};
         auto q=p.rotation;
         placed.simdOrientation=simd_quaternion(-q[0],-q[1],-q[2],q[3]);
         [root addChildNode:placed]; ++drawn;
     }}
-    return [[BastionMapRegion alloc] initWithNode:root drawn:drawn nearby:objects.size() missingTextures:missing.size()];
+    auto region=[[BastionMapRegion alloc] initWithNode:root drawn:drawn nearby:objects.size() missingTextures:missing.size()];
+    region.models=prototypes;
+    region.reusedModels=reused;
+    _previousRegion=region;
+    return region;
 }
 @end

@@ -7,6 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) NSUInteger drawn;
 @property(nonatomic, readonly) NSUInteger nearby;
 @property(nonatomic, readonly) NSUInteger missingTextures;
+@property(nonatomic, readonly) NSUInteger reusedModels;
+@property(nonatomic, readonly) NSUInteger uniqueModels;
 @end
 
 @interface BastionMapFiles : NSObject

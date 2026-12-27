@@ -465,7 +465,13 @@ final class LocalMapSession: ObservableObject {
         if regionKey == key { return }
         let current = selection
         do {
+            #if DEBUG && targetEnvironment(simulator)
+            let started = ProcessInfo.processInfo.systemUptime
+            #endif
             let (built, index) = try await reader.region(key)
+            #if DEBUG && targetEnvironment(simulator)
+            let decoded = ProcessInfo.processInfo.systemUptime
+            #endif
             try Task.checkCancellation()
             guard current == selection else { return }
             // Keep the previous overlapping cell interactive while streaming.
@@ -476,6 +482,14 @@ final class LocalMapSession: ObservableObject {
                 try Task.checkCancellation()
                 guard current == selection else { return }
             }
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.environment["BASTION_UI_STATION_DRIVE"] != nil {
+                let ready = ProcessInfo.processInfo.systemUptime
+                print(String(format: "Bastion station region shared=%d/%d, objects=%d, build=%.1f ms, prepare=%.1f ms",
+                             Int(built.reusedModels), Int(built.uniqueModels), Int(built.drawn),
+                             (decoded - started) * 1000, (ready - decoded) * 1000))
+            }
+            #endif
             floors = index
             region = built
             regionKey = key
