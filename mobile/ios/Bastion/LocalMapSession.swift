@@ -469,8 +469,9 @@ final class LocalMapSession: ObservableObject {
             try Task.checkCancellation()
             guard current == selection else { return }
             // Keep the previous overlapping cell interactive while streaming.
-            // On spawn or teleport hold the loading overlay until prewarming ends.
-            if built.drawn > 0 && (regionKey.map { !key.overlaps($0) } ?? true) {
+            // Adjacent cells also contain newly decoded meshes. Prepare them
+            // before publishing, while the old region still handles contacts.
+            if built.drawn > 0 {
                 await prepare(built.node)
                 try Task.checkCancellation()
                 guard current == selection else { return }

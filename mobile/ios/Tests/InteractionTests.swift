@@ -233,9 +233,11 @@ final class InteractionTests: XCTestCase {
     func testRampDoesNotMaskWallForBumperOrWalk() throws {
         let scene = SCNScene()
         let region = SCNNode()
-        scene.rootNode.addChildNode(region)
+        let origin = SCNNode()
+        scene.rootNode.addChildNode(origin)
+        origin.addChildNode(region)
         region.eulerAngles.x = -.pi / 2
-        region.simdPosition = SIMD3(-17, 3, 12)
+        origin.simdPosition = SIMD3(-17, 3, 12)
         // Build the same indexed Float mesh as the map loader. This
         // test runs without rendering a frame to prepare an SCNPlane.
         func face(_ y: Float, slope: Bool = false) -> SCNNode {
@@ -665,6 +667,55 @@ final class InteractionTests: XCTestCase {
         return try JSONDecoder().decode(WorldSnapshot.self, from: Data(json.utf8))
     }
 
+    func testFirstMovementAfterDuplicatePollsStillPredictsBothCrossings() throws {
+        var traffic = RoadTraffic()
+        let old = try trafficWorld(9, walker: -2.5)
+        for t in [1.0, 1.1, 1.2] {
+            traffic.observe(old, stream: WorldStream(old), at: t)
+            XCTAssertFalse(traffic.hasMotion)
+        }
+        let current = try trafficWorld(6)
+        let stream = WorldStream(current)
+        traffic.observe(current, stream: stream, at: 1.25)
+        let path = try XCTUnwrap(RoadPath(try XCTUnwrap(stream.currentCar), pedal: 1, speed: 10,
+                                          movingTraffic: traffic.hasMotion))
+        let car = try XCTUnwrap(stream.cars.first { $0.id == 2 })
+        let walker = current.nearby[0]
+        let road = traffic.velocity(of: car, at: 1.26)
+        let foot = traffic.velocity(of: walker, at: 1.26)
+        XCTAssertEqual(road.x, -12, accuracy: 1e-6)
+        XCTAssertEqual(foot.x, 3, accuracy: 1e-6)
+        XCTAssertNil(path.gap(to: car))
+        XCTAssertNil(path.gap(to: walker))
+        XCTAssertNotNil(path.gap(to: car, velocity: road))
+        XCTAssertNotNil(path.gap(to: walker, velocity: foot))
+        // A stopped actor must not stay tied to a stale observation.
+        for t in [1.5, 1.65] {
+            traffic.observe(current, stream: stream, at: t)
+        }
+        XCTAssertFalse(traffic.hasMotion)
+        let next = try trafficWorld(5)
+        traffic.observe(next, stream: WorldStream(next), at: 1.75)
+        let other = try XCTUnwrap(next.vehicles?.last)
+        XCTAssertEqual(traffic.velocity(of: other, at: 1.76).x, -10, accuracy: 1e-6)
+    }
+
+    func testDriveSpeedRetainsInitialAndExpiredBaselinesWithoutGhostMotion() throws {
+        var meter = RoadSpeed()
+        for t in [0.0, 0.1, 0.2] {
+            meter.observe(roadCar(1, 0, 0), at: t)
+            XCTAssertNil(meter.rollingSpeed)
+        }
+        meter.observe(roadCar(1, 0, 5), at: 0.25)
+        XCTAssertEqual(try XCTUnwrap(meter.rollingSpeed), 20, accuracy: 1e-6)
+        for t in [0.45, 0.55] {
+            meter.observe(roadCar(1, 0, 5), at: t)
+            XCTAssertNil(meter.rollingSpeed)
+        }
+        meter.observe(roadCar(1, 0, 13), at: 0.65)
+        XCTAssertEqual(try XCTUnwrap(meter.rollingSpeed), 20, accuracy: 1e-6)
+    }
+
     func testCrossingTrafficUsesWorldVelocityAndTimeOfImpact() throws {
         var traffic = RoadTraffic()
         let old = try trafficWorld(8.4, walker: -2.35, observerY: -2)
@@ -900,6 +951,33 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(meter.walking.peak.beforeRender), 0.04, accuracy: 1e-6)
     }
 
+    func testFrameWaitOverlapsOnlyScheduledMotionWithoutDoubleCounting() throws {
+        var meter = MotionFrames()
+        meter.observe(point: .zero, vehicle: 7, at: 1)
+        meter.animate(at: 1.01, duration: 0.06)
+        meter.rendered(at: 1.03)
+        // 40 ms remaining, 20 ms idle, then replacement after 30 ms.
+        meter.observe(point: SIMD3(1, 0, 0), vehicle: 7, at: 1.09)
+        meter.animate(at: 1.09, duration: 0.10)
+        meter.animate(at: 1.12, duration: 0.02)
+        meter.willUpdate(at: 1.16)
+        meter.willRender(at: 1.17)
+        meter.animate(at: 1.175, duration: 0.28)
+        meter.rendered(at: 1.18)
+        meter.observe(point: SIMD3(2, 0, 0), vehicle: 7, at: 1.20)
+        XCTAssertEqual(meter.riding.intervals, 2)
+        XCTAssertEqual(try XCTUnwrap(meter.riding.peak.beforeUpdate), 0.13, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(meter.riding.peak.interpolating), 0.09, accuracy: 1e-6)
+        meter.pause()
+        meter.observe(point: .zero, vehicle: nil, at: 1.21)
+        meter.rendered(at: 1.22)
+        meter.willUpdate(at: 1.32)
+        meter.willRender(at: 1.33)
+        meter.rendered(at: 1.34)
+        meter.observe(point: SIMD3(1, 0, 0), vehicle: nil, at: 1.35)
+        XCTAssertEqual(try XCTUnwrap(meter.walking.peak.interpolating), 0)
+    }
+
     func testRenderPhasesBelongToTheSameMovingFrameAcrossSnapshots() throws {
         var meter = MotionFrames()
         meter.observe(point: .zero, vehicle: 7, at: 1)
@@ -958,6 +1036,49 @@ final class InteractionTests: XCTestCase {
         XCTAssertNil(meter.metresPerSecond)
         meter.observe(roadCar(7, 0, 10.4, z: 5), at: 0.80)
         XCTAssertEqual(try XCTUnwrap(meter.metresPerSecond), 20, accuracy: 0.0001)
+    }
+
+    func testHeldPedalReleasesOnlyForConfirmedTurnWithClearBrakingEscape() throws {
+        for side in [-1.0, 1.0] {
+            for speed in [10.0, -5.0] {
+                let pedal = speed > 0 ? 1.0 : -1.0
+                let own = roadCar(7, 0, 0)
+                var meter = RoadSpeed()
+                meter.observe(roadCar(7, 0, -0.2 * speed), at: 0)
+                meter.observe(own, at: 0.2)
+                let peer = NearbyPlayer(id: 8, name: "Side", markerVisible: true, rgb: nil,
+                                        x: side * (speed > 0 ? 1.6 : 1.3), y: speed > 0 ? 4 : -2.5,
+                                        z: 0, heading: nil, skin: 1, vehicleID: nil, seat: nil)
+                var passes = 0
+                let escape = meter.constrained(own, steer: side, pedal: pedal, movingTraffic: true,
+                                               footprint: nil) { path in
+                    passes += 1
+                    return path.gap(to: peer)
+                }
+                XCTAssertEqual(passes, 3)
+                XCTAssertEqual(escape.pedal, 0)
+                XCTAssertEqual(escape.steer, 0)
+                let steer = RoadPath.steering(side, speed: abs(speed))
+                let boxed = meter.constrained(own, steer: side, pedal: pedal, movingTraffic: true,
+                                              footprint: nil) { _ in 0.1 }
+                XCTAssertEqual(boxed.steer, steer)
+                XCTAssertEqual(boxed.pedal, 0)
+                passes = 0
+                let late = meter.constrained(own, steer: side, pedal: pedal, movingTraffic: true,
+                                             footprint: nil) { _ in
+                    passes += 1
+                    return passes == 1 ? 0.3 : nil
+                }
+                XCTAssertEqual(passes, 2)
+                XCTAssertEqual(late.steer, steer)
+                XCTAssertGreaterThan(abs(late.pedal), 0)
+                passes = 0
+                let far = meter.constrained(own, steer: side, pedal: pedal, movingTraffic: false,
+                                            footprint: nil) { _ in passes += 1; return 5 }
+                XCTAssertEqual(passes, 1)
+                XCTAssertEqual(far.steer, steer)
+            }
+        }
     }
 
     func testTurnWhileBrakingSweepsOldGearBeforeReversal() throws {
@@ -1466,6 +1587,22 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(moving.mapDuration, 0.16)
         XCTAssertEqual(idle.actorDuration(new: false, jump: true), 0)
         XCTAssertEqual(idle.actorDuration(new: false, jump: false, boarding: true), 0)
+    }
+
+    func testInputPacingCountsWaitWithoutBurstingOrSlowingLocalLinks() {
+        for driving in [true, false] {
+            func delay(_ rtt: Double) -> Double {
+                MovementPacing.delay(start: 1, end: 1 + rtt, driving: driving)
+            }
+            let normal = driving ? 0.080 : 0.090
+            XCTAssertEqual(delay(0.020), normal, accuracy: 1e-6)
+            XCTAssertEqual(delay(0.080), 0.050, accuracy: 1e-6)
+            XCTAssertEqual(delay(0.150), 0.025, accuracy: 1e-6)
+            XCTAssertLessThan(0.320 + delay(0.320), 0.380)
+            XCTAssertEqual(delay(5), 0.025, accuracy: 1e-6)
+            XCTAssertEqual(delay(-1), normal)
+            XCTAssertEqual(delay(.nan), normal)
+        }
     }
 
     func testPeerPollingCountsLatencyAndDoesNotBurstAfterSlowReplies() {

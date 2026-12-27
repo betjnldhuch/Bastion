@@ -405,10 +405,11 @@ final class LauncherUITests: XCTestCase {
         check("station-moved")
         checkStationDrive(app)
         checkStationDrive(app, crowd: true)
+        checkStationDrive(app, crowd: true, boundary: true)
     }
 
-    private func checkStationDrive(_ app: XCUIApplication, crowd: Bool = false) {
-        let route = crowd ? "crowd" : "road"
+    private func checkStationDrive(_ app: XCUIApplication, crowd: Bool = false, boundary: Bool = false) {
+        let route = boundary ? "boundary" : (crowd ? "crowd" : "road")
         // Keep this installation and profile. Use the normal renderer and
         // frame meter instead of the continuous camera test delegate.
         app.terminate()
@@ -434,6 +435,21 @@ final class LauncherUITests: XCTestCase {
                     "skin": [99, 146, 228][i], "heading": 270, "x": [1741.0, 1743.4, 1748.0][i],
                     "y": -1862.7, "z": 13.58]
                 walkers.append(extra)
+            }
+            if boundary {
+                // Start 5 m before the x=1728 streaming boundary. Keep both
+                // vehicle gaps and sidewalk offsets identical to the crowd run.
+                guard var cars = json["vehicles"] as? [[String: Any]] else { return XCTFail("Нет машин") }
+                func shifted(_ row: [String: Any]) -> [String: Any] {
+                    var copy = row
+                    guard let x = row["x"] as? Double else { XCTFail("Нет координаты"); return row }
+                    copy["x"] = x - 13
+                    return copy
+                }
+                json = shifted(json)
+                cars = cars.map(shifted)
+                json["vehicles"] = cars
+                walkers = walkers.map(shifted)
             }
             json["nearby"] = walkers
             guard let data = try? JSONSerialization.data(withJSONObject: json) else {
@@ -480,8 +496,14 @@ final class LauncherUITests: XCTestCase {
             capture(route + "-stop-failure")
             return XCTFail(line.exists ? line.label : "Нет подтверждения поездки")
         }
+        if boundary {
+            let replaced = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value CONTAINS %@", "swaps=1,"), object: scene)
+            XCTAssertEqual(XCTWaiter.wait(for: [replaced], timeout: 12), .completed, "Не подменился участок карты")
+        }
         let finish = scene.value as? String ?? "missing"
         XCTAssertTrue(finish.hasPrefix(prefix), finish)
+        XCTAssertTrue(finish.contains(boundary ? "swaps=1," : "swaps=0,"), finish)
         XCTAssertNotEqual(start, finish)
         XCTAssertTrue(finish.contains(crowd ? "probed=4/4" : "probed=1/1"), finish)
         XCTAssertTrue(finish.contains("floors=ok 24/24"), finish)
@@ -1293,6 +1315,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(row?.contains("до отрисовки") == true && row?.contains("отрисовка") == true, report.label)
         XCTAssertFalse(report.label.contains("Ivan_Petrov"))
         XCTAssertTrue(row?.contains("До начала кадра") == true && row?.contains("обновление сцены") == true, report.label)
+        XCTAssertTrue(row?.contains("на интерполяции") == true && row?.contains("Средний интервал позиций") == true, report.label)
         print("Bastion simulator render sample", captureName, row ?? "missing")
     }
 

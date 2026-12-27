@@ -774,6 +774,7 @@ struct MotionFrames {
         var length: TimeInterval = 0
         var beforeRender: TimeInterval?
         var beforeUpdate: TimeInterval?
+        var interpolating: TimeInterval?
         var updating: TimeInterval? {
             guard let beforeRender, let beforeUpdate else { return nil }
             return beforeRender - beforeUpdate
@@ -783,6 +784,7 @@ struct MotionFrames {
 
     struct Sample {
         var frames = 0
+        var intervals = 0
         var seconds: TimeInterval = 0
         var peak = Gap()
         var longest: TimeInterval { peak.length }
@@ -790,6 +792,7 @@ struct MotionFrames {
 
         mutating func add(frames count: Int, seconds duration: TimeInterval, gap: Gap) {
             frames += count
+            intervals += 1
             seconds += duration
             if gap.length > peak.length { peak = gap }
         }
@@ -804,8 +807,27 @@ struct MotionFrames {
     private var updateStart: TimeInterval?
     private var peak = Gap()
 
+    // Intersect the wait before updateAtTime with the scheduled movement
+    // of the camera origin. A new packet replaces the previous animation.
+    // Count only time after the last actual draw, never overlapping twice.
+    private var animation: Range<TimeInterval>?
+    private var covered: TimeInterval = 0
+    private var waitCoverage: TimeInterval?
+
+    private func overlap(until end: TimeInterval) -> TimeInterval {
+        guard let lastDraw, let animation else { return 0 }
+        return max(0, min(animation.upperBound, end) - max(animation.lowerBound, lastDraw))
+    }
+
+    mutating func animate(at time: TimeInterval, duration: TimeInterval) {
+        guard previous != nil, time.isFinite, duration.isFinite else { return }
+        covered += overlap(until: time)
+        animation = duration > 0 ? time..<(time + duration) : nil
+    }
+
     mutating func willUpdate(at time: TimeInterval) {
         updateStart = previous != nil && time.isFinite ? time : nil
+        waitCoverage = updateStart.map { covered + overlap(until: $0) }
         renderStart = nil
     }
 
@@ -814,7 +836,7 @@ struct MotionFrames {
     }
 
     mutating func rendered(at time: TimeInterval? = nil) {
-        defer { renderStart = nil; updateStart = nil }
+        defer { renderStart = nil; updateStart = nil; waitCoverage = nil; covered = 0 }
         guard previous != nil else { return }
         pending += 1
         guard let time, time.isFinite else { return }
@@ -825,6 +847,7 @@ struct MotionFrames {
                 peak.beforeRender = renderStart - lastDraw
                 if let updateStart, (lastDraw...renderStart).contains(updateStart) {
                     peak.beforeUpdate = updateStart - lastDraw
+                    peak.interpolating = waitCoverage.map { min($0, updateStart - lastDraw) }
                 }
             }
         }
@@ -834,10 +857,17 @@ struct MotionFrames {
     mutating func pause() {
         pending = 0
         previous = nil
+        clearDraw()
+        peak = Gap()
+    }
+
+    private mutating func clearDraw() {
         lastDraw = nil
         renderStart = nil
         updateStart = nil
-        peak = Gap()
+        animation = nil
+        covered = 0
+        waitCoverage = nil
     }
 
     // The sample identifies duplicates, but the counters span actual
@@ -854,9 +884,7 @@ struct MotionFrames {
             previous = (point, vehicle, sample, now)
         }
         guard let last = previous, last.vehicle == vehicle, sample > last.sample else {
-            lastDraw = nil
-            renderStart = nil
-            updateStart = nil
+            clearDraw()
             return
         }
         let elapsed = now - last.started
@@ -864,9 +892,7 @@ struct MotionFrames {
               abs(point.x - last.point.x) + abs(point.z - last.point.z) > 0.002,
               !SceneMotion.jumped(from: last.point, to: point, vehicle: vehicle != nil,
                                   elapsed: elapsed) else {
-            lastDraw = nil
-            renderStart = nil
-            updateStart = nil
+            clearDraw()
             return
         }
         if vehicle == nil {
@@ -1864,6 +1890,17 @@ struct ControlCycle {
 
 // Keep only the need for a neutral packet. A lost reply must not preserve
 // steering, throttle or a walking direction across a state refresh.
+// Single-flight input. Keep the existing spacing on fast links, but
+// count time spent waiting for a move/step reply toward a 130 ms cycle.
+// There is never a backlog to replay after a stall.
+enum MovementPacing {
+    static func delay(start: TimeInterval, end: TimeInterval, driving: Bool) -> TimeInterval {
+        let normal = driving ? 0.080 : 0.090
+        guard start.isFinite, end.isFinite, end >= start else { return normal }
+        return min(normal, max(0.025, 0.130 - (end - start)))
+    }
+}
+
 struct MovementRelease {
     private var source: MovementContext?
     var pending: Bool { source != nil }
@@ -1997,9 +2034,11 @@ struct RoadSpeed {
         // switch to parking steering, or time the next displacement from
         // the last duplicate. The braking horizon still uses poll cadence.
         if distance == 0 {
-            if elapsed <= 0.35, (metresPerSecond ?? 0) > 0 {
+            // Keep the baseline even before the first velocity estimate
+            // and after the displayed speed settles to zero.
+            if elapsed <= 0.35 {
                 positionTime = originTime
-                if elapsed < 0.18 { return }
+                if elapsed < 0.18, (metresPerSecond ?? 0) > 0 { return }
             }
             metresPerSecond = 0
             return
@@ -2022,20 +2061,21 @@ struct RoadSpeed {
                      contact: (RoadPath) -> Double?) -> (steer: Double, pedal: Double) {
         var steer = RoadPath.steering(raw, speed: metresPerSecond)
         var speed = metresPerSecond
-        if let signed = rollingSpeed, signed * pedal <= 0 {
-            // Peace still applies steering while slowing in the old gear.
-            // Straighten only if the existing sweep would make contact
-            // before stopping and the straight escape is clear.
+        // Peace keeps turning in the current gear until the car stops.
+        // Confirm both paths with braking timing, including moving obstacles.
+        func clearEscape(_ signed: Double) -> Bool {
             let gear = signed < 0 ? -1.0 : 1.0
-            if steer != 0,
-               let turn = RoadPath(car, pedal: gear, steer: steer, speed: abs(signed),
-                                   movingTraffic: movingTraffic, footprint: footprint, braking: true),
-               contact(turn) != nil,
-               let straight = RoadPath(car, pedal: gear, speed: abs(signed),
-                                       movingTraffic: movingTraffic, footprint: footprint, braking: true),
-               contact(straight) == nil {
-                steer = 0
-            }
+            guard steer != 0,
+                  let turn = RoadPath(car, pedal: gear, steer: steer, speed: abs(signed),
+                                      movingTraffic: movingTraffic, footprint: footprint, braking: true),
+                  contact(turn) != nil,
+                  let straight = RoadPath(car, pedal: gear, speed: abs(signed),
+                                          movingTraffic: movingTraffic, footprint: footprint, braking: true)
+            else { return false }
+            return contact(straight) == nil
+        }
+        if let signed = rollingSpeed, signed * pedal <= 0 {
+            if clearEscape(signed) { steer = 0 }
             // A request in the opposite direction starts from rest.
             speed = 0
         }
@@ -2043,6 +2083,12 @@ struct RoadSpeed {
                                   steer: steer, speed: speed, movingTraffic: movingTraffic,
                                   footprint: footprint) else { return (steer, 0) }
         guard let gap = contact(path) else { return (steer, pedal) }
+        // Limiting a held pedal cannot prevent a turn into a nearby
+        // obstacle if even maximum deceleration leaves the arc occupied.
+        if let signed = rollingSpeed, signed * pedal > 0,
+           gap <= signed * signed / 28, clearEscape(signed) {
+            return (0, 0)
+        }
         return (steer, path.limitedPedal(pedal, gap: gap))
     }
 }
@@ -2077,9 +2123,9 @@ struct RoadTraffic {
                 // position. Keep the last distinct timestamp only briefly.
                 if time <= previous.expires {
                     self = previous
-                } else if previous.expires > 0 && elapsed <= 0.35 {
-                    // Stop projecting without making the next distinct
-                    // displacement look like it occurred in just one poll.
+                } else if elapsed <= 0.35 {
+                    // Even a new track can repeat before the first move.
+                    // Keep the baseline, without projecting an idle actor.
                     self = previous
                     velocity = .zero
                 }

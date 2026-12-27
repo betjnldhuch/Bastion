@@ -120,6 +120,8 @@ final class RoleplaySession: ObservableObject {
     // The real drive loop and map probes decide which pedal value to send.
     private var roadTestPedal = 0.0
     private var roadTestSpeed = 0.0
+    private var roadTestTime: TimeInterval?
+    private var roadTestElapsed: TimeInterval = 0
     private var roadTestLimited = false
 
     private func stationDriveReply(_ command: DriveRequest) -> WorldSnapshot? {
@@ -135,17 +137,27 @@ final class RoleplaySession: ObservableObject {
               command.action == "step", command.sequence == state.sequence + 1,
               command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
         var x = vehicle.x
-        for _ in 0..<12 {
-            let target = roadTestPedal * 20
-            let change = (target < roadTestSpeed ? 14.0 : 6.0) * 0.02
+        // Integrate the previous input for the actual time between
+        // commands, instead of assuming exactly twelve ticks per packet.
+        let now = ProcessInfo.processInfo.systemUptime
+        let elapsed = max(0, now - (roadTestTime ?? now))
+        roadTestElapsed += elapsed
+        roadTestTime = now
+        var t = 0.0
+        while t < elapsed {
+            let dt = min(0.02, elapsed - t)
+            let target = t < 0.38 ? roadTestPedal * 20 : 0
+            let change = (target < roadTestSpeed ? 14.0 : 6.0) * dt
             roadTestSpeed += min(change, max(-change, target - roadTestSpeed))
-            x += roadTestSpeed * 0.02
+            x += roadTestSpeed * dt
+            if t >= 0.38 && roadTestSpeed == 0 { break }
+            t += dt
         }
         roadTestPedal = command.dy
         if command.dy > 0 && command.dy < 0.9 { roadTestLimited = true }
         cars[0]["x"] = x
         peers[0]["x"] = vehicle.x // Both riders trail the car by one reply.
-        let step = Double(command.sequence - 5)
+        let step = roadTestElapsed / 0.24
         peers[1]["x"] = start + 10 + step * 0.26
         if peers.count == 6 {
             // Four pedestrians moving along the sidewalk inside the near field.
@@ -1168,6 +1180,7 @@ struct RoleplayView: View {
                 await sendPendingAction()
             } else if let world = session.state, MovementContext(world).mode == .buttons,
                       let packet = driveInput.packet(playing: inGame) {
+                let start = ProcessInfo.processInfo.systemUptime
                 if !session.busy {
                     let input = drivingInput(packet, world: world, probe: &bumperProbe)
                     if !(await session.drive("step", dx: input.steer, dy: input.pedal)) {
@@ -1175,9 +1188,12 @@ struct RoleplayView: View {
                         driveInput = DriveInput()
                     }
                 }
-                do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
+                if release.pending && !session.busy { continue }
+                let wait = MovementPacing.delay(start: start, end: ProcessInfo.processInfo.systemUptime, driving: true)
+                do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
             } else if inGame, let intent = walkingIntent, let snapshot = session.state,
                       [MovementContext.Mode.walk, .stick].contains(MovementContext(snapshot).mode) {
+                let start = ProcessInfo.processInfo.systemUptime
                 if !session.busy {
                     let ok: Bool
                     if session.state?.vehicleControl?.canControl == true {
@@ -1202,7 +1218,10 @@ struct RoleplayView: View {
                     if !ok { resetControls() }
                 }
                 let walking = session.state?.canMove == true && session.state?.vehicleControl?.canControl != true
-                do { try await Task.sleep(nanoseconds: walking ? 90_000_000 : 300_000_000) } catch { return }
+                if release.pending && !session.busy { continue }
+                let wait = walking ? MovementPacing.delay(start: start, end: ProcessInfo.processInfo.systemUptime,
+                                                          driving: false) : 0.300
+                do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
             } else {
                 if walkingIntent != nil { resetControls() }
                 let interval = session.pollInterval
@@ -3187,6 +3206,13 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
                         observedAt: CACurrentMediaTime())
     }
 
+    func animate(_ view: SCNView, duration: TimeInterval) {
+        let now = CACurrentMediaTime()
+        lock.lock()
+        if owner == ObjectIdentifier(view) { counter.animate(at: now, duration: duration) }
+        lock.unlock()
+    }
+
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
         let now = CACurrentMediaTime()
         lock.lock()
@@ -3224,6 +3250,12 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
                             line += String(format: ". До начала кадра %.1f мс, обновление сцены %.1f мс", wait * 1000, update * 1000)
                         }
                     }
+                }
+                if let moving = sample.peak.interpolating {
+                    line += String(format: ". Из ожидания на интерполяции %.1f мс", moving * 1000)
+                }
+                if sample.intervals > 0 {
+                    line += String(format: ". Средний интервал позиций %.0f мс", sample.seconds * 1000 / Double(sample.intervals))
                 }
                 lines.append(line)
             }
@@ -3311,6 +3343,13 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let driving: Bool
         }
         private var lastCamera: CameraQuery?
+        private struct ViewInput: Equatable {
+            let aspect: Float
+            let gestureHeading, facing: Double?
+            let orbit: CameraOrbit?
+            let zoom: FollowZoom
+        }
+        private var previousInput: ViewInput?
         private var poseGroups: [ObjectIdentifier: [Int: [SCNMorpher]]] = [:]
         let scene = SCNScene()
         let camera = SCNNode()
@@ -3407,6 +3446,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         // The driving test uses the ordinary SCNView delegate. Inspect
         // imported materials once per body without forcing extra draws.
         private var texturedBodies = Set<ObjectIdentifier>()
+        private var roadSwaps = 0
         private var lostPassenger = false
         private var floorCheck: String?
 
@@ -3446,7 +3486,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         }
 
         func roadReport(_ stream: WorldStream) -> String {
-            guard placedModels != nil, let driver = stream.currentCar,
+            guard let placedModels, let driver = stream.currentCar,
                   let car = cars[driver.id], stream.cars.count == 2 else { return "waiting for road" }
             for item in stream.cars {
                 guard renderedModels[.vehicle(item.model)] != nil,
@@ -3477,7 +3517,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                   }) else { return "waiting for passenger and pedestrian" }
             guard rider.point.x == 0, rider.point.z == 0,
                   stream.carPoints[driver.id] == rider.point else { return "radar drifted from car" }
-            if node.simdPosition != car.node.simdPosition || plates[rider.key] != nil ||
+            if placedModels.parent !== worldOrigin || placedModels.simdPosition != .zero ||
+                car.node.parent !== worldOrigin || node.simdPosition != car.node.simdPosition || plates[rider.key] != nil ||
                 plate.parent !== ambulance.node || simd_length(car.node.simdWorldPosition) > 0.01 {
                 lostPassenger = true
             }
@@ -3488,8 +3529,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if floorCheck == nil, let surfaces { floorCheck = compareFloors(surfaces) }
             let walkers = stream.peers.filter { $0.player.vehicleID == nil }
             let supported = walkers.filter { peerGround.sampled($0.key) }.count
-            return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d, %@",
-                          driver.x, plate.simdPosition.y, supported, walkers.count, floorCheck ?? "no floors")
+            return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d, swaps=%d, %@",
+                          driver.x, plate.simdPosition.y, supported, walkers.count, roadSwaps, floorCheck ?? "no floors")
         }
 
         // Read the actual imported mesh after cloning, joints, axis conversion
@@ -3550,6 +3591,17 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
             let observer = stream.observer(in: world)
             let newSnapshot = cadence.last != stream.sampledAt
+            let selected = (region?.drawn ?? 0) > 0 ? region?.node : nil
+            let regionChanged = placedModels !== selected
+            let swapping = regionChanged && selected != nil && placedModels != nil
+            let inputs = ViewInput(aspect: aspect, gestureHeading: gestureHeading, facing: facing,
+                                   orbit: orbit, zoom: zoom)
+            // Busy flags and HUD changes invalidate SwiftUI while an action
+            // is in flight. Leave active SceneKit transactions untouched.
+            let newContent = newSnapshot || regionChanged || renderedModels.count != models.count ||
+                models.contains { renderedModels[$0.key] !== $0.value }
+            guard newContent || previousInput != inputs else { return }
+            previousInput = inputs
             if newSnapshot {
                 SCNTransaction.begin()
                 SCNTransaction.disableActions = true
@@ -3565,16 +3617,22 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 grid.simdPosition = SceneMotion.gridCenter(x: observer.x, y: observer.y)
                 SCNTransaction.commit()
             }
-            let selected = (region?.drawn ?? 0) > 0 ? region?.node : nil
-            let regionChanged = placedModels !== selected
             if regionChanged {
+                #if DEBUG && targetEnvironment(simulator)
+                if swapping { roadSwaps += 1 }
+                #endif
                 placedModels?.removeFromParentNode()
                 placedModels = selected
                 surfaces = selected.flatMap { node in
                     if let floors, floors.region === node { return floors }
                     return MapFloors(node)
                 }
-                if let selected { scene.rootNode.addChildNode(selected) }
+                // Inherit exactly the same in-flight interpolation as cars,
+                // pedestrians and markers, even on a mid-packet region swap.
+                if let selected {
+                    selected.simdPosition = .zero
+                    worldOrigin.addChildNode(selected)
+                }
             }
             let sceneChanged = previousInterior != world.interior || previousWorld != world.virtualWorld
             let riding = world.vehicleControl?.vehicleID != nil
@@ -3598,11 +3656,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
             } else { renderZ = observer.z }
             let origin = -SceneMotion.position(x: observer.x, y: observer.y, z: renderZ)
-            let refresh = newSnapshot || teleported || regionChanged ||
-                renderedModels.count != models.count || models.contains { renderedModels[$0.key] !== $0.value }
+            let refresh = newContent || teleported
             let rideInterval = riding && moved ? cadence.rideInterval(at: stream.sampledAt) : nil
             cadence.observe(stream.sampledAt, reset: teleported, moved: moved)
-            let motion = SceneMotion(originMoved: moved, reset: teleported || regionChanged,
+            let motion = SceneMotion(originMoved: moved, reset: teleported || (regionChanged && !swapping),
                                      interval: cadence.interval, riding: riding, rideInterval: rideInterval)
             previousWorld = world.virtualWorld
             previousInterior = world.interior
@@ -3612,19 +3669,25 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             SCNTransaction.begin()
             SCNTransaction.animationTimingFunction = linearMotion
             SCNTransaction.animationDuration = motion.mapDuration
-            if moved || motion.reset {
-                placedModels?.simdPosition = origin
+            if moved || motion.reset || (swapping && worldOrigin.simdPosition != origin) {
                 worldOrigin.simdPosition = origin
                 gridOrigin.simdPosition = SIMD3(origin.x, -0.9, origin.z)
             }
-            map.isHidden = placedModels != nil || !world.usesOutdoorMap || map.geometry == nil
-            grid.isHidden = placedModels != nil || !map.isHidden
-            if !map.isHidden { map.position = SCNVector3(Float(-observer.x), -0.97, Float(observer.y)) }
+            let hideMap = placedModels != nil || !world.usesOutdoorMap || map.geometry == nil
+            let hideGrid = placedModels != nil || !hideMap
+            if !hideMap && (moved || motion.reset || map.isHidden) {
+                map.simdPosition = SIMD3(origin.x, -0.97, origin.z)
+            }
+            if map.isHidden != hideMap { map.isHidden = hideMap }
+            if grid.isHidden != hideGrid { grid.isHidden = hideGrid }
             let ownYaw = PlayerOrientation.radians(world.heading) ?? PlayerOrientation.yaw(of: own)
             // Rotate the visual only. Keep the camera and position independent.
             if facing != nil { SCNTransaction.animationDuration = 0.075 }
             PlayerOrientation.turn(own, to: PlayerOrientation.radians(facing) ?? ownYaw)
             SCNTransaction.commit()
+            if (moved || motion.reset), let view = support.view {
+                WorldFrameMeter.shared.animate(view, duration: motion.mapDuration)
+            }
             let streamedIDs = stream.carIDs
             let driving = world.vehicleControl?.vehicleID.map { streamedIDs.contains($0) } ?? false
             var cameraChanged = false
