@@ -226,7 +226,7 @@ final class LauncherUITests: XCTestCase {
         }
         XCTAssertFalse(app.descendants(matching: .any)["onlineRegionLoading"].exists)
         var originalViewport: String?
-        func check(_ name: String) {
+        func check(_ name: String, yaw: Float? = nil, minimumBack: Float = 0) {
             // Require a fresh render after each gesture, not a cached accessibility value.
             let prior = scene.value as? String ?? ""
             let predicate = NSPredicate(format: "(value BEGINSWITH %@ AND value != %@) OR value BEGINSWITH %@ OR value BEGINSWITH %@",
@@ -249,14 +249,32 @@ final class LauncherUITests: XCTestCase {
             add(log)
             XCTAssertEqual(result, .completed, report)
             XCTAssertTrue(report.hasPrefix("station: 3 upright, level camera frames="), report)
+            if let yaw {
+                func measure(_ key: String) -> Float? {
+                    guard let field = report.split(separator: " ").first(where: { $0.hasPrefix(key) }) else { return nil }
+                    return Float(field.dropFirst(key.count))
+                }
+                guard let actual = measure("yaw="), let back = measure("back="),
+                      actual.isFinite, back.isFinite else { return XCTFail(report) }
+                XCTAssertEqual(actual, yaw, accuracy: yaw == 0 ? 0.1 : 6, report)
+                XCTAssertGreaterThan(back, minimumBack, report)
+            }
         }
-        check("station-skins")
+        guard settled(scene, in: app, landscape: false) else {
+            capture("station-unsettled")
+            return XCTFail("Область камеры не готова для жеста \(scene.frame), экран \(app.frame)")
+        }
+        check("station-skins", yaw: 0, minimumBack: 2)
+        let turnedYaw = -Float(scene.frame.width) * 0.44 * 0.28
         let start = scene.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.40))
         let end = scene.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.55))
         start.press(forDuration: 0.1, thenDragTo: end)
         let reset = app.buttons["resetFollowCamera"]
-        guard reset.waitForExistence(timeout: 5) else { return XCTFail("Камера не повернулась") }
-        check("station-turned")
+        guard reset.waitForExistence(timeout: 5) else {
+            capture("station-swipe-failure")
+            return XCTFail("Нет возврата камеры после свайпа \(scene.frame), экран \(app.frame), \(scene.value as? String ?? "нет кадра")")
+        }
+        check("station-turned", yaw: turnedYaw, minimumBack: 2.5)
         app.buttons["onlineChat"].tap()
         guard app.textFields["chatInput"].waitForExistence(timeout: 8) else { return XCTFail("Не открыт чат") }
         XCTAssertFalse(app.buttons["onlineMenu"].exists)
@@ -335,10 +353,10 @@ final class LauncherUITests: XCTestCase {
         resume.tap()
         XCTAssertFalse(span.exists)
         XCTAssertTrue(reset.waitForExistence(timeout: 6))
-        check("station-skins-after-map")
+        check("station-skins-after-map", yaw: turnedYaw, minimumBack: 2.5)
         reset.tap()
         XCTAssertFalse(reset.exists)
-        check("station-reset")
+        check("station-reset", yaw: 0, minimumBack: 2)
 
         let stick = app.descendants(matching: .any)["onlineStick"]
         guard stick.waitForExistence(timeout: 8), stick.isHittable else {

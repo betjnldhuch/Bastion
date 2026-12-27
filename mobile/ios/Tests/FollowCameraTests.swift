@@ -21,12 +21,24 @@ final class FollowCameraTests: XCTestCase {
             XCTAssertGreaterThan(close, driving ? 3.8 : 2.15)
             XCTAssertLessThan(close, start.radius(driving: driving))
             let arm = FollowCameraOffset(back: far, up: 0)
-            XCTAssertEqual(arm.resolved(driving: driving) { _ in 5 }.distance, 4.75, accuracy: 0.001)
+            XCTAssertEqual(arm.resolved(driving: driving) { _ in .init(5) }.distance, 4.75, accuracy: 0.001)
             XCTAssertEqual(arm.resolved(driving: driving) { _ in nil }.distance, far, accuracy: 0.001)
         }
     }
 
     #if DEBUG
+    func testRenderedHeadingAndDistanceIgnoreHeightAndReturnToZeroYaw() {
+        var sample = CameraRollSamples()
+        sample.recordPose(right: SIMD4(0, 0, 1, 0), up: SIMD4(0, 1, 0, 0), position: SIMD4(-3.8, 1, 0, 1))
+        XCTAssertEqual(sample.yawDegrees, -90, accuracy: 0.001)
+        XCTAssertEqual(sample.horizontalDistance, 3.8, accuracy: 0.001)
+        sample.recordPose(right: SIMD4(1, 0, 0, 0), up: SIMD4(0, 1, 0, 0), position: SIMD4(0, 2, 2.58, 1))
+        XCTAssertEqual(sample.yawDegrees, 0, accuracy: 0.001)
+        XCTAssertEqual(sample.horizontalDistance, 2.58, accuracy: 0.001)
+        XCTAssertEqual(sample.count, 2)
+        XCTAssertNil(sample.firstFailure)
+    }
+
     func testSingleRolledFrameStaysVisibleAfterCameraReturnsToLevel() {
         var trace = CameraRollSamples()
         for _ in 0..<20 { trace.record(rightY: 0, upY: 1) }
@@ -110,7 +122,7 @@ final class FollowCameraTests: XCTestCase {
     func testOpenSpaceAndDistantWallNeedOneRay() {
         var calls = 0
         XCTAssertEqual(desired.resolved(driving: false) { _ in calls += 1; return nil }, desired)
-        let wall = desired.resolved(driving: false) { _ in calls += 1; return 3.5 }
+        let wall = desired.resolved(driving: false) { _ in calls += 1; return .init(3.5) }
         XCTAssertEqual(calls, 2)
         XCTAssertEqual(wall.distance, 3.25, accuracy: 0.001)
         XCTAssertEqual(wall.back / wall.up, desired.back / desired.up, accuracy: 0.001)
@@ -122,7 +134,7 @@ final class FollowCameraTests: XCTestCase {
                 var calls = 0
                 let result = desired.resolved(driving: driving) { ray in
                     calls += 1
-                    return ray.back > wall ? ray.distance * wall / ray.back : nil
+                    return ray.back > wall ? .init(ray.distance * wall / ray.back) : nil
                 }
                 XCTAssertEqual(calls, 2)
                 XCTAssertLessThan(result.back, wall)
@@ -132,10 +144,65 @@ final class FollowCameraTests: XCTestCase {
         }
     }
 
+    func testStationCanopyKeepsZoomAndYawOnFirstSwipe() {
+        let orbit = CameraOrbit(heading: 0).dragged(right: 390 * 0.44, down: 844 * 0.15)
+        XCTAssertEqual(orbit.heading, -48.048, accuracy: 0.001)
+        let pitch = Float(orbit.elevation) * .pi / 180
+        let ceiling: Float = 0.80893
+        for normalY: Float in [-1, 1] {
+            for driving in [false, true] {
+                for scale in [0.6, 1.0, 1.75] {
+                    let radius = FollowZoom().pinched(scale).radius(driving: driving)
+                    let ray = FollowCameraOffset(back: radius * cos(pitch), up: radius * sin(pitch))
+                    var calls = 0
+                    let resolved = ray.resolved(driving: driving) { sample in
+                        calls += 1
+                        guard sample.up >= ceiling else { return nil }
+                        return .init(ceiling * sample.distance / sample.up, normalY: normalY)
+                    }
+                    XCTAssertEqual(calls, 2)
+                    XCTAssertEqual(resolved.focusHeight, ray.focusHeight)
+                    XCTAssertEqual(resolved.distance, radius, accuracy: 0.001)
+                    XCTAssertEqual(resolved.up, ceiling - 0.25, accuracy: 0.001)
+                    let yaw = Float(orbit.heading) * .pi / 180
+                    let frame = LevelCameraFrame(yaw: yaw, arm: resolved)
+                    XCTAssertEqual(atan2(frame.backward.x, frame.backward.z), yaw, accuracy: 0.001)
+                    XCTAssertEqual(frame.right.y, 0)
+                    XCTAssertEqual(ray.resolved(driving: driving) { _ in nil }, ray)
+                }
+            }
+        }
+    }
+
+    func testCanopyStillChecksWallBehindPlayerAndKeepsLongerClearView() {
+        let arm = FollowCameraOffset(back: 3, up: 2)
+        for wall: Float in [1.4, 2.8, 4] {
+            var calls = 0
+            let result = arm.resolved(driving: false) { ray in
+                calls += 1
+                let top = Float(0.8) / ray.up
+                let side = wall / ray.back
+                if min(top, side) > 1 { return nil }
+                return .init(ray.distance * min(top, side), normalY: top < side ? -1 : 0)
+            }
+            XCTAssertEqual(calls, 2)
+            XCTAssertLessThan(result.back, wall)
+            XCTAssertLessThan(result.up, 0.8)
+            XCTAssertGreaterThanOrEqual(result.distance, arm.distance * 0.4 - 0.251)
+            if wall == 1.4 {
+                XCTAssertEqual(result.distance, arm.distance * 0.4 - 0.25, accuracy: 0.001)
+            } else if wall == 2.8 {
+                XCTAssertGreaterThan(result.back, 2.5)
+            } else {
+                XCTAssertEqual(result.distance, arm.distance, accuracy: 0.001)
+            }
+        }
+    }
+
     func testLowRoofAndWallConstrainBothSegments() {
         let result = desired.resolved(driving: false) { ray in
             let ratio = min(Float(0.4) / ray.back, Float(0.9) / ray.up)
-            return ratio < 1 ? ratio * ray.distance : nil
+            return ratio < 1 ? .init(ratio * ray.distance) : nil
         }
         XCTAssertLessThan(result.back, 0.4)
         XCTAssertLessThan(result.up, 0.9)
@@ -147,7 +214,7 @@ final class FollowCameraTests: XCTestCase {
             var heights = [Float]()
             let result = desired.resolved(driving: driving) { ray in
                 heights.append(ray.focusHeight)
-                return ray.focusHeight == 0 ? 1.8 : 0.4
+                return .init(ray.focusHeight == 0 ? 1.8 : 0.4)
             }
             XCTAssertEqual(heights, [0.5, 0.5, 0])
             XCTAssertEqual(result.focusHeight, 0)
@@ -157,7 +224,7 @@ final class FollowCameraTests: XCTestCase {
     }
 
     func testLowerObstacleDoesNotForceCameraCloser() {
-        let result = desired.resolved(driving: false) { $0.focusHeight == 0 ? 0.1 : 0.4 }
+        let result = desired.resolved(driving: false) { .init($0.focusHeight == 0 ? 0.1 : 0.4) }
         XCTAssertEqual(result.focusHeight, 0.5)
         XCTAssertEqual(result.distance, 0.2, accuracy: 0.001)
     }
@@ -166,7 +233,7 @@ final class FollowCameraTests: XCTestCase {
         var calls = 0
         let result = desired.resolved(driving: false) { _ in
             calls += 1
-            return calls == 1 ? 1.8 : 0.5
+            return .init(calls == 1 ? 1.8 : 0.5)
         }
         XCTAssertEqual(result.distance, 1.55, accuracy: 0.001)
     }

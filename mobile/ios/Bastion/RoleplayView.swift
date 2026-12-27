@@ -1439,15 +1439,26 @@ struct RoleplayView: View {
         }
     }
 
+    private var canPanCamera: Bool {
+        followCamera && inGame && !loadingRegion && phase == .active && !pinchTookOver && pinchScale == 1
+    }
+
     private func cameraPan(_ viewID: UUID) -> some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
-                guard session.viewID == viewID, followCamera, !pinchTookOver, pinchScale == 1, inGame else { return }
+                guard session.viewID == viewID, canPanCamera else { return }
                 let initial = dragStart ?? orbit ?? CameraOrbit(heading: gestureHeading ?? session.stream.currentCar?.angle ?? session.state?.heading ?? 0)
                 dragStart = initial
                 orbit = initial.dragged(right: Double(value.translation.width), down: Double(value.translation.height))
             }
-            .onEnded { _ in if session.viewID == viewID { dragStart = nil } }
+            .onEnded { value in
+                guard session.viewID == viewID else { return }
+                defer { dragStart = nil }
+                // A fast swipe can finish beyond its last onChanged sample.
+                // Its translation is absolute from the start, not an extra delta.
+                guard let initial = dragStart, canPanCamera else { return }
+                orbit = initial.dragged(right: Double(value.translation.width), down: Double(value.translation.height))
+            }
     }
 
     private func cameraPinch(_ viewID: UUID) -> some Gesture {
@@ -1484,6 +1495,7 @@ struct RoleplayView: View {
                                 facing: followCamera && world.vehicleControl?.vehicleID == nil ? walkingIntent?.facingDegrees : nil,
                                 orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
                                 region: localMap.visibleRegion(for: world), floors: localMap.floors, models: localMap.models)
+                .contentShape(Rectangle())
                 .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
                     .updating($cameraGestureActive) { _, active, _ in active = true },
                     including: followCamera ? .all : .subviews)
@@ -3121,7 +3133,7 @@ private final class StationCameraMonitor: NSObject, SCNSceneRendererDelegate {
             return SIMD3(up.x, up.y, up.z)
         }
         lock.lock()
-        samples.record(rightY: pose.columns.0.y, upY: pose.columns.1.y)
+        samples.recordPose(right: pose.columns.0, up: pose.columns.1, position: pose.columns.3)
         samples.recordSkins(axes)
         lock.unlock()
     }
@@ -3159,7 +3171,7 @@ private final class StationCameraView: SCNView {
             guard super.accessibilityValue == "station: 3 upright" else { return super.accessibilityValue }
             guard window != nil, let sample = monitor?.snapshot,
                   sample.count >= firstFrame + 3 else { return "waiting for rendered frames" }
-            let details = "frames=\(sample.count) peak=\(sample.peak) undefined=\(sample.undefinedCount) skins=\(sample.skinFrames) view=\(instance)"
+            let details = "frames=\(sample.count) peak=\(sample.peak) undefined=\(sample.undefinedCount) skins=\(sample.skinFrames) yaw=\(sample.yawDegrees) back=\(sample.horizontalDistance) view=\(instance)"
             if let frame = sample.firstSkinFailure { return "skin failure at frame \(frame) \(details)" }
             guard sample.skinFrames >= firstSkinFrame + 3 else { return "waiting for rendered skins" }
             if let frame = sample.firstFailure { return "camera failure at frame \(frame) \(details)" }
@@ -3609,7 +3621,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         }
         #endif
 
-        private func cameraContact(from focus: SCNVector3, to desired: SCNVector3) -> Float? {
+        private func cameraContact(from focus: SCNVector3, to desired: SCNVector3) -> FollowCameraOffset.Contact? {
             guard let geometry = placedModels else { return nil }
             let start = geometry.convertPosition(focus, from: scene.rootNode)
             let end = geometry.convertPosition(desired, from: scene.rootNode)
@@ -3621,7 +3633,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 return nil
             }
             let contact = hit.worldCoordinates
-            return simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
+            let distance = simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
+            return .init(distance, normalY: hit.worldNormal.y)
         }
 
         func update(_ world: WorldSnapshot, support: FreeCameraView, stream: WorldStream, aspect: Float, gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, floors: MapFloors?, models: [StreamedModel: SCNNode]) {

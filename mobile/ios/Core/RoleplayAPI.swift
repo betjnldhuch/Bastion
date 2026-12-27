@@ -3138,7 +3138,17 @@ struct FollowCameraOffset: Equatable {
 
     var distance: Float { hypot(back, up) }
 
-    func resolved(driving: Bool, contact: (Self) -> Float?) -> Self {
+    struct Contact {
+        let distance: Float
+        let normalY: Float
+
+        init(_ distance: Float, normalY: Float = 0) {
+            self.distance = distance
+            self.normalY = normalY
+        }
+    }
+
+    func resolved(driving: Bool, contact: (Self) -> Contact?) -> Self {
         func clipped(_ ray: Self, hit: Float) -> Self {
             let length = ray.distance
             let clearance = min(0.25, hit * 0.5)
@@ -3146,25 +3156,35 @@ struct FollowCameraOffset: Equatable {
             return Self(back: ray.back * ratio, up: ray.up * ratio, focusHeight: ray.focusHeight)
         }
         guard distance.isFinite, distance > 0, let hit = contact(self),
-              hit.isFinite, hit >= 0 else { return self }
-        let direct = clipped(self, hit: hit)
+              hit.distance.isFinite, hit.distance >= 0 else { return self }
+        let direct = clipped(self, hit: hit.distance)
         let minimum: Float = driving ? 3.8 : 2.15
-        guard direct.distance < minimum else { return direct }
-        // Lift progressively as the wall gets closer. A small horizontal
-        // component keeps look-at orientation well-defined against a wall.
-        let lift = sqrt(max(0, minimum * minimum - direct.distance * direct.distance))
-        let higher = Self(back: max(0.01, direct.back), up: hypot(direct.up, lift), focusHeight: focusHeight)
-        guard let overhead = contact(higher) else { return higher }
-        guard overhead.isFinite, overhead >= 0 else { return direct }
-        let limited = clipped(higher, hit: overhead)
+        let alternate: Self
+        if up > 0, hit.normalY.isFinite, abs(hit.normalY) >= 0.8 {
+            // Both sides of a canopy can be hit. Keep the requested radius
+            // and yaw under its underside, then test for a wall in that path.
+            let ceiling = up * min(1, hit.distance / distance)
+            let rise = ceiling - min(0.25, ceiling * 0.5)
+            alternate = Self(back: sqrt(max(0, distance * distance - rise * rise)),
+                             up: rise, focusHeight: focusHeight)
+        } else {
+            guard direct.distance < minimum else { return direct }
+            // Lift progressively as the wall gets closer. A small horizontal
+            // component keeps look-at orientation well-defined against a wall.
+            let lift = sqrt(max(0, minimum * minimum - direct.distance * direct.distance))
+            alternate = Self(back: max(0.01, direct.back), up: hypot(direct.up, lift), focusHeight: focusHeight)
+        }
+        guard let second = contact(alternate) else { return alternate }
+        guard second.distance.isFinite, second.distance >= 0 else { return direct }
+        let limited = clipped(alternate, hit: second.distance)
         let best = limited.distance > direct.distance ? limited : direct
         // A prop may surround the shoulder point. Only try a level view
         // from the player origin when both previous rays end inside the body.
         guard best.distance < 0.5 else { return best }
         let level = Self(back: minimum, up: 0, focusHeight: 0)
         guard let obstacle = contact(level) else { return level }
-        guard obstacle.isFinite, obstacle >= 0 else { return best }
-        let lower = clipped(level, hit: obstacle)
+        guard obstacle.distance.isFinite, obstacle.distance >= 0 else { return best }
+        let lower = clipped(level, hit: obstacle.distance)
         return lower.distance > best.distance ? lower : best
     }
 }
@@ -3196,6 +3216,8 @@ struct LevelCameraFrame {
 
 #if DEBUG
 struct CameraRollSamples {
+    private(set) var yawDegrees: Float = 0
+    private(set) var horizontalDistance: Float = 0
     private(set) var count = 0
     private(set) var peak: Float = 0
     private(set) var firstFailure: Int?
@@ -3215,6 +3237,13 @@ struct CameraRollSamples {
                 return
             }
         }
+    }
+
+    // Measure the presented transform. The observed actor stays at x=z=0.
+    mutating func recordPose(right: SIMD4<Float>, up: SIMD4<Float>, position: SIMD4<Float>) {
+        yawDegrees = atan2(-right.z, right.x) * 180 / .pi
+        horizontalDistance = hypot(position.x, position.z)
+        record(rightY: right.y, upY: up.y)
     }
 
     mutating func record(rightY: Float, upY: Float) {
