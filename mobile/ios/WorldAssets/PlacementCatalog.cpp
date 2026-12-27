@@ -311,8 +311,9 @@ const Asset* Catalog::texture(const std::string& dictionary, const std::string& 
 }
 const Asset* Catalog::databaseTexture(const std::string& dictionary, const std::string& name) const {
     if (auto exact=texture("texdb",name)) return exact;
-    // Two SF station materials have no exact DXT entry in the mobile cache.
-    // Keep substitutes local to those dictionaries and prefer any installed original.
+    // Keep substitutions local to the requesting dictionary. The full
+    // mobile interior atlas has the numbered variant of the LS canopy.
+    if (dictionary=="canopy" && name=="kb_canopy128") return texture("texdb","kb_canopy128_2");
     if (dictionary=="docklight" && name=="striplights02") return texture("texdb","striplight01_128");
     if (dictionary=="wastebin" && name=="bumpplat64") return texture("texdb","alumplat64");
     return nullptr;

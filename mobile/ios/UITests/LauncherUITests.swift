@@ -508,6 +508,8 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(finish.contains(boundary ? "swaps=1," : "swaps=0,"), finish)
         XCTAssertNotEqual(start, finish)
         XCTAssertTrue(start?.contains("shared=0/") == true, start ?? "missing first region")
+        XCTAssertTrue(start?.hasSuffix("missing=0") == true, start ?? "missing first region")
+        XCTAssertTrue(finish.hasSuffix("missing=0"), finish)
         if boundary {
             // Compare the loaded placements AND the missing-material count
             // against the cold load of this exact destination cell.
