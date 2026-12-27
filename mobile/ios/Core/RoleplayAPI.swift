@@ -946,6 +946,7 @@ struct ActorMotion {
     private(set) var position = SIMD3<Float>.zero
     private(set) var duration: TimeInterval = 0
     private(set) var jumped = false
+    private(set) var poseChanged = false
     private var changedAt: TimeInterval?
     private var lastHeading: Float?
     // Heading-only updates must not discard an unfinished translation.
@@ -966,6 +967,7 @@ struct ActorMotion {
         let reset = scene.reset || first || jumped || elapsed < 0
         let moved = target != position
         let needsPose = reset || moved || heading != lastHeading
+        poseChanged = needsPose
         let delta = SIMD2(target.x - position.x, target.z - position.z)
         lastHeading = heading
         let horizontal = delta != .zero
@@ -3418,6 +3420,29 @@ enum PlayerRig {
 
 enum PlayerOrientation {
     #if canImport(SceneKit)
+    // Players share a vehicle's presentation transform, including during
+    // a turn. Only the body child animates relative to it at the door.
+    // The returned yaw is in world space for the door displacement.
+    static func bindPeer(_ node: SCNNode, world: SCNNode, vehicle: SCNNode?,
+                         target: SIMD3<Float>, heading: Float?) -> (changed: Bool, yaw: Float) {
+        let parent = vehicle ?? world
+        guard node.parent !== parent else {
+            return (false, heading ?? (yaw(of: node) + (vehicle.map { yaw(of: $0) } ?? 0)))
+        }
+        let facing = heading ?? (yaw(of: node) + (node.parent.map { yaw(of: $0) } ?? 0))
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        // A previous walk interpolation uses a different coordinate space.
+        // Do not remove the rig or any actions on its visual child.
+        node.removeAllAnimations()
+        node.removeFromParentNode()
+        parent.addChildNode(node)
+        node.simdPosition = vehicle == nil ? target : .zero
+        turn(node, to: facing - (vehicle.map { yaw(of: $0) } ?? 0))
+        SCNTransaction.commit()
+        return (true, facing)
+    }
+
     // Only the parent rotates in world space. Keep the imported child rig intact.
     static func yaw(of node: SCNNode) -> Float {
         let back = node.simdOrientation.act(SIMD3<Float>(0, 0, 1))

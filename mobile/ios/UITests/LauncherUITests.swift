@@ -1341,19 +1341,26 @@ final class LauncherUITests: XCTestCase {
     }
 
     private func checkDriveReport(_ app: XCUIApplication, captureName: String) {
-        app.buttons["onlineMenu"].tap()
-        let leave = app.buttons["disconnectOnline"]
-        guard waitForTap(leave) else { return XCTFail("Нет выхода в лаунчер") }
-        leave.tap()
-        let confirm = app.alerts["Выйти в лаунчер?"].buttons["Отключиться"]
-        guard waitForTap(confirm) else { return XCTFail("Нет подтверждения выхода") }
-        confirm.tap()
-        let settings = app.buttons["openSettings"]
-        guard settled(settings, in: app, landscape: false, timeout: 45) else {
-            capture(captureName + "-launcher-failure")
-            return XCTFail("После выхода из машины настройки лаунчера недоступны")
+        // The first accessibility query after a drive can take several
+        // seconds per property. Wait for the alert and dismissal as separate
+        // transitions. Never tap by coordinates or skip the confirmation.
+        func tapAfterTransition(_ button: XCUIElement, _ step: String) -> Bool {
+            guard settled(button, in: app, landscape: false, timeout: 45) else {
+                capture(captureName + "-" + step + "-failure")
+                return false
+            }
+            button.tap()
+            return true
         }
-        settings.tap()
+        guard tapAfterTransition(app.buttons["onlineMenu"], "menu") else {
+            return XCTFail("Не открывается меню после поездки")
+        }
+        let leave = app.buttons["disconnectOnline"]
+        guard tapAfterTransition(leave, "leave") else { return XCTFail("Нет выхода в лаунчер") }
+        let confirm = app.alerts["Выйти в лаунчер?"].buttons["Отключиться"]
+        guard tapAfterTransition(confirm, "confirm") else { return XCTFail("Нет подтверждения выхода") }
+        let settings = app.buttons["openSettings"]
+        guard tapAfterTransition(settings, "launcher") else { return XCTFail("Не вернулись в лаунчер") }
         let diagnostics = app.buttons["openDiagnostics"]
         guard diagnostics.waitForExistence(timeout: 10) else { return XCTFail("Нет диагностики") }
         for _ in 0..<4 where !diagnostics.isHittable { app.swipeUp() }

@@ -1456,6 +1456,50 @@ final class InteractionTests: XCTestCase {
     }
 
     #if canImport(SceneKit)
+    func testPassengerInheritsMotionAndDetachesWithoutLosingTheRigOrHeading() {
+        let world = SCNNode(), rider = SCNNode(), body = SCNNode()
+        let a = SCNNode(), b = SCNNode()
+        world.addChildNode(a)
+        world.addChildNode(b)
+        rider.addChildNode(body)
+        world.simdPosition = SIMD3(-1743, -13.58, -1862)
+        a.simdPosition = SIMD3(1743, 13.58, 1862)
+        b.simdPosition = SIMD3(1748, 14, 1859)
+        PlayerOrientation.turn(a, to: .pi / 2)
+        PlayerOrientation.turn(b, to: -.pi / 2)
+        let foot = SIMD3<Float>(1744, 13.58, 1862)
+        func bind(_ car: SCNNode?, heading: Float? = nil) -> (changed: Bool, yaw: Float) {
+            PlayerOrientation.bindPeer(rider, world: world, vehicle: car, target: foot, heading: heading)
+        }
+        XCTAssertTrue(bind(nil, heading: 0).changed)
+        XCTAssertEqual(rider.simdPosition, foot)
+        XCTAssertTrue(bind(a).changed)
+        XCTAssertTrue(rider.parent === a)
+        XCTAssertEqual(rider.simdPosition, .zero)
+        XCTAssertEqual(PlayerOrientation.yaw(of: rider), -.pi / 2, accuracy: 1e-5)
+        for frame in 1...120 {
+            a.simdPosition.x += 0.125
+            a.simdPosition.y += 0.001
+            world.simdPosition.x -= 0.125
+            PlayerOrientation.turn(a, to: .pi / 2 + Float(frame) * .pi / 240)
+            XCTAssertEqual(rider.simdWorldPosition, a.simdWorldPosition)
+        }
+        XCTAssertFalse(bind(a).changed)
+        XCTAssertTrue(bind(b, heading: .pi / 3).changed)
+        XCTAssertTrue(rider.parent === b)
+        XCTAssertEqual(rider.simdWorldPosition, b.simdWorldPosition)
+        let exited = bind(nil)
+        XCTAssertTrue(exited.changed)
+        XCTAssertTrue(rider.parent === world)
+        XCTAssertEqual(rider.simdPosition, foot)
+        XCTAssertEqual(exited.yaw, .pi / 3, accuracy: 1e-5)
+        XCTAssertEqual(PlayerOrientation.yaw(of: rider), .pi / 3, accuracy: 1e-5)
+        b.simdPosition.x += 20
+        XCTAssertFalse(bind(nil).changed)
+        XCTAssertEqual(rider.simdPosition, foot)
+        XCTAssertTrue(body.parent === rider)
+    }
+
     func testBoardingLabelFollowsEligibilityAndStreamedRoof() throws {
         let cars = (0..<48).map { _ in VehicleVisual(model: 420) }
         var created = 0

@@ -3657,7 +3657,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard rider.point.x == 0, rider.point.z == 0,
                   stream.carPoints[driver.id] == rider.point else { return "radar drifted from car" }
             if placedModels.parent !== worldOrigin || placedModels.simdPosition != .zero ||
-                car.node.parent !== worldOrigin || node.simdPosition != car.node.simdPosition || plates[rider.key] != nil ||
+                car.node.parent !== worldOrigin || node.parent !== car.node || node.simdPosition != .zero ||
+                node.simdWorldPosition != car.node.simdWorldPosition || plates[rider.key] != nil ||
                 plate.parent !== ambulance.node || simd_length(car.node.simdWorldPosition) > 0.01 {
                 lostPassenger = true
             }
@@ -3957,9 +3958,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 if let ride {
                     peerMotion.removeValue(forKey: peer.key)
                     track = ride
-                    // A seated player's visual is hidden. The plate already
-                    // inherits the car turn. Only move the anchor on travel.
-                    needsPose = motion.reset || others[peer.key]?.simdPosition != ride.position
+                    // Refit the roof label on movement or a turn. There is
+                    // no separate passenger position animation.
+                    needsPose = ride.poseChanged
                 } else {
                     var stride = peerMotion[peer.key] ?? ActorMotion()
                     let position = SceneMotion.position(x: player.x, y: player.y, z: peerZ)
@@ -3971,14 +3972,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 let target = track.position
                 let existing = others[peer.key]
                 let node = existing ?? SCNNode()
-                if existing == nil {
-                    worldOrigin.addChildNode(node)
-                    others[peer.key] = node
-                }
-                // Keep a passenger name on the vehicle transform itself.
-                // Two independent interpolations diverge on a mid-turn
-                // transfer, even when their final positions are identical.
+                if existing == nil { others[peer.key] = node }
                 let vehicle = player.vehicleID.flatMap { cars[$0] }
+                let binding = PlayerOrientation.bindPeer(node, world: worldOrigin, vehicle: vehicle?.node,
+                                                         target: target, heading: heading)
                 let anchor = vehicle?.node ?? node
                 let companion = insideCar && player.vehicleID == stream.currentCar?.id
                 let title = companion ? "" : String(player.displayName.prefix(32))
@@ -4014,15 +4011,15 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                      travelTime: track.duration, now: stream.sampledAt)
                 // Door offsets must start at the actual rendered anchor.
                 // A passenger's raw coordinates can lag behind their car.
-                let peerYaw = heading ?? PlayerOrientation.yaw(of: node)
+                let peerYaw = binding.yaw
                 let crossing = updateBody(node, x: Double(target.x), y: -Double(target.z), z: Double(target.y),
                                           vehicle: player.vehicleID, inside: insideCar, reset: sceneChanged,
                                           yaw: peerYaw)
-                let applyPose = needsPose || existing == nil || crossing
-                if applyPose {
+                let applyPose = needsPose || binding.changed || crossing
+                if applyPose && vehicle == nil && !binding.changed {
                     SCNTransaction.begin()
                     SCNTransaction.animationTimingFunction = linearMotion
-                    SCNTransaction.animationDuration = existing == nil || crossing ? 0 : track.duration
+                    SCNTransaction.animationDuration = crossing ? 0 : track.duration
                     if node.simdPosition != target { node.simdPosition = target }
                     PlayerOrientation.turn(node, to: peerYaw)
                     SCNTransaction.commit()
