@@ -16,9 +16,11 @@ final class LauncherUITests: XCTestCase {
         return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
     }
 
-    // A rotation notification can precede the final SwiftUI hit regions.
-    // Require two independent snapshots of the same visible control.
-    private func settled(_ element: XCUIElement, in app: XCUIApplication, landscape: Bool) -> Bool {
+    // On launch, rotation or dismissal the accessibility element can exist
+    // before UIKit has an activation point. Asking for isHittable on that
+    // intermediate frame can fail the test instead of returning false.
+    private func settled(_ element: XCUIElement, in app: XCUIApplication, landscape: Bool,
+                         timeout requested: TimeInterval? = nil) -> Bool {
         // On Intel with the full map, a single pass through the accessibility
         // tree can take 15 s. Keep both matching frames and the hit test.
         #if arch(x86_64) && BASTION_FULL_CACHE
@@ -26,40 +28,19 @@ final class LauncherUITests: XCTestCase {
         #else
         let timeout: TimeInterval = 12
         #endif
-        let until = ProcessInfo.processInfo.systemUptime + timeout
-        var previous: CGRect?
-        while ProcessInfo.processInfo.systemUptime < until {
-            let screen = app.frame
-            if !screen.isEmpty, (screen.width > screen.height) == landscape,
-               element.exists, element.isEnabled, element.isHittable {
-                let box = element.frame
-                if !box.isEmpty, screen.contains(box), previous == box { return true }
-                previous = box
-            } else {
-                previous = nil
-            }
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
-        }
-        return false
-    }
-
-    // On a cold launch the simulator can expose a zero-sized text field
-    // while UIKit switches orientation. Read frames before asking XCTest
-    // for an activation point. Snapshot retrieval itself may take seconds.
-    private func nicknameReady(_ field: XCUIElement, in app: XCUIApplication, landscape: Bool) -> Bool {
-        let until = ProcessInfo.processInfo.systemUptime + 60
+        let until = ProcessInfo.processInfo.systemUptime + (requested ?? timeout)
         var previous: CGRect?
         repeat {
             let screen = app.frame
-            if !screen.isEmpty, (screen.width > screen.height) == landscape, field.exists {
-                let box = field.frame
-                if !box.isEmpty, screen.contains(box), previous == box, field.isEnabled, field.isHittable {
-                    return true
+            var current: CGRect?
+            if !screen.isEmpty, (screen.width > screen.height) == landscape, element.exists {
+                let box = element.frame
+                if !box.isEmpty, screen.contains(box), element.isEnabled {
+                    if previous == box, element.isHittable { return true }
+                    current = box
                 }
-                previous = box
-            } else {
-                previous = nil
             }
+            previous = current
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
         } while ProcessInfo.processInfo.systemUptime < until
         return false
@@ -89,7 +70,7 @@ final class LauncherUITests: XCTestCase {
         if recall { app.launchEnvironment["BASTION_UI_RECALL"] = "1" }
         app.launch()
         let nickname = app.textFields["nickname"]
-        guard nicknameReady(nickname, in: app, landscape: landscape) else {
+        guard settled(nickname, in: app, landscape: landscape, timeout: 60) else {
             capture("nickname-unreachable")
             XCTFail("Поле ника недоступно для ввода после запуска")
             return app
@@ -1368,7 +1349,10 @@ final class LauncherUITests: XCTestCase {
         guard waitForTap(confirm) else { return XCTFail("Нет подтверждения выхода") }
         confirm.tap()
         let settings = app.buttons["openSettings"]
-        guard waitForTap(settings) else { return XCTFail("Не вернулись в лаунчер") }
+        guard settled(settings, in: app, landscape: false, timeout: 45) else {
+            capture(captureName + "-launcher-failure")
+            return XCTFail("После выхода из машины настройки лаунчера недоступны")
+        }
         settings.tap()
         let diagnostics = app.buttons["openDiagnostics"]
         guard diagnostics.waitForExistence(timeout: 10) else { return XCTFail("Нет диагностики") }
