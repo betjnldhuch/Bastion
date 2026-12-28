@@ -429,6 +429,8 @@ struct VehiclePaint: Equatable {
 struct NameplateFit {
     let scale: Float
     let shift: Float
+    private let room: ClosedRange<Float>
+    private let half: Float
 
     init?(x: Float, depth: Float, aspect: Float, verticalFOV: Float, width: Float) {
         guard x.isFinite, depth > 0.05, aspect > 0, verticalFOV > 0, verticalFOV < 180,
@@ -439,6 +441,27 @@ struct NameplateFit {
         let limit = max(0, edge * 0.96 - size * width / 2)
         scale = size
         shift = min(limit, max(-limit, x)) - x
+        room = (-limit - x)...(limit - x)
+        half = size * width / 2
+    }
+
+    // Test a short horizontal segment through the label, then verify the
+    // original player's head and the proposed centre against the map.
+    // A wall through a billboard does not justify moving a hidden name.
+    func avoidingWall(contact: (Float) -> Float?, visible: () -> Bool, clear: (Float) -> Bool) -> Float {
+        let reach = half + 0.09
+        guard shift == 0, reach <= 1.25, let wall = contact(reach),
+              wall.isFinite, abs(wall) <= reach, visible() else { return shift }
+        let left = wall - reach, right = wall + reach
+        func fits(_ offset: Float) -> Bool {
+            abs(offset) <= min(1.05, reach + 0.22) && room.contains(offset) && clear(offset)
+        }
+        // A projecting cornice may cut just past the anchor. Try the
+        // shorter shift first and keep the label attached to its owner.
+        let first = wall >= 0 ? left : right
+        if fits(first) { return first }
+        let other = wall >= 0 ? right : left
+        return fits(other) ? other : shift
     }
 }
 
@@ -2887,6 +2910,27 @@ enum MapWall {
         SCNHitTestOption.backFaceCulling.rawValue: false,
         SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
     ]
+
+    static func nameShift(_ fit: NameplateFit, in region: SCNNode, at base: SIMD3<Float>,
+                          eye: SIMD3<Float>, right: SIMD3<Float>) -> Float {
+        func local(_ point: SIMD3<Float>) -> SCNVector3 {
+            let p = region.simdConvertPosition(point, from: nil)
+            return SCNVector3(x: .init(p.x), y: .init(p.y), z: .init(p.z))
+        }
+        let center = base + SIMD3<Float>(0, 0.09, 0)
+        func unobstructed(_ point: SIMD3<Float>) -> Bool {
+            region.hitTestWithSegment(from: local(eye), to: local(point), options: closest).isEmpty
+        }
+        return fit.avoidingWall { reach in
+            let side = right * reach
+            guard let hit = contact(in: region, from: local(center - side), to: local(center + side)) else { return nil }
+            return Float(hit.distance) - reach
+        } visible: {
+            unobstructed(base - SIMD3<Float>(0, 0.45, 0))
+        } clear: { offset in
+            unobstructed(center + right * offset)
+        }
+    }
 
     static func contact(in region: SCNNode, from start: SCNVector3, to end: SCNVector3) -> WalkIntent.Contact? {
         guard let first = region.hitTestWithSegment(from: start, to: end, options: closest).first else {

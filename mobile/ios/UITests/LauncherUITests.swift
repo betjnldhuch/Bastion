@@ -537,6 +537,16 @@ final class LauncherUITests: XCTestCase {
             coldStationAssets = finish.components(separatedBy: "objects=").last
         }
         XCTAssertTrue(finish.contains(crowd ? "probed=4/4" : "probed=1/1"), finish)
+        XCTAssertTrue(finish.contains("grid=off"), finish)
+        if crowd {
+            let tags = finish.components(separatedBy: "tags=").last?.split(separator: ",").first
+            let visible = tags?.split(separator: "/").compactMap { entry -> Double? in
+                guard let value = entry.split(separator: "=").last else { return nil }
+                return Double(value)
+            } ?? []
+            XCTAssertEqual(visible.count, 4, finish)
+            XCTAssertTrue(visible.allSatisfy { $0 <= 1.05 }, finish)
+        }
         XCTAssertTrue(finish.contains("floors=ok 24/24"), finish)
         print("Bastion road test", route, finish, line.label)
         capture(route + "-stop")

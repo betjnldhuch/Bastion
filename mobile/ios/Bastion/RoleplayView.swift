@@ -3619,18 +3619,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 map.isHidden = true
                 scene.rootNode.addChildNode(map)
             }
-            scene.rootNode.addChildNode(gridOrigin)
-            gridOrigin.addChildNode(grid)
             worldOrigin.name = "worldOrigin"
             scene.rootNode.addChildNode(worldOrigin)
-            let lineColor = UIColor(red: 0.20, green: 0.25, blue: 0.30, alpha: 1)
-            for i in -17...17 {
-                let p = Float(i) * 5
-                addBox(width: 170, height: 0.015, length: 0.035,
-                       at: SCNVector3(0, -0.06, p), color: lineColor, to: grid)
-                addBox(width: 0.035, height: 0.015, length: 170,
-                       at: SCNVector3(p, -0.06, 0), color: lineColor, to: grid)
-            }
             scene.rootNode.addChildNode(own)
             for (marker, color) in [(gpsMarker, UIColor.systemYellow), (checkpointRing, .systemOrange), (raceRing, .systemTeal)] {
                 marker.geometry?.firstMaterial?.diffuse.contents = color
@@ -3688,6 +3678,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         func roadReport(_ stream: WorldStream, world: WorldSnapshot, view: SCNView) -> String {
             guard let placedModels, let driver = stream.currentCar,
                   let car = cars[driver.id], stream.cars.count == 2 else { return "waiting for road" }
+            guard gridOrigin.parent == nil, gridOrigin.animationKeys.isEmpty else { return "grid still moving" }
             for item in stream.cars {
                 guard renderedModels[.vehicle(item.model)] != nil,
                       let body = cars[item.id]?.body else { return "waiting for car \(item.model)" }
@@ -3737,9 +3728,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if floorCheck == nil, let surfaces { floorCheck = compareFloors(surfaces) }
             let walkers = stream.peers.filter { $0.player.vehicleID == nil }
             let supported = walkers.filter { peerGround.sampled($0.key) }.count
+            let shifts = walkers.compactMap { peer -> String? in
+                guard let name = plates[peer.key]?.node, !name.isHidden else { return nil }
+                let offset = hypot(name.simdPosition.x, name.simdPosition.z)
+                return String(format: "%d=%.2f", peer.player.id ?? -1, offset)
+            }.joined(separator: "/")
             return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d, swaps=%d, %@",
                           driver.x, plate.simdPosition.y, supported, walkers.count, roadSwaps, floorCheck ?? "no floors")
-                + ", \(alignment), car-first=\(crossedBeforePlayer), " + WorldFrameMeter.shared.regionFrames + roadAssets
+                + ", \(alignment), car-first=\(crossedBeforePlayer), grid=off, tags=\(shifts), " + WorldFrameMeter.shared.regionFrames + roadAssets
         }
 
         // Read the actual imported mesh after cloning, joints, axis conversion
@@ -3795,6 +3791,48 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let contact = hit.worldCoordinates
             let distance = simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
             return .init(distance, normalY: hit.worldNormal.y)
+        }
+
+        // Fallback for interiors and maps without artwork. Build only on
+        // demand, then keep the entire subtree off the live scene when hidden.
+        private func prepareGrid() {
+            gridOrigin.addChildNode(grid)
+            let lineColor = UIColor(red: 0.20, green: 0.25, blue: 0.30, alpha: 1)
+            for i in -17...17 {
+                let p = Float(i) * 5
+                addBox(width: 170, height: 0.015, length: 0.035,
+                       at: SCNVector3(0, -0.06, p), color: lineColor, to: grid)
+                addBox(width: 0.035, height: 0.015, length: 170,
+                       at: SCNVector3(p, -0.06, 0), color: lineColor, to: grid)
+            }
+        }
+
+        private func updateGrid(visible: Bool, origin: SIMD3<Float>, center: @autoclosure () -> SIMD3<Float>,
+                                moved: Bool, reset: Bool) {
+            let attached = gridOrigin.parent != nil
+            guard visible || attached else { return }
+            guard !visible || !attached || moved || reset else { return }
+            let target = SIMD3<Float>(origin.x, -0.9, origin.z)
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
+            if !visible {
+                gridOrigin.removeAllAnimations()
+                gridOrigin.removeFromParentNode()
+            } else {
+                if !attached {
+                    if grid.parent == nil { prepareGrid() }
+                    scene.rootNode.addChildNode(gridOrigin)
+                }
+                // Recycle cells without interpolating a five-metre reset.
+                let cell = center()
+                if grid.simdPosition != cell { grid.simdPosition = cell }
+                if !attached || reset {
+                    gridOrigin.removeAllAnimations()
+                    gridOrigin.simdPosition = target
+                }
+            }
+            SCNTransaction.commit()
+            if visible && attached && moved && !reset { gridOrigin.simdPosition = target }
         }
 
         private func updateVehicles(_ world: WorldSnapshot, stream: WorldStream,
@@ -3866,8 +3904,6 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 }
                 updateRing(checkpointRing, world.checkpoint, world: world)
                 updateRing(raceRing, world.raceCheckpoint, world: world)
-                // Recycle whole cells without animating a five-metre jump backwards.
-                grid.simdPosition = SceneMotion.gridCenter(x: observer.x, y: observer.y)
                 SCNTransaction.commit()
             }
             if regionChanged {
@@ -3928,7 +3964,6 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             SCNTransaction.animationDuration = motion.mapDuration
             if moved || motion.reset || (swapping && worldOrigin.simdPosition != origin) {
                 worldOrigin.simdPosition = origin
-                gridOrigin.simdPosition = SIMD3(origin.x, -0.9, origin.z)
             }
             let hideMap = placedModels != nil || !world.usesOutdoorMap || map.geometry == nil
             let hideGrid = placedModels != nil || !hideMap
@@ -3936,7 +3971,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 map.simdPosition = SIMD3(origin.x, -0.97, origin.z)
             }
             if map.isHidden != hideMap { map.isHidden = hideMap }
-            if grid.isHidden != hideGrid { grid.isHidden = hideGrid }
+            updateGrid(visible: !hideGrid, origin: origin, center: SceneMotion.gridCenter(x: observer.x, y: observer.y),
+                       moved: moved, reset: motion.reset)
             let ownYaw = PlayerOrientation.radians(world.heading) ?? PlayerOrientation.yaw(of: own)
             // Rotate the visual only. Keep the camera and position independent.
             if facing != nil { SCNTransaction.animationDuration = 0.075 }
@@ -3980,13 +4016,26 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     return
                 }
             }
-            func fitPlate(_ tag: NameTag, on node: SCNNode, at target: SIMD3<Float>, height tagHeight: Float) {
+            var wallChecks = 2
+            func fitPlate(_ tag: NameTag, on node: SCNNode, at target: SIMD3<Float>, height tagHeight: Float,
+                          walker: Bool = false) {
                 if followCamera, let lens = camera.camera {
                     let plate = tag.node
-                    let anchor = camera.simdConvertPosition(target + SIMD3<Float>(0, tagHeight, 0), from: nil)
+                    let base = target + SIMD3<Float>(0, tagHeight, 0)
+                    let anchor = camera.simdConvertPosition(base, from: nil)
                     if let fit = NameplateFit(x: anchor.x, depth: -anchor.z, aspect: aspect,
                                               verticalFOV: Float(lens.fieldOfView), width: tag.width) {
-                        let offset = node.simdConvertVector(SIMD3<Float>(fit.shift, 0, 0), from: camera)
+                        var shift = fit.shift
+                        // Peers are sorted by distance. No hit tests on a pan,
+                        // passengers, off-screen actors or server-disabled LOS.
+                        if walker, wallChecks > 0, shift == 0, -anchor.z < 17,
+                           world.nameTagLOS ?? true, let geometry = placedModels {
+                            wallChecks -= 1
+                            let right = camera.simdWorldTransform.columns.0
+                            shift = MapWall.nameShift(fit, in: geometry, at: base, eye: camera.simdWorldPosition,
+                                                       right: SIMD3(right.x, 0, right.z))
+                        }
+                        let offset = shift == 0 ? SIMD3<Float>.zero : node.simdConvertVector(SIMD3<Float>(shift, 0, 0), from: camera)
                         let position = SIMD3<Float>(offset.x, tagHeight, offset.z)
                         if plate.simdPosition != position { plate.simdPosition = position }
                         if plate.simdScale.x != fit.scale { plate.simdScale = SIMD3<Float>(repeating: fit.scale) }
@@ -4103,8 +4152,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     // change the label even while the car is parked.
                     let resized = plate.node.position.y != height
                     if resized { plate.node.position.y = height }
-                    if applyPose || cameraChanged || resized {
-                        fitPlate(plate, on: anchor, at: target + origin, height: height)
+                    if applyPose || cameraChanged || resized || styleChanged {
+                        fitPlate(plate, on: anchor, at: target + origin, height: height,
+                                 walker: player.vehicleID == nil && peer.distanceSquared <= 144)
                     }
                 }
             }

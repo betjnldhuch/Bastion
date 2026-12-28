@@ -363,8 +363,45 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(contact(0, walk.probeLength)).distance, 1, accuracy: 0.001)
         wall.removeFromParentNode()
         XCTAssertNil(contact(0, walk.probeLength))
+
+        // The map's local Y is the label's horizontal axis in this view.
+        // Check a nearby label after a world translation and rotation.
+        ramp.removeFromParentNode()
+        let panel = face(0.28)
+        let fit = try XCTUnwrap(NameplateFit(x: 0, depth: 4, aspect: 1, verticalFOV: 90, width: 5))
+        func displacement(_ eyeY: Float) -> Float {
+            SCNTransaction.flush()
+            return MapWall.nameShift(fit, in: region, at: region.simdConvertPosition(SIMD3(0, 0, 0.16), to: nil),
+                                     eye: region.simdConvertPosition(SIMD3(-1, eyeY, 0.25), to: nil),
+                                     right: SIMD3(0, 0, -1))
+        }
+        XCTAssertEqual(displacement(0), -0.51, accuracy: 0.003)
+        XCTAssertEqual(displacement(1), 0)
+        panel.simdPosition.y = -0.28
+        XCTAssertEqual(displacement(0), 0.51, accuracy: 0.003)
+        XCTAssertEqual(displacement(-1), 0)
     }
     #endif
+
+    func testNameFitDoesNotPullOccludedNamesThroughCornersOrOffScreen() throws {
+        let fit = try XCTUnwrap(NameplateFit(x: 0, depth: 4, aspect: 1, verticalFOV: 90, width: 5))
+        var probes = 0
+        let open = fit.avoidingWall(contact: { _ in probes += 1; return nil },
+                                   visible: { XCTFail("No obstruction"); return false },
+                                   clear: { _ in XCTFail("No shift"); return false })
+        XCTAssertEqual(open, 0)
+        XCTAssertEqual(probes, 1)
+        XCTAssertEqual(fit.avoidingWall(contact: { _ in 0.1 }, visible: { false },
+                                        clear: { _ in XCTFail("Hidden head"); return true }), 0)
+        XCTAssertEqual(fit.avoidingWall(contact: { _ in 0.1 }, visible: { true }, clear: { _ in false }), 0)
+        XCTAssertEqual(fit.avoidingWall(contact: { _ in -0.1 }, visible: { true }, clear: { $0 < 0 }),
+                       -0.89, accuracy: 0.001)
+        let edge = try XCTUnwrap(NameplateFit(x: -3, depth: 4, aspect: 1, verticalFOV: 90, width: 5))
+        XCTAssertEqual(edge.avoidingWall(contact: { _ in 0.3 }, visible: { true }, clear: { _ in true }), 0)
+        let wide = try XCTUnwrap(NameplateFit(x: 0, depth: 4, aspect: 1, verticalFOV: 90, width: 24))
+        XCTAssertEqual(wide.avoidingWall(contact: { _ in XCTFail("Wide label"); return nil },
+                                        visible: { true }, clear: { _ in true }), 0)
+    }
 
     func testTurningTailFindsShortSideWallInBothGears() throws {
         for pedal in [1.0, -1.0] {
