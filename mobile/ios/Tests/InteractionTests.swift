@@ -178,6 +178,71 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    func testBothBumpersStopAfterConsecutiveLateReplies() throws {
+        // A single command is in flight. Its reply contains the distance
+        // covered under the *previous* command, including a possible timeout.
+        for gear in [1.0, -1.0] {
+            let top = gear > 0 ? 20.0 : 5.0
+            let clearance = gear > 0 ? 46.0 : 10.0
+            let parked = roadCar(2, 0, gear * (clearance + 3.8))
+            let spike = gear > 0 ? 8 : 10
+            for pauses in [[0.38, 0.38], [0.54, 0.54], [0.66, 0.90], [0.64, 0.90, 0.96, 0.62]] {
+                for tick in [0.02, 0.05] {
+                    var meter = RoadSpeed()
+                    var now = 0.0, travel = 0.0
+                    var speed = top, pending = top
+                    var intervened = false
+                    for n in 0..<140 {
+                        let car = roadCar(1, 0, gear * travel)
+                        meter.observe(car, at: now)
+                        let input = meter.constrained(car, steer: 0, pedal: gear, movingTraffic: false,
+                                                      footprint: nil) { $0.gap(to: parked) }
+                        XCTAssertTrue((0...1).contains(gear * input.pedal))
+                        if abs(input.pedal) < 1 { intervened = true }
+                        let delay = pauses.indices.contains(n - spike) ? pauses[n - spike] : 0.13
+                        var t = 0.0
+                        while t < delay - 1e-9 {
+                            let dt = min(tick, delay - t)
+                            t += dt
+                            let target = t < 0.38 - 1e-9 ? pending : 0.0
+                            let limit = (target < speed ? 14.0 : 6.0) * dt
+                            speed += min(limit, max(-limit, target - speed))
+                            travel += speed * dt
+                        }
+                        now += delay
+                        pending = abs(input.pedal) * top
+                    }
+                    XCTAssertTrue(intervened)
+                    // Travel is monotone, so this is also the minimum gap.
+                    XCTAssertEqual(clearance - travel, 0.20, accuracy: 0.02,
+                                   "gear \(gear), pauses \(pauses), tick \(tick)")
+                    XCTAssertLessThan(speed, 0.01)
+                }
+            }
+        }
+    }
+
+    func testStaleDriveReplyDropsVelocityButKeepsBrakingReserve() throws {
+        var meter = RoadSpeed()
+        meter.observe(roadCar(1, 0, 0), at: 0)
+        meter.observe(roadCar(1, 0, 2), at: 0.1)
+        XCTAssertNotNil(meter.rollingSpeed)
+        let car = roadCar(1, 0, 10)
+        meter.observe(car, at: 0.95)
+        XCTAssertNil(meter.rollingSpeed)
+        XCTAssertEqual(meter.sampleInterval, 0.65)
+        let delayed = try XCTUnwrap(RoadPath(car, pedal: 1, sampleInterval: meter.sampleInterval))
+        let normal = try XCTUnwrap(RoadPath(car, pedal: 1, sampleInterval: 0.13))
+        XCTAssertLessThan(delayed.limitedPedal(1, gap: 10), normal.limitedPedal(1, gap: 10))
+        XCTAssertLessThan(delayed.horizon, 81)
+        meter.observe(roadCar(1, 0, 11), at: 1.05)
+        XCTAssertEqual(try XCTUnwrap(meter.rollingSpeed), 10, accuracy: 1e-6)
+        XCTAssertEqual(meter.sampleInterval, 0.65 * 0.95, accuracy: 1e-6)
+        meter.observe(roadCar(1, 0, 11, model: 431), at: 1.15)
+        XCTAssertEqual(meter.sampleInterval, 0.18)
+        XCTAssertNil(meter.rollingSpeed)
+    }
+
     func testRoadIntervalExpandsImmediatelyAndResetsBetweenVehicles() throws {
         var meter = RoadSpeed()
         let car = roadCar(1, 0, 0)
@@ -713,7 +778,10 @@ final class InteractionTests: XCTestCase {
         let car = roadCar(1, 0, 0)
         XCTAssertEqual(try probes(car), 3)
         XCTAssertEqual(try probes(roadCar(1, 0, 2)), 0)
-        XCTAssertEqual(try probes(roadCar(1, 0, 2), interval: 0.42), 3)
+        // The original 45 m scan plus 8 m of lookahead covers 2 + 51 m
+        // exactly. A second late reply needs the longer scan.
+        XCTAssertEqual(try probes(roadCar(1, 0, 2), interval: 0.42), 0)
+        XCTAssertEqual(try probes(roadCar(1, 0, 2), interval: 0.54), 3)
         XCTAssertEqual(try probes(roadCar(1, 0.01, 3)), 3)
         XCTAssertEqual(try probes(roadCar(1, 0.01, 3, z: 0.01)), 3)
         XCTAssertEqual(try probes(roadCar(1, 0.01, 3, z: 0.01, angle: 1)), 3)

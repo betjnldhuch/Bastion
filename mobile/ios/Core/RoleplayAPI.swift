@@ -2199,6 +2199,7 @@ extension VehicleSilhouette {
 // Derived only from confirmed vehicle positions. Do not carry velocity
 // across a seat change, a long pause or reuse of a vehicle ID.
 struct RoadSpeed {
+    static let maxSample: TimeInterval = 0.65
     private var previous: NearbyVehicle?
     private var time: TimeInterval?
     private var positionTime: TimeInterval?
@@ -2226,13 +2227,15 @@ struct RoadSpeed {
         positionTime = now
         defer { previous = car; time = now }
         guard let old = previous, old.id == car.id, old.model == car.model,
-              let originTime, let time, (0.035...0.65).contains(now - time) else {
+              let originTime, let time, now - time >= 0.035 else {
             sampleInterval = 0.18
             metresPerSecond = nil
             return
         }
-        // React immediately to a late reply but ease back after a spike.
-        sampleInterval = min(0.43, max(now - time, sampleInterval * 0.95))
+        // A stale speed sample is still evidence of a slow connection.
+        // Only a new car or a broken clock should restore the initial cadence.
+        sampleInterval = min(Self.maxSample, max(now - time, sampleInterval * 0.95))
+        guard now - time <= Self.maxSample else { metresPerSecond = nil; return }
         guard abs(car.z - old.z) < 4 else { metresPerSecond = nil; return }
         let elapsed = now - originTime
         let distance = hypot(car.x - old.x, car.y - old.y)
@@ -2413,7 +2416,8 @@ struct RoadPath {
     let half, right, direction: SIMD2<Double>
     let reverse: Bool
     let horizon: Double
-    private let reactionTime: TimeInterval
+    private let commandInterval: TimeInterval
+    private static let inputTimeout: TimeInterval = 0.38
     private struct Pose {
         let center, right, direction: SIMD2<Double>
         let travel: Double
@@ -2438,15 +2442,17 @@ struct RoadPath {
         direction = SIMD2(-right.y, right.x) * (pedal < 0 ? -1.0 : 1.0)
         // Close to a stop, g[n+1] ≈ g[n] - (T/R)*g[n-1] because one
         // earlier pedal command is still being applied. R >= 4*T keeps
-        // the roots real. Allow jitter, up to Peace's input timeout + tick.
+        // the roots real. A fast link can miss two updates back to back.
+        // Scan far enough for the full input lifetime even before a spike.
         let interval = sampleInterval.isFinite ? sampleInterval : 0.18
-        reactionTime = 4 * min(0.43, max(0.16, interval + 0.03))
+        commandInterval = min(RoadSpeed.maxSample, max(0, interval + 0.03))
+        let scanTime = 4 * max(Self.inputTimeout, commandInterval)
         let top = pedal < 0 ? 5.0 : 20.0
         let velocity = min(top, max(0, speed ?? 0))
         guard !braking || velocity >= 0.2 else { return nil }
         // The stopping sweep ends at zero speed. A speed cap should
         // never prevent an emergency brake or stop a later reversal.
-        horizon = braking ? velocity * velocity / 28 : ceil(0.20 + top * reactionTime + top * top / 28)
+        horizon = braking ? velocity * velocity / 28 : ceil(0.20 + top * scanTime + top * top / 28)
 
         // Peace driveTick changes yaw by up to 8 degrees per metre,
         // capped at 60 degrees per second. Reverse flips the travel axis.
@@ -2781,7 +2787,11 @@ struct RoadPath {
         // Peace driveTick decelerates at 14 m/s². Leave 20 cm at the bumper.
         let margin = max(0, gap - 0.20)
         guard margin > 0 else { return 0 }
-        let reaction = 14.0 * reactionTime
+        // Ease the reserve from 380 to 250 ms over the last 13 metres
+        // for parking. At 10 ms/m the requested speed remains monotone
+        // even at 20 m/s (4 * 0.01 * 20 < 1). Never shorten a slow sample.
+        let reserve = min(Self.inputTimeout, 0.25 + 0.01 * gap)
+        let reaction = 14.0 * 4 * max(commandInterval, reserve)
         let limit = sqrt(reaction * reaction + 28 * margin) - reaction
         return reverse ? max(pedal, -limit / 5) : min(pedal, limit / 20)
     }
