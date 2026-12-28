@@ -1545,7 +1545,7 @@ struct RoleplayView: View {
                                 aspect: Float(frame.size.width / max(1, frame.size.height)),
                                 freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 facing: followCamera && world.vehicleControl?.vehicleID == nil ? walkingIntent?.facingDegrees : nil,
-                                orbit: orbit, zoom: zoom.pinched(Double(pinchScale)),
+                                orbit: orbit, zoom: zoom.pinched(Double(pinchScale)), cameraGestureActive: cameraGestureActive,
                                 region: localMap.visibleRegion(for: session.stream.regionKey), floors: localMap.floors, models: localMap.models)
                 .contentShape(Rectangle())
                 .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
@@ -3451,6 +3451,47 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
     }
 }
 
+// Run at the configured display rate during confirmed movement. One
+// outstanding wakeup per view rechecks the latest deadline. No display link
+// or polling timer is left running when the observer stops or loses focus.
+private final class MotionSceneView: SCNView {
+    private var drawing = MotionRenderWindow()
+    private var scheduled = false
+
+    func track(_ motion: SceneMotion?, active: Bool) {
+        let now = CACurrentMediaTime()
+        drawing.update(motion, active: active, now: now)
+        applyWindow(at: now)
+        #if DEBUG && targetEnvironment(simulator)
+        if active, motion?.originMoved == true, rendersContinuously { movingSamples += 1 }
+        #endif
+    }
+
+    private func applyWindow(at now: TimeInterval) {
+        let remaining = drawing.remaining(at: now)
+        if rendersContinuously != (remaining > 0) { rendersContinuously = remaining > 0 }
+        guard remaining > 0, !scheduled else { return }
+        scheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.001, remaining)) { [weak self] in
+            guard let self else { return }
+            self.scheduled = false
+            self.applyWindow(at: CACurrentMediaTime())
+        }
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private var movingSamples = 0
+    override var accessibilityValue: String? {
+        get {
+            guard let value = super.accessibilityValue, value.hasPrefix("road:") else { return super.accessibilityValue }
+            let status = rendersContinuously ? "moving" : "idle"
+            return value.replacingOccurrences(of: "grid=off,", with: "grid=off, draw=\(status)/\(movingSamples),")
+        }
+        set { super.accessibilityValue = newValue }
+    }
+    #endif
+}
+
 private struct OnlineWorldViewport: UIViewRepresentable {
     let world: WorldSnapshot
     let stream: WorldStream
@@ -3463,6 +3504,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
     let facing: Double?
     let orbit: CameraOrbit?
     let zoom: FollowZoom
+    let cameraGestureActive: Bool
     let region: BastionMapRegion?
     let floors: MapFloors?
     let models: [StreamedModel: SCNNode]
@@ -3475,9 +3517,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         #if DEBUG && targetEnvironment(simulator)
         let env = ProcessInfo.processInfo.environment
         let view: SCNView = env["BASTION_SKIN_CHECK"] != nil || env["BASTION_UI_TURN"] != nil
-            ? StationCameraView() : SCNView()
+            ? StationCameraView() : MotionSceneView()
         #else
-        let view = SCNView()
+        let view = MotionSceneView()
         #endif
         view.scene = context.coordinator.scene
         view.pointOfView = context.coordinator.camera
@@ -3496,6 +3538,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         return view
     }
 
+    static func dismantleUIView(_ uiView: SCNView, coordinator: SceneModel) {
+        (uiView as? MotionSceneView)?.track(nil, active: false)
+    }
+
     func updateUIView(_ uiView: SCNView, context: Context) {
         #if DEBUG && targetEnvironment(simulator)
         if let station = uiView as? StationCameraView {
@@ -3504,8 +3550,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         #endif
         if visible { rendering.apply(to: uiView) }
         WorldFrameMeter.shared.observe(uiView, active: measuring, world: world, stream: stream)
+        if !measuring { (uiView as? MotionSceneView)?.track(nil, active: false) }
         guard visible else { return }
-        context.coordinator.update(world, support: freeCamera, stream: stream, aspect: aspect, gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom, region: region, floors: floors, models: models)
+        context.coordinator.update(world, support: freeCamera, stream: stream, aspect: aspect,
+                                   gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom,
+                                   cameraGestureActive: cameraGestureActive, region: region, floors: floors, models: models)
+        if measuring, let motion = context.coordinator.frameMotion {
+            (uiView as? MotionSceneView)?.track(motion, active: true)
+        }
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["BASTION_UI_TURN"] != nil {
             uiView.isAccessibilityElement = true
@@ -3541,8 +3593,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let gestureHeading, facing: Double?
             let orbit: CameraOrbit?
             let zoom: FollowZoom
+            let cameraGestureActive: Bool
         }
         private var previousInput: ViewInput?
+        private(set) var frameMotion: SceneMotion?
         private var poseGroups: [ObjectIdentifier: [Int: [SCNMorpher]]] = [:]
         let scene = SCNScene()
         let camera = SCNNode()
@@ -3635,6 +3689,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         // imported materials once per body without forcing extra draws.
         private var texturedBodies = Set<ObjectIdentifier>()
         private var roadSwaps = 0
+        private var labelChecks = 0
         private var roadAssets = ""
         private var lostPassenger = false
         private var crossedBeforePlayer = false
@@ -3709,9 +3764,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard rider.point.x == 0, rider.point.z == 0,
                   stream.carPoints[driver.id] == rider.point else { return "radar drifted from car" }
             let expected = SceneMotion.position(x: driver.x, y: driver.y, z: driver.z)
+            let manual = previousInput?.orbit != nil || previousInput?.gestureHeading != nil
+            let expectedParent = manual ? scene.rootNode : car.node
             if placedModels.parent !== worldOrigin || placedModels.simdPosition != .zero ||
                 worldOrigin.simdPosition != -expected || carMotion[driver.id]?.position != expected ||
-                car.node.parent !== scene.rootNode || camera.parent !== car.node || car.node.simdPosition != .zero ||
+                car.node.parent !== scene.rootNode || camera.parent !== expectedParent || car.node.simdPosition != .zero ||
                 ambulance.node.parent !== worldOrigin || node.parent !== car.node || node.simdPosition != .zero ||
                 node.simdWorldPosition != car.node.simdWorldPosition || plates[rider.key] != nil ||
                 plate.parent !== ambulance.node || simd_length(car.node.simdWorldPosition) > 0.01 {
@@ -3722,6 +3779,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 crossedBeforePlayer = true
             }
             let alignment = WorldFrameMeter.shared.watchRide(in: view, world: worldOrigin, car: car.node, rider: node)
+            if manual {
+                if previousInput?.cameraGestureActive == true { return labelChecks == 0 ? "panning" : "unexpected wall query" }
+                return "manual view settled, checks=\(labelChecks), sequence=\(world.sequence)"
+            }
             guard !plate.isHidden, (1.7...2.1).contains(plate.simdPosition.y) else {
                 return "missing ambulance roof label"
             }
@@ -3878,7 +3939,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
         }
 
-        func update(_ world: WorldSnapshot, support: FreeCameraView, stream: WorldStream, aspect: Float, gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, floors: MapFloors?, models: [StreamedModel: SCNNode]) {
+        func update(_ world: WorldSnapshot, support: FreeCameraView, stream: WorldStream, aspect: Float,
+                    gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom,
+                    cameraGestureActive: Bool, region: BastionMapRegion?, floors: MapFloors?, models: [StreamedModel: SCNNode]) {
+            frameMotion = nil
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
             let observer = stream.observer(in: world)
             let newSnapshot = cadence.last != stream.sampledAt
@@ -3886,7 +3950,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let regionChanged = placedModels !== selected
             let swapping = regionChanged && selected != nil && placedModels != nil
             let inputs = ViewInput(aspect: aspect, gestureHeading: gestureHeading, facing: facing,
-                                   orbit: orbit, zoom: zoom)
+                                   orbit: orbit, zoom: zoom, cameraGestureActive: cameraGestureActive)
+            let finishedGesture = previousInput?.cameraGestureActive == true && !cameraGestureActive
             // Busy flags and HUD changes invalidate SwiftUI while an action
             // is in flight. Leave active SceneKit transactions untouched.
             let newContent = newSnapshot || regionChanged || renderedModels.count != models.count ||
@@ -3953,6 +4018,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let refresh = newContent || teleported
             let motion = cadence.motion(from: previousPosition, to: observer, at: stream.sampledAt,
                                         riding: riding, reset: teleported || (regionChanged && !swapping))
+            if motion.reset || motion.originMoved { frameMotion = motion }
             let moved = motion.originMoved
             previousWorld = world.virtualWorld
             previousInterior = world.interior
@@ -3985,7 +4051,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             // at a fixed position, before choosing the camera's parent.
             if refresh { updateVehicles(world, stream: stream, models: models, motion: motion) }
             let driving = stream.currentCar != nil
-            var cameraChanged = false
+            var cameraChanged = finishedGesture
             if followCamera {
                 let anchor = orbit == nil && gestureHeading == nil ? stream.currentCar.flatMap { cars[$0.id]?.node } : nil
                 let yaw = PlayerOrientation.radians(orbit?.heading ?? gestureHeading)
@@ -4011,12 +4077,17 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                         resolved.placeCamera(camera, root: scene.rootNode, vehicle: anchor, yaw: yaw)
                         lastArm = resolved
                     }
-                } else if !refresh {
+                } else if !refresh && !finishedGesture {
                     // Stick-only updates already turned the player above.
                     return
                 }
             }
-            var wallChecks = 2
+            // GestureState can reset without a final change of yaw or a new
+            // network reply. Refit once on release, never raycast per finger move.
+            var wallChecks = cameraGestureActive ? 0 : 2
+            #if DEBUG && targetEnvironment(simulator)
+            labelChecks = 0
+            #endif
             func fitPlate(_ tag: NameTag, on node: SCNNode, at target: SIMD3<Float>, height tagHeight: Float,
                           walker: Bool = false) {
                 if followCamera, let lens = camera.camera {
@@ -4031,6 +4102,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                         if walker, wallChecks > 0, shift == 0, -anchor.z < 17,
                            world.nameTagLOS ?? true, let geometry = placedModels {
                             wallChecks -= 1
+                            #if DEBUG && targetEnvironment(simulator)
+                            labelChecks += 1
+                            #endif
                             let right = camera.simdWorldTransform.columns.0
                             shift = MapWall.nameShift(fit, in: geometry, at: base, eye: camera.simdWorldPosition,
                                                        right: SIMD3(right.x, 0, right.z))
@@ -4047,9 +4121,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             if !refresh {
                 if followCamera {
-                    for plate in plates.values {
-                        guard let node = plate.node.parent else { continue }
-                        fitPlate(plate, on: node, at: node.simdWorldPosition, height: plate.node.position.y)
+                    for peer in stream.peers {
+                        guard let plate = plates[peer.key], let node = plate.node.parent else { continue }
+                        fitPlate(plate, on: node, at: node.simdWorldPosition, height: plate.node.position.y,
+                                 walker: peer.player.vehicleID == nil && peer.distanceSquared <= 144)
                     }
                 }
                 return

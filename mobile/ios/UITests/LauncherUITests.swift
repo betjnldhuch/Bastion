@@ -504,7 +504,11 @@ final class LauncherUITests: XCTestCase {
                 predicate: NSPredicate(format: "value CONTAINS %@", "swap-frame="), object: scene)
             XCTAssertEqual(XCTWaiter.wait(for: [replaced], timeout: 12), .completed, "Не подменился участок карты")
         }
+        let idle = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "draw=idle/"), object: scene)
+        XCTAssertEqual(XCTWaiter.wait(for: [idle], timeout: 8), .completed, "Отрисовка не вернулась в экономный режим")
         let finish = scene.value as? String ?? "missing"
+        let activeCount = finish.components(separatedBy: "draw=idle/").last?.split(separator: ",").first
+        XCTAssertGreaterThan(Int(activeCount.map(String.init) ?? "") ?? 0, 3, finish)
         XCTAssertTrue(finish.hasPrefix(prefix), finish)
         XCTAssertTrue(finish.contains(boundary ? "swaps=1," : "swaps=0,"), finish)
         let frames = finish.components(separatedBy: "moving-frames=").last?.split(separator: ",").first
@@ -550,6 +554,29 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(finish.contains("floors=ok 24/24"), finish)
         print("Bastion road test", route, finish, line.label)
         capture(route + "-stop")
+        if crowd && !boundary {
+            // No new drive packet. The release itself must recheck the wall
+            // and the reset must restore the exact original player offsets.
+            let before = finish.components(separatedBy: "tags=").last?.split(separator: ",").first
+            let from = scene.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.47))
+            let to = scene.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.47))
+            from.press(forDuration: 0.1, thenDragTo: to)
+            let reset = app.buttons["resetFollowCamera"]
+            let manual = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value BEGINSWITH %@", "manual view settled, checks=2,"), object: scene)
+            guard waitForTap(reset), XCTWaiter.wait(for: [manual], timeout: 12) == .completed else {
+                capture("crowd-pan-failure")
+                return XCTFail(scene.value as? String ?? "После свайпа не проверены подписи")
+            }
+            print("Bastion crowd pan", scene.value as? String ?? "missing")
+            capture("crowd-pan")
+            reset.tap()
+            let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", prefix), object: scene)
+            XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 12), .completed)
+            let restored = scene.value as? String ?? "missing"
+            XCTAssertEqual(before, restored.components(separatedBy: "tags=").last?.split(separator: ",").first, restored)
+            capture("crowd-reset")
+        }
         XCUIDevice.shared.orientation = .portrait
         guard settled(app.buttons["onlineMenu"], in: app, landscape: false) else {
             return XCTFail("Меню недоступно после поездки")

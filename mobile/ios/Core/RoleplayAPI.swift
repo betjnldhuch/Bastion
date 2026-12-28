@@ -801,6 +801,24 @@ struct SceneCadence {
     }
 }
 
+// Bridge the gap between the end of one transform animation and the next
+// packet. Repeated positions, HUD refreshes and gestures cannot renew it.
+struct MotionRenderWindow {
+    private var deadline: TimeInterval?
+
+    mutating func update(_ motion: SceneMotion?, active: Bool, now: TimeInterval) {
+        guard active, now.isFinite, motion?.reset != true else { deadline = nil; return }
+        guard let motion, motion.originMoved, motion.mapDuration > 0 else { return }
+        let duration = min(0.36, motion.mapDuration + 0.08)
+        deadline = max(deadline ?? now, now + duration)
+    }
+
+    func remaining(at now: TimeInterval) -> TimeInterval {
+        guard now.isFinite, let deadline else { return 0 }
+        return min(0.36, max(0, deadline - now))
+    }
+}
+
 struct SceneMotion {
     let originMoved: Bool
     let reset: Bool

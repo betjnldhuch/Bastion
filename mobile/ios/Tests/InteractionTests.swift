@@ -1199,6 +1199,32 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(meter.walking.peak.beforeRender), 0.04, accuracy: 1e-6)
     }
 
+    func testDrawingWindowBridgesPacketsButStopsOnIdlePauseAndTeleport() {
+        var window = MotionRenderWindow()
+        let move = SceneMotion(originMoved: true, reset: false, interval: 0.20, riding: true)
+        let idle = SceneMotion(originMoved: false, reset: false, interval: 0.20, riding: true)
+        let step = SceneMotion(originMoved: true, reset: false, interval: 0.10)
+        let reset = SceneMotion(originMoved: true, reset: true)
+        XCTAssertEqual(window.remaining(at: 0), 0)
+        window.update(move, active: true, now: 1)
+        window.update(idle, active: true, now: 1.16)
+        window.update(nil, active: true, now: 1.20)
+        XCTAssertEqual(window.remaining(at: 1.21), 0.07, accuracy: 1e-6)
+        window.update(move, active: true, now: 1.22)
+        XCTAssertEqual(window.remaining(at: 1.28), 0.22, accuracy: 1e-6)
+        window.update(idle, active: true, now: 1.49)
+        XCTAssertEqual(window.remaining(at: 1.51), 0)
+        window.update(step, active: true, now: 2)
+        XCTAssertEqual(window.remaining(at: 2), 0.18, accuracy: 1e-6)
+        window.update(nil, active: false, now: 2.01)
+        XCTAssertEqual(window.remaining(at: 2.01), 0)
+        window.update(move, active: true, now: 3)
+        window.update(reset, active: true, now: 3.01)
+        XCTAssertEqual(window.remaining(at: 3.01), 0)
+        window.update(move, active: true, now: .nan)
+        XCTAssertEqual(window.remaining(at: 4), 0)
+    }
+
     func testFrameWaitOverlapsOnlyScheduledMotionWithoutDoubleCounting() throws {
         var meter = MotionFrames()
         meter.observe(point: .zero, vehicle: 7, at: 1)
