@@ -750,7 +750,7 @@ final class InteractionTests: XCTestCase {
 
     func testHeightOnlyReplyKeepsCameraAndCarOnTheSameClock() {
         var clock = SceneCadence()
-        var local = ActorMotion(), remote = ActorMotion()
+        var local = ActorMotion(), remote = ActorMotion(), opposing = ActorMotion()
         var previous: SIMD3<Double>?
         func packet(_ time: Double, north: Double, height: Double, reset: Bool = false) -> SceneMotion {
             let observer = SIMD3<Double>(0, north, height)
@@ -758,6 +758,8 @@ final class InteractionTests: XCTestCase {
             let point = SceneMotion.position(x: 0, y: north, z: height)
             local.observe(position: point, time: time, scene: motion, vehicle: true, localCar: true)
             remote.observe(position: point, time: time, scene: motion, vehicle: true)
+            opposing.observe(position: SceneMotion.position(x: 4, y: -north, z: height),
+                             time: time, scene: motion, vehicle: true)
             previous = observer
             XCTAssertEqual(local.duration, motion.mapDuration, accuracy: 1e-6)
             return motion
@@ -768,12 +770,14 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(clock.travelTime(at: 0.30), 0.30, accuracy: 1e-6)
         let travel = packet(0.30, north: 14, height: 0.02)
         XCTAssertFalse(remote.jumped)
-        XCTAssertEqual(remote.duration, 0.30, accuracy: 1e-6)
+        XCTAssertEqual(opposing.duration, 0.30, accuracy: 1e-6)
+        XCTAssertEqual(remote.duration, 0.28, accuracy: 1e-6)
         XCTAssertEqual(travel.mapDuration, 0.28, accuracy: 1e-6)
         let vertical = packet(0.35, north: 14, height: 0.04)
         XCTAssertTrue(vertical.originMoved)
         XCTAssertEqual(vertical.mapDuration, 0.23, accuracy: 1e-6)
-        XCTAssertEqual(remote.duration, 0.25, accuracy: 1e-6)
+        XCTAssertEqual(opposing.duration, 0.25, accuracy: 1e-6)
+        XCTAssertEqual(remote.duration, 0.23, accuracy: 1e-6)
         let same = packet(0.36, north: 14, height: 0.04)
         XCTAssertFalse(same.originMoved)
         let next = packet(0.38, north: 14, height: 0.05)
@@ -781,6 +785,39 @@ final class InteractionTests: XCTestCase {
         _ = packet(0.40, north: 14, height: 0, reset: true)
         let released = packet(0.43, north: 14, height: 0.1)
         XCTAssertNil(released.remainingTravel)
+    }
+
+    func testConvoyKeepsGapThroughSlowRepliesWithoutBindingCrossTraffic() {
+        for seconds in [0.30, 0.32, 0.40, 0.54] {
+            var clock = SceneCadence()
+            var other = ActorMotion()
+            let start = SIMD3<Double>(1712, -1860, 12.6)
+            let first = clock.motion(from: nil, to: start, at: 0, riding: true, reset: true)
+            let peer = SceneMotion.position(x: start.x + 9, y: start.y, z: start.z)
+            other.observe(position: peer, time: 0, scene: first, vehicle: true)
+            let travel = seconds * 20
+            let moving = clock.motion(from: start, to: start + SIMD3(travel, 0, 0),
+                                      at: seconds, riding: true, reset: false)
+            for dx: Float in [0, 0.05, -0.05] {
+                var ahead = other
+                let position = peer + SIMD3(Float(travel) + dx, 0, 0)
+                ahead.observe(position: position, time: seconds, scene: moving, vehicle: true)
+                XCTAssertEqual(ahead.duration, moving.mapDuration, accuracy: 1e-6)
+                XCTAssertEqual(ahead.position, position)
+                let shownGap = 9 + Double(position.x - peer.x) * 0.28 / ahead.duration - travel
+                XCTAssertEqual(shownGap, 9 + Double(dx), accuracy: 0.001)
+            }
+            for delta in [SIMD3(Float(travel), 0, 1), SIMD3(0, 0, Float(travel)),
+                          SIMD3(-Float(travel), 0, 0), SIMD3(Float(travel) + 1, 0, 0)] {
+                var independent = other
+                independent.observe(position: peer + delta, time: seconds, scene: moving, vehicle: true)
+                XCTAssertEqual(independent.duration, min(0.32, seconds), accuracy: 1e-6)
+            }
+            var missed = other
+            missed.observe(position: peer + SIMD3(Float(travel), 0, 0), time: seconds - 0.1,
+                           scene: moving, vehicle: true)
+            XCTAssertEqual(missed.duration, min(0.32, seconds - 0.1), accuracy: 1e-6)
+        }
     }
 
     func testConvoyKeepsSpacingThroughLateReplyWithoutRepeats() {
@@ -829,7 +866,7 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(next, 0.262, accuracy: 1e-6)
         let localTravel = localStart + (8 - localStart) * 0.10 / next
         let peerTravel = peerStart + (8 - peerStart) * 0.10 / peer.duration
-        XCTAssertEqual(localTravel, peerTravel, accuracy: 0.25)
+        XCTAssertEqual(localTravel, peerTravel, accuracy: 1e-6)
         for tick in 5...10 { _ = packet(Double(tick) / 10, Double(tick * 2)) }
         XCTAssertLessThan(local.duration, 0.11)
         _ = packet(1.1, 20)

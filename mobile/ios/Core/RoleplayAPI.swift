@@ -777,6 +777,7 @@ struct SceneCadence {
         let horizontal = previous?.x != current.x || previous?.y != current.y
         let travel = travelTime(at: time)
         var ride: TimeInterval?
+        var step: SceneMotion.VehicleStep?
         var remaining: TimeInterval?
         if !reset, moved, !horizontal, let horizontalEnd, time >= (last ?? time), horizontalEnd > time {
             remaining = horizontalEnd - time
@@ -787,6 +788,7 @@ struct SceneCadence {
         } else if horizontal, let previous {
             if travel >= 0.035 {
                 let delta = SIMD2(Float(current.x - previous.x), Float(current.y - previous.y))
+                step = .init(displacement: SIMD2(delta.x, -delta.y), elapsed: travel)
                 // A late position can arrive without any duplicate before it.
                 // Use the same elapsed time as the adjacent car, including
                 // when the previous translation has already finished.
@@ -796,7 +798,7 @@ struct SceneCadence {
             }
         }
         let scene = SceneMotion(originMoved: moved, reset: reset, interval: interval,
-                                riding: riding, rideInterval: ride, remainingTravel: remaining)
+                                riding: riding, rideInterval: ride, remainingTravel: remaining, vehicleStep: step)
         if reset { horizontalEnd = nil }
         else if horizontal { horizontalEnd = time + scene.mapDuration }
         return scene
@@ -844,6 +846,21 @@ struct MotionRenderWindow {
 }
 
 struct SceneMotion {
+    // Both displacements must span the same pair of samples. A car that
+    // skipped a position, overtakes, or crosses the road keeps its own clock.
+    struct VehicleStep {
+        let displacement: SIMD2<Float> // SceneKit XZ
+        let elapsed: TimeInterval
+
+        func matches(_ other: SIMD2<Float>, over seconds: TimeInterval) -> Bool {
+            guard abs(seconds - elapsed) < 0.001 else { return false }
+            let d = displacement - other
+            let travel2 = displacement.x * displacement.x + displacement.y * displacement.y
+            // Within 5% of the same travel, with an absolute 20 cm ceiling.
+            return d.x * d.x + d.y * d.y <= min(0.04, travel2 * 0.0025)
+        }
+    }
+
     let originMoved: Bool
     let reset: Bool
 
@@ -851,6 +868,7 @@ struct SceneMotion {
     var riding = false
     var rideInterval: TimeInterval? = nil
     var remainingTravel: TimeInterval? = nil
+    var vehicleStep: VehicleStep? = nil
     var mapDuration: TimeInterval {
         let duration = remainingTravel ?? (riding ? rideInterval ?? interval : interval)
         return reset ? 0 : min(riding ? 0.28 : 0.16, duration ?? 0.10)
@@ -1121,6 +1139,11 @@ struct ActorMotion {
             duration = moveEnd > time ? moveEnd - time : (scene.interval ?? 0.20)
         } else if moved && (0.035...0.55).contains(elapsed) {
             duration = travelCarry.duration(delta, elapsed: elapsed, remaining: moveEnd - time)
+            // Preserve independent world positions and headings. Equal motion
+            // must not stretch a convoy just because only the camera caps at 280 ms.
+            if vehicle, scene.vehicleStep?.matches(delta, over: elapsed) == true {
+                duration = scene.mapDuration
+            }
             moveEnd = time + duration
         } else {
             duration = scene.interval ?? 0.20
