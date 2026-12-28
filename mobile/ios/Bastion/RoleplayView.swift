@@ -135,30 +135,7 @@ final class RoleplaySession: ObservableObject {
               let vehicle = state.vehicles?.first(where: { $0.id == 12 }),
               let start = json["x"] as? Double, let parked = cars[1]["x"] as? Double,
               command.action == "step", command.sequence == state.sequence + 1,
-              command.dx == 0 else { return nil }
-
-        if env["BASTION_UI_TURN"] == run {
-            // Replay a server-side reverse turn through north. Do not feed
-            // the target yaw into the render monitor or the gesture.
-            guard (-1.0...0.0).contains(command.dy), let car = stream.currentCar else { return nil }
-            let tick = min(10, command.sequence - 5)
-            let moving = command.dy < 0 && command.sequence <= 15
-            let angle = moving ? (348 + 4 * tick) % 360 : Int(car.angle)
-            let radians = Double(angle) * .pi / 180
-            let x = car.x + (moving ? 0.5 * sin(radians) : 0)
-            let y = car.y - (moving ? 0.5 * cos(radians) : 0)
-            cars[0]["angle"] = angle
-            cars[0]["x"] = x
-            cars[0]["y"] = y
-            json["vehicles"] = cars
-            json["x"] = x
-            json["y"] = y
-            json["sequence"] = command.sequence
-            if command.dy == 0 { json["messages"] = ["Поворот завершён"] }
-            guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
-            return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
-        }
-        guard (0.0...1.0).contains(command.dy) else { return nil }
+              command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
         var x = vehicle.x
         // Integrate the previous input for the actual time between
         // commands, instead of assuming exactly twelve ticks per packet.
@@ -215,7 +192,30 @@ final class RoleplaySession: ObservableObject {
               var json = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
               var cars = json["vehicles"] as? [[String: Any]], cars.count == 2,
               command.action == "step", command.sequence == state.sequence + 1,
-              command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
+              command.dx == 0 else { return nil }
+
+        if env["BASTION_UI_TURN"] == run {
+            // Replay a server-side reverse turn through north. Do not feed
+            // the target yaw into the render monitor or the gesture.
+            guard (-1.0...0.0).contains(command.dy), let car = stream.currentCar else { return nil }
+            let tick = min(10, command.sequence - 5)
+            let moving = command.dy < 0 && command.sequence <= 15
+            let angle = moving ? Double((348 + 4 * tick) % 360) : car.angle
+            let radians = angle * .pi / 180
+            let x = car.x + (moving ? 0.5 * sin(radians) : 0)
+            let y = car.y - (moving ? 0.5 * cos(radians) : 0)
+            cars[0]["angle"] = angle
+            cars[0]["x"] = x
+            cars[0]["y"] = y
+            json["vehicles"] = cars
+            json["x"] = x
+            json["y"] = y
+            json["sequence"] = command.sequence
+            if command.dy == 0 { json["messages"] = ["Поворот завершён"] }
+            guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+            return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
+        }
+        guard (0.0...1.0).contains(command.dy) else { return nil }
 
         if env["BASTION_UI_LOST_CAR"] == run {
             // Lose the car in the first throttle reply while keeping seat 0.
