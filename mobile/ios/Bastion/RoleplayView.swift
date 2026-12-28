@@ -3791,7 +3791,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let supported = walkers.filter { peerGround.sampled($0.key) }.count
             let shifts = walkers.compactMap { peer -> String? in
                 guard let name = plates[peer.key]?.node, !name.isHidden else { return nil }
-                let offset = hypot(name.simdPosition.x, name.simdPosition.z)
+                let offset = simd_length(name.simdPosition - SIMD3<Float>(0, 1.05, 0))
                 return String(format: "%d=%.2f", peer.player.id ?? -1, offset)
             }.joined(separator: "/")
             return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d, swaps=%d, %@",
@@ -4096,21 +4096,21 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     let anchor = camera.simdConvertPosition(base, from: nil)
                     if let fit = NameplateFit(x: anchor.x, depth: -anchor.z, aspect: aspect,
                                               verticalFOV: Float(lens.fieldOfView), width: tag.width) {
-                        var shift = fit.shift
+                        var placement = SIMD2<Float>(fit.shift, 0)
                         // Peers are sorted by distance. No hit tests on a pan,
                         // passengers, off-screen actors or server-disabled LOS.
-                        if walker, wallChecks > 0, shift == 0, -anchor.z < 17,
+                        if walker, wallChecks > 0, fit.shift == 0, -anchor.z < 17,
                            world.nameTagLOS ?? true, let geometry = placedModels {
                             wallChecks -= 1
                             #if DEBUG && targetEnvironment(simulator)
                             labelChecks += 1
                             #endif
                             let right = camera.simdWorldTransform.columns.0
-                            shift = MapWall.nameShift(fit, in: geometry, at: base, eye: camera.simdWorldPosition,
-                                                       right: SIMD3(right.x, 0, right.z))
+                            placement = MapWall.namePlacement(fit, in: geometry, at: base, eye: camera.simdWorldPosition,
+                                                              right: SIMD3(right.x, 0, right.z))
                         }
-                        let offset = shift == 0 ? SIMD3<Float>.zero : node.simdConvertVector(SIMD3<Float>(shift, 0, 0), from: camera)
-                        let position = SIMD3<Float>(offset.x, tagHeight, offset.z)
+                        let offset = placement.x == 0 ? SIMD3<Float>.zero : node.simdConvertVector(SIMD3<Float>(placement.x, 0, 0), from: camera)
+                        let position = SIMD3<Float>(offset.x, tagHeight + placement.y, offset.z)
                         if plate.simdPosition != position { plate.simdPosition = position }
                         if plate.simdScale.x != fit.scale { plate.simdScale = SIMD3<Float>(repeating: fit.scale) }
                         if plate.isHidden { plate.isHidden = false }
@@ -4123,7 +4123,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 if followCamera {
                     for peer in stream.peers {
                         guard let plate = plates[peer.key], let node = plate.node.parent else { continue }
-                        fitPlate(plate, on: node, at: node.simdWorldPosition, height: plate.node.position.y,
+                        // Always start at the unadjusted height. A raised
+                        // baseline must not accumulate on every camera drag.
+                        let height: Float = peer.player.vehicleID == nil ? 1.05 : plate.node.position.y
+                        fitPlate(plate, on: node, at: node.simdWorldPosition, height: height,
                                  walker: peer.player.vehicleID == nil && peer.distanceSquared <= 144)
                     }
                 }
@@ -4225,7 +4228,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     }
                     // A roof model, boarding marker or passenger row can
                     // change the label even while the car is parked.
-                    let resized = plate.node.position.y != height
+                    let resized = (vehicle != nil || !followCamera) && plate.node.position.y != height
                     if resized { plate.node.position.y = height }
                     if applyPose || cameraChanged || resized || styleChanged {
                         fitPlate(plate, on: anchor, at: target + origin, height: height,

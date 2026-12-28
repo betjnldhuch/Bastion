@@ -371,15 +371,34 @@ final class InteractionTests: XCTestCase {
         let fit = try XCTUnwrap(NameplateFit(x: 0, depth: 4, aspect: 1, verticalFOV: 90, width: 5))
         func displacement(_ eyeY: Float) -> Float {
             SCNTransaction.flush()
-            return MapWall.nameShift(fit, in: region, at: region.simdConvertPosition(SIMD3(0, 0, 0.16), to: nil),
-                                     eye: region.simdConvertPosition(SIMD3(-1, eyeY, 0.25), to: nil),
-                                     right: SIMD3(0, 0, -1))
+            return MapWall.namePlacement(fit, in: region, at: region.simdConvertPosition(SIMD3(0, 0, 0.16), to: nil),
+                                         eye: region.simdConvertPosition(SIMD3(-1, eyeY, 0.25), to: nil),
+                                         right: SIMD3(0, 0, -1)).x
         }
         XCTAssertEqual(displacement(0), -0.51, accuracy: 0.003)
         XCTAssertEqual(displacement(1), 0)
         panel.simdPosition.y = -0.28
         XCTAssertEqual(displacement(0), 0.51, accuracy: 0.003)
         XCTAssertEqual(displacement(-1), 0)
+        panel.removeFromParentNode()
+
+        // A sill clips the lower right corner while leaving the centre
+        // segment clear. The actor is on the camera side of the wall.
+        let sill = face(0)
+        sill.eulerAngles.x = -.pi / 2
+        sill.simdPosition = SIMD3(0, 2.15, 0.18)
+        func lifted() -> SIMD2<Float> {
+            SCNTransaction.flush()
+            return MapWall.namePlacement(fit, in: region, at: region.simdConvertPosition(SIMD3(0, 0, 0.16), to: nil),
+                                         eye: region.simdConvertPosition(SIMD3(0, -1.2, 0.42), to: nil),
+                                         right: SIMD3(0, 0, -1))
+        }
+        XCTAssertEqual(lifted(), SIMD2<Float>(0, 0.30))
+        let occluder = face(-0.5)
+        XCTAssertEqual(lifted(), .zero)
+        occluder.removeFromParentNode()
+        sill.removeFromParentNode()
+        XCTAssertEqual(lifted(), .zero)
     }
     #endif
 

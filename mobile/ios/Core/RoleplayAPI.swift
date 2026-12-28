@@ -430,7 +430,7 @@ struct NameplateFit {
     let scale: Float
     let shift: Float
     private let room: ClosedRange<Float>
-    private let half: Float
+    let half: Float
 
     init?(x: Float, depth: Float, aspect: Float, verticalFOV: Float, width: Float) {
         guard x.isFinite, depth > 0.05, aspect > 0, verticalFOV > 0, verticalFOV < 180,
@@ -2929,25 +2929,43 @@ enum MapWall {
         SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.all.rawValue
     ]
 
-    static func nameShift(_ fit: NameplateFit, in region: SCNNode, at base: SIMD3<Float>,
-                          eye: SIMD3<Float>, right: SIMD3<Float>) -> Float {
+    // Billboard coordinates in metres. Only consider a raised baseline if
+    // the camera can see the actor and both revised lower corners.
+    static func namePlacement(_ fit: NameplateFit, in region: SCNNode, at base: SIMD3<Float>,
+                              eye: SIMD3<Float>, right: SIMD3<Float>) -> SIMD2<Float> {
+        guard fit.shift == 0, fit.half <= 1.16 else { return SIMD2(fit.shift, 0) }
         func local(_ point: SIMD3<Float>) -> SCNVector3 {
             let p = region.simdConvertPosition(point, from: nil)
             return SCNVector3(x: .init(p.x), y: .init(p.y), z: .init(p.z))
         }
+        let camera = local(eye)
         let center = base + SIMD3<Float>(0, 0.09, 0)
         func unobstructed(_ point: SIMD3<Float>) -> Bool {
-            region.hitTestWithSegment(from: local(eye), to: local(point), options: closest).isEmpty
+            region.hitTestWithSegment(from: camera, to: local(point), options: closest).isEmpty
         }
-        return fit.avoidingWall { reach in
+        let side = right * fit.half
+        func corners(_ at: SIMD3<Float>) -> Bool {
+            let bottom = at - SIMD3<Float>(0, 0.04, 0)
+            return unobstructed(bottom - side) && unobstructed(bottom + side)
+        }
+        // A projecting sill can cover the lower edge but miss the entire
+        // horizontal centre segment. A walkable top still occludes text.
+        let clipped = !corners(base)
+        if clipped {
+            guard unobstructed(base - SIMD3<Float>(0, 0.45, 0)) else { return .zero }
+            let raised = base + SIMD3<Float>(0, 0.30, 0)
+            if corners(raised) && unobstructed(raised) { return SIMD2(0, 0.30) }
+        }
+        let shift = fit.avoidingWall { reach in
             let side = right * reach
             guard let hit = contact(in: region, from: local(center - side), to: local(center + side)) else { return nil }
             return Float(hit.distance) - reach
         } visible: {
-            unobstructed(base - SIMD3<Float>(0, 0.45, 0))
+            clipped || unobstructed(base - SIMD3<Float>(0, 0.45, 0))
         } clear: { offset in
             unobstructed(center + right * offset)
         }
+        return SIMD2(shift, 0)
     }
 
     static func contact(in region: SCNNode, from start: SCNVector3, to end: SCNVector3) -> WalkIntent.Contact? {
