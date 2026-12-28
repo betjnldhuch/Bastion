@@ -510,6 +510,13 @@ final class LauncherUITests: XCTestCase {
         }
         let idle = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "draw=idle/"), object: scene)
         XCTAssertEqual(XCTWaiter.wait(for: [idle], timeout: 8), .completed, "Отрисовка не вернулась в экономный режим")
+        if !convoy {
+            let speed = app.descendants(matching: .any)["drive.speed"]
+            XCTAssertTrue(speed.waitForExistence(timeout: 5))
+            XCTAssertEqual(speed.label, "0 км/ч", line.label)
+            XCTAssertTrue(line.label.contains("докат"), line.label)
+            print("Bastion stop", route, speed.label, line.label)
+        }
         let finish = scene.value as? String ?? "missing"
         let activeCount = finish.components(separatedBy: "draw=idle/").last?.split(separator: ",").first
         XCTAssertGreaterThan(Int(activeCount.map(String.init) ?? "") ?? 0, 3, finish)

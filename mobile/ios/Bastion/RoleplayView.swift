@@ -123,8 +123,11 @@ final class RoleplaySession: ObservableObject {
     private var roadTestTime: TimeInterval?
     private var roadTestElapsed: TimeInterval = 0
     private var roadTestLimited = false
+    private var roadReleaseX: Double?
 
-    private func stationDriveReply(_ command: DriveRequest) -> WorldSnapshot? {
+    // nil is an ordinary state poll after release, never another pedal
+    // request. Polls keep the last acknowledged command sequence.
+    private func stationDriveReply(_ command: DriveRequest?) -> WorldSnapshot? {
         let env = ProcessInfo.processInfo.environment
         guard api == nil, token == nil, let run = env["BASTION_UI_RUN"],
               env["BASTION_UI_STATION_DRIVE"] == run, let state, state.drive?.vehicleID == 12,
@@ -133,10 +136,13 @@ final class RoleplaySession: ObservableObject {
               var cars = json["vehicles"] as? [[String: Any]], cars.count == 2,
               var peers = json["nearby"] as? [[String: Any]], peers.count == 3 || peers.count == 6,
               let vehicle = state.vehicles?.first(where: { $0.id == 12 }),
-              let start = json["x"] as? Double, let parked = cars[1]["x"] as? Double,
-              command.action == "step", command.sequence == state.sequence + 1,
-              command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
+              let start = json["x"] as? Double, let parked = cars[1]["x"] as? Double else { return nil }
+        if let command {
+            guard command.action == "step", command.sequence == state.sequence + 1,
+                  command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
+        } else if roadReleaseX == nil || roadTestPedal != 0 { return nil }
         if env["BASTION_UI_CONVOY"] == run {
+            guard let command else { return nil }
             // Same displacement in both confirmed positions. A long reply
             // follows two ordinary ones. Occupants trail their car by a tick.
             let advance = command.sequence.isMultiple(of: 3) ? 2.8 : 1.2
@@ -161,20 +167,24 @@ final class RoleplaySession: ObservableObject {
         // commands, instead of assuming exactly twelve ticks per packet.
         let now = ProcessInfo.processInfo.systemUptime
         let elapsed = max(0, now - (roadTestTime ?? now))
-        roadTestElapsed += elapsed
+        if command != nil { roadTestElapsed += elapsed }
         roadTestTime = now
         var t = 0.0
         while t < elapsed {
             let dt = min(0.02, elapsed - t)
-            let target = t < 0.38 ? roadTestPedal * 20 : 0
+            // Peace expires the old input before translating this tick.
+            let target = t + dt < 0.38 ? roadTestPedal * 20 : 0
             let change = (target < roadTestSpeed ? 14.0 : 6.0) * dt
             roadTestSpeed += min(change, max(-change, target - roadTestSpeed))
             x += roadTestSpeed * dt
             if t >= 0.38 && roadTestSpeed == 0 { break }
             t += dt
         }
-        roadTestPedal = command.dy
-        if command.dy > 0 && command.dy < 0.9 { roadTestLimited = true }
+        if let command {
+            roadTestPedal = command.dy
+            if command.dy > 0 && command.dy < 0.9 { roadTestLimited = true }
+            roadReleaseX = command.dy == 0 ? x : nil
+        }
         cars[0]["x"] = x
         peers[0]["x"] = vehicle.x // Both riders trail the car by one reply.
         let step = roadTestElapsed / 0.24
@@ -189,14 +199,18 @@ final class RoleplaySession: ObservableObject {
         json["vehicles"] = cars
         json["nearby"] = peers
         json["x"] = vehicle.x
-        json["sequence"] = command.sequence
-        if command.dy == 0 {
+        json["sequence"] = command?.sequence ?? state.sequence
+        // Wait for a stationary sample after the last displacement, so
+        // RoadSpeed has to settle via the regular state observer.
+        if command == nil, let release = roadReleaseX, roadTestSpeed == 0, x == vehicle.x,
+           (0.18...RoadSpeed.maxSample).contains(now - stream.sampledAt) {
+            roadReleaseX = nil
             // Independent measurements of the taxi nose and ambulance tail
             // in the full cache. Generic sedan lengths miss 2.67 metres.
             let gap = parked - x - (2.564 + 3.901)
-            let ok = roadTestLimited && x - start > 7 && gap > 0 && gap < 4.5
+            let ok = roadTestLimited && x >= release && x - start > 7 && gap > 0 && gap < 4.5
             let result = ok ? "Проезд проверен" : "Проверь остановку"
-            json["messages"] = [String(format: "%@ · %.2f м · зазор %.2f м", result, x - start, gap)]
+            json["messages"] = [String(format: "%@ · докат %.3f м · зазор %.2f м", result, x - release, gap)]
         }
         guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
         return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
@@ -416,6 +430,13 @@ final class RoleplaySession: ObservableObject {
         if active, !busy, needsRefresh, api == nil, token == nil, let fresh = boardingRefresh {
             boardingRefresh = nil
             acceptRefresh(fresh)
+            return
+        }
+        if active, !busy, !needsRefresh, api == nil, token == nil, roadReleaseX != nil {
+            let start = ProcessInfo.processInfo.systemUptime
+            guard let fresh = stationDriveReply(nil) else { return }
+            let accepted = acceptRefresh(fresh)
+            pollClock.record(start: start, end: ProcessInfo.processInfo.systemUptime, accepted: accepted)
             return
         }
         #endif
