@@ -135,7 +135,30 @@ final class RoleplaySession: ObservableObject {
               let vehicle = state.vehicles?.first(where: { $0.id == 12 }),
               let start = json["x"] as? Double, let parked = cars[1]["x"] as? Double,
               command.action == "step", command.sequence == state.sequence + 1,
-              command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
+              command.dx == 0 else { return nil }
+
+        if env["BASTION_UI_TURN"] == run {
+            // Replay a server-side reverse turn through north. Do not feed
+            // the target yaw into the render monitor or the gesture.
+            guard (-1.0...0.0).contains(command.dy), let car = stream.currentCar else { return nil }
+            let tick = min(10, command.sequence - 5)
+            let moving = command.dy < 0 && command.sequence <= 15
+            let angle = moving ? (348 + 4 * tick) % 360 : Int(car.angle)
+            let radians = Double(angle) * .pi / 180
+            let x = car.x + (moving ? 0.5 * sin(radians) : 0)
+            let y = car.y - (moving ? 0.5 * cos(radians) : 0)
+            cars[0]["angle"] = angle
+            cars[0]["x"] = x
+            cars[0]["y"] = y
+            json["vehicles"] = cars
+            json["x"] = x
+            json["y"] = y
+            json["sequence"] = command.sequence
+            if command.dy == 0 { json["messages"] = ["Поворот завершён"] }
+            guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+            return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
+        }
+        guard (0.0...1.0).contains(command.dy) else { return nil }
         var x = vehicle.x
         // Integrate the previous input for the actual time between
         // commands, instead of assuming exactly twelve ticks per packet.
@@ -1472,7 +1495,11 @@ struct RoleplayView: View {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
                 guard session.viewID == viewID, canPanCamera else { return }
-                let initial = dragStart ?? orbit ?? CameraOrbit(heading: gestureHeading ?? session.stream.currentCar?.angle ?? session.state?.heading ?? 0)
+                let car = session.stream.currentCar
+                let initial = dragStart ?? orbit ?? CameraOrbit.start(
+                    heading: gestureHeading ?? car?.angle ?? session.state?.heading ?? 0,
+                    driving: car != nil,
+                    presentedRight: car == nil ? nil : freeCamera.view?.pointOfView?.presentation.simdWorldTransform.columns.0)
                 dragStart = initial
                 orbit = initial.dragged(right: Double(value.translation.width), down: Double(value.translation.height))
             }
@@ -3156,6 +3183,14 @@ private final class StationCameraMonitor: NSObject, SCNSceneRendererDelegate {
         guard let camera = renderer.pointOfView else { return }
         let pose = camera.presentation.simdWorldTransform
         let root = scene.rootNode
+        if let parent = camera.parent, parent.name == "420" {
+            let axis = parent.presentation.simdWorldTransform.columns.0
+            lock.lock()
+            samples.recordPose(right: pose.columns.0, up: pose.columns.1, position: pose.columns.3)
+            samples.recordTurn(error: simd_length(axis - pose.columns.0))
+            lock.unlock()
+            return
+        }
         let actors = root.childNode(withName: "worldOrigin", recursively: false)?.childNodes ?? []
         let axes = (root.childNodes + actors).compactMap { actor -> SIMD3<Float>? in
             guard let body = actor.childNode(withName: "body", recursively: false),
@@ -3199,6 +3234,12 @@ private final class StationCameraView: SCNView {
 
     override var accessibilityValue: String? {
         get {
+            if super.accessibilityValue == "turn-follow", let sample = monitor?.snapshot {
+                let ready = sample.turnFrames >= 3 && abs(sample.yawDegrees - 28) < 0.1 &&
+                    sample.turnError < 0.001 && sample.firstFailure == nil
+                let status = ready ? "aligned" : "pending"
+                return "turn \(status) frames=\(sample.turnFrames) error=\(sample.turnError) yaw=\(sample.yawDegrees) roll=\(sample.peak)"
+            }
             guard super.accessibilityValue == "station: 3 upright" else { return super.accessibilityValue }
             guard window != nil, let sample = monitor?.snapshot,
                   sample.count >= firstFrame + 3 else { return "waiting for rendered frames" }
@@ -3432,8 +3473,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SCNView {
         #if DEBUG && targetEnvironment(simulator)
-        let view: SCNView = ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] == nil
-            ? SCNView() : StationCameraView()
+        let env = ProcessInfo.processInfo.environment
+        let view: SCNView = env["BASTION_SKIN_CHECK"] != nil || env["BASTION_UI_TURN"] != nil
+            ? StationCameraView() : SCNView()
         #else
         let view = SCNView()
         #endif
@@ -3465,7 +3507,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         guard visible else { return }
         context.coordinator.update(world, support: freeCamera, stream: stream, aspect: aspect, gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom, region: region, floors: floors, models: models)
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
+        if ProcessInfo.processInfo.environment["BASTION_UI_TURN"] != nil {
+            uiView.isAccessibilityElement = true
+            uiView.accessibilityValue = context.coordinator.camera.parent === context.coordinator.scene.rootNode
+                ? "turn-manual" : "turn-follow"
+        } else if ProcessInfo.processInfo.environment["BASTION_SKIN_CHECK"] != nil {
             uiView.isAccessibilityElement = true
             let waitingForVehicle = stream.cars.contains { models[.vehicle($0.model)] == nil }
             uiView.accessibilityValue = waitingForVehicle ? "waiting for vehicle mesh" : context.coordinator.skinReport()
@@ -3489,6 +3535,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let driving: Bool
         }
         private var lastCamera: CameraQuery?
+        private var lastArm: FollowCameraOffset?
         private struct ViewInput: Equatable {
             let aspect: Float
             let gestureHeading, facing: Double?
@@ -3673,7 +3720,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let expected = SceneMotion.position(x: driver.x, y: driver.y, z: driver.z)
             if placedModels.parent !== worldOrigin || placedModels.simdPosition != .zero ||
                 worldOrigin.simdPosition != -expected || carMotion[driver.id]?.position != expected ||
-                car.node.parent !== scene.rootNode || car.node.simdPosition != .zero ||
+                car.node.parent !== scene.rootNode || camera.parent !== car.node || car.node.simdPosition != .zero ||
                 ambulance.node.parent !== worldOrigin || node.parent !== car.node || node.simdPosition != .zero ||
                 node.simdWorldPosition != car.node.simdWorldPosition || plates[rider.key] != nil ||
                 plate.parent !== ambulance.node || simd_length(car.node.simdWorldPosition) > 0.01 {
@@ -3748,6 +3795,49 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let contact = hit.worldCoordinates
             let distance = simd_length(SIMD3<Float>(contact.x - focus.x, contact.y - focus.y, contact.z - focus.z))
             return .init(distance, normalY: hit.worldNormal.y)
+        }
+
+        private func updateVehicles(_ world: WorldSnapshot, stream: WorldStream,
+                                    models: [StreamedModel: SCNNode], motion: SceneMotion) {
+            let streamedIDs = stream.carIDs
+            for car in stream.cars {
+                guard stream.carPoints[car.id] != nil else { continue }
+                // Pool IDs can be reused after a vehicle is destroyed.
+                if let old = cars[car.id], old.model != car.model {
+                    old.node.removeFromParentNode()
+                    cars.removeValue(forKey: car.id)
+                }
+                let existing = cars[car.id]
+                let visual = existing ?? VehicleVisual(model: car.model)
+                visual.update(prototype: models[.vehicle(car.model)], paint: car.paint) {
+                    vehicleModel(model: car.model, primary: car.paint.primary)
+                }
+                if existing == nil {
+                    cars[car.id] = visual
+                    carMotion[car.id] = ActorMotion()
+                }
+                visual.updateBoardingTarget(eligible: world.boardingRole(for: car.id) != nil) {
+                    let label = nameplate("№\(car.id)").node
+                    label.renderingOrder = 100
+                    label.childNode(withName: "nameBackground", recursively: false)?.renderingOrder = 99
+                    label.scale = SCNVector3(0.19, 0.19, 0.19)
+                    label.geometry?.firstMaterial?.diffuse.contents = UIColor.systemGreen
+                    label.geometry?.firstMaterial?.writesToDepthBuffer = false
+                    return label
+                }
+                let target = SceneMotion.position(x: car.x, y: car.y, z: car.z)
+                var track = carMotion[car.id] ?? ActorMotion()
+                let heading = car.heading
+                let local = stream.currentCar?.id == car.id
+                track.observe(position: target, time: stream.sampledAt, scene: motion,
+                              vehicle: true, localCar: local, heading: heading)
+                carMotion[car.id] = track
+                visual.place(root: scene.rootNode, world: worldOrigin, local: local, track: track, heading: heading)
+            }
+            for id in Array(cars.keys) where !streamedIDs.contains(id) {
+                carMotion.removeValue(forKey: id)
+                cars.removeValue(forKey: id)?.node.removeFromParentNode()
+            }
         }
 
         func update(_ world: WorldSnapshot, support: FreeCameraView, stream: WorldStream, aspect: Float, gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom, region: BastionMapRegion?, floors: MapFloors?, models: [StreamedModel: SCNNode]) {
@@ -3855,17 +3945,20 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if (moved || motion.reset), let view = support.view {
                 WorldFrameMeter.shared.animate(view, duration: motion.mapDuration)
             }
-            let streamedIDs = stream.carIDs
-            let driving = world.vehicleControl?.vehicleID.map { streamedIDs.contains($0) } ?? false
+            // Resolve the vehicle first, including removal and model changes
+            // at a fixed position, before choosing the camera's parent.
+            if refresh { updateVehicles(world, stream: stream, models: models, motion: motion) }
+            let driving = stream.currentCar != nil
             var cameraChanged = false
             if followCamera {
+                let anchor = orbit == nil && gestureHeading == nil ? stream.currentCar.flatMap { cars[$0.id]?.node } : nil
                 let yaw = PlayerOrientation.radians(orbit?.heading ?? gestureHeading)
                     ?? stream.currentCar?.heading ?? ownYaw
-                let angle = Float(orbit?.elevation ?? (driving ? 20 : 16)) * .pi / 180
+                let angle = Float(orbit?.elevation ?? CameraOrbit.defaultElevation(driving: driving)) * .pi / 180
                 let radius = zoom.radius(driving: driving)
                 let query = CameraQuery(origin: origin, yaw: yaw, angle: angle, radius: radius,
                                         aspect: aspect, driving: driving)
-                if regionChanged || query != lastCamera {
+                if regionChanged || query != lastCamera || camera.parent !== (anchor ?? scene.rootNode) {
                     cameraChanged = true
                     lastCamera = query
                     let distance = radius * cos(angle)
@@ -3876,7 +3969,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     let resolved = desired.resolved(driving: driving) { ray in
                         cameraContact(from: SCNVector3(0, ray.focusHeight, 0), to: position(ray))
                     }
-                    LevelCameraFrame(yaw: yaw, arm: resolved).place(camera, at: position(resolved))
+                    // The car already animates the whole camera arm. Only write
+                    // a new local transform for a zoom, obstruction or rebind.
+                    if anchor == nil || camera.parent !== anchor || resolved != lastArm {
+                        resolved.placeCamera(camera, root: scene.rootNode, vehicle: anchor, yaw: yaw)
+                        lastArm = resolved
+                    }
                 } else if !refresh {
                     // Stick-only updates already turned the player above.
                     return
@@ -3908,49 +4006,11 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 return
             }
             renderedModels = models
-            setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
-            walk(own, x: world.x, y: world.y, elevation: renderZ, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil,
+            let localBody = setBody(own, prototype: world.skin.flatMap { models[.pedestrian($0)] }, local: true)
+            walk(own, body: localBody, x: world.x, y: world.y, elevation: renderZ, reset: teleported, inVehicle: world.vehicleControl?.vehicleID != nil,
                  travelTime: motion.mapDuration, now: stream.sampledAt)
-            updateBody(own, x: observer.x, y: observer.y, z: observer.z, vehicle: world.vehicleControl?.vehicleID,
+            updateBody(own, body: localBody, x: observer.x, y: observer.y, z: observer.z, vehicle: world.vehicleControl?.vehicleID,
                        inside: driving, reset: sceneChanged, yaw: ownYaw)
-            for car in stream.cars {
-                guard stream.carPoints[car.id] != nil else { continue }
-                // Pool IDs can be reused after a vehicle is destroyed.
-                if let old = cars[car.id], old.model != car.model {
-                    old.node.removeFromParentNode()
-                    cars.removeValue(forKey: car.id)
-                }
-                let existing = cars[car.id]
-                let visual = existing ?? VehicleVisual(model: car.model)
-                visual.update(prototype: models[.vehicle(car.model)], paint: car.paint) {
-                    vehicleModel(model: car.model, primary: car.paint.primary)
-                }
-                if existing == nil {
-                    cars[car.id] = visual
-                    carMotion[car.id] = ActorMotion()
-                }
-                visual.updateBoardingTarget(eligible: world.boardingRole(for: car.id) != nil) {
-                    let label = nameplate("№\(car.id)").node
-                    label.renderingOrder = 100
-                    label.childNode(withName: "nameBackground", recursively: false)?.renderingOrder = 99
-                    label.scale = SCNVector3(0.19, 0.19, 0.19)
-                    label.geometry?.firstMaterial?.diffuse.contents = UIColor.systemGreen
-                    label.geometry?.firstMaterial?.writesToDepthBuffer = false
-                    return label
-                }
-                let target = SceneMotion.position(x: car.x, y: car.y, z: car.z)
-                var track = carMotion[car.id] ?? ActorMotion()
-                let heading = car.heading
-                let local = stream.currentCar?.id == car.id
-                track.observe(position: target, time: stream.sampledAt, scene: motion,
-                              vehicle: true, localCar: local, heading: heading)
-                carMotion[car.id] = track
-                visual.place(root: scene.rootNode, world: worldOrigin, local: local, track: track, heading: heading)
-            }
-            for id in Array(cars.keys) where !streamedIDs.contains(id) {
-                carMotion.removeValue(forKey: id)
-                cars.removeValue(forKey: id)?.node.removeFromParentNode()
-            }
             if let surfaces {
                 peerGround.update(stream, defaultZ: world.z) { player, center, reach in
                     surfaces.probe(x: player.x, y: player.y, center: center, reach: reach).height
@@ -4015,13 +4075,13 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                         plates[peer.key]?.style = style
                     }
                 }
-                setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
-                walk(node, x: player.x, y: player.y, elevation: peerZ, reset: teleported || track.jumped, inVehicle: player.vehicleID != nil,
+                let peerBody = setBody(node, prototype: player.skin.flatMap { models[.pedestrian($0)] }, local: false)
+                walk(node, body: peerBody, x: player.x, y: player.y, elevation: peerZ, reset: teleported || track.jumped, inVehicle: player.vehicleID != nil,
                      travelTime: track.duration, now: stream.sampledAt)
                 // Door offsets must start at the actual rendered anchor.
                 // A passenger's raw coordinates can lag behind their car.
                 let peerYaw = binding.yaw
-                let crossing = updateBody(node, x: Double(target.x), y: -Double(target.z), z: Double(target.y),
+                let crossing = updateBody(node, body: peerBody, x: Double(target.x), y: -Double(target.z), z: Double(target.y),
                                           vehicle: player.vehicleID, inside: insideCar, reset: sceneChanged,
                                           yaw: peerYaw)
                 let applyPose = needsPose || binding.changed || crossing
@@ -4062,13 +4122,12 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         }
 
         @discardableResult
-        private func updateBody(_ node: SCNNode, x: Double, y: Double, z: Double,
+        private func updateBody(_ node: SCNNode, body: SCNNode, x: Double, y: Double, z: Double,
                                 vehicle: Int?, inside: Bool, reset: Bool, yaw: Float) -> Bool {
             let key = ObjectIdentifier(node)
             let step = boarding[key, default: BoardingState()].update(
                 x: x, y: y, z: z, vehicle: vehicle, visible: inside, reset: reset)
             let changed = boarding[key]?.anchorChanged == true
-            guard let body = node.childNode(withName: "body", recursively: false) else { return changed }
             let actionKey = "seatTransition"
             let active = body.action(forKey: actionKey) != nil
             if !changed && step == nil && active && inside == (vehicle != nil) { return false }
@@ -4113,20 +4172,18 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return true
         }
 
-        private func walk(_ node: SCNNode, x: Double, y: Double, elevation: Double, reset: Bool, inVehicle: Bool,
+        private func walk(_ node: SCNNode, body: SCNNode, x: Double, y: Double, elevation: Double, reset: Bool, inVehicle: Bool,
                           travelTime: TimeInterval, now: TimeInterval) {
             let key = ObjectIdentifier(node)
             guard let change = strides[key, default: WalkingPhase()].update(
                 x: x, y: y, reset: reset, inVehicle: inVehicle, elevation: elevation, travelTime: travelTime, now: now) else { return }
-            if !inVehicle, let body = node.childNode(withName: "body", recursively: false),
-               body.action(forKey: "seatTransition") != nil {
+            if !inVehicle, body.action(forKey: "seatTransition") != nil {
                 body.removeAction(forKey: "seatTransition")
                 body.position = SCNVector3Zero
                 body.opacity = 1
             }
             let gait: WalkingPhase?
             if case .step = change { gait = strides[key] } else { gait = nil }
-            guard let body = node.childNode(withName: "body", recursively: false) else { return }
             body.removeAction(forKey: "settle")
             guard let groups = poseGroups[key], !groups.isEmpty else { return }
             guard let gait else {
@@ -4190,10 +4247,10 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             var previous: [Int: Int] = [:]
         }
 
-        private func setBody(_ node: SCNNode, prototype: SCNNode?, local: Bool) {
+        private func setBody(_ node: SCNNode, prototype: SCNNode?, local: Bool) -> SCNNode {
             let key = ObjectIdentifier(node)
             let old = node.childNode(withName: "body", recursively: false)
-            guard old == nil || playerSources[key] !== prototype else { return }
+            if let old, playerSources[key] === prototype { return old }
             let color = local ? UIColor(red: 0.79, green: 0.64, blue: 0.29, alpha: 1)
                               : UIColor(red: 0.22, green: 0.72, blue: 0.82, alpha: 1)
             let body = SCNNode()
@@ -4208,6 +4265,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             playerSources[key] = prototype
             let rigs = PlayerRig.parts(in: body).compactMap { $0.morpher }
             poseGroups[key] = Dictionary(grouping: rigs) { min(16, $0.targets.count) }
+            return body
         }
 
         private func updateRing(_ node: SCNNode, _ checkpoint: GameCheckpoint?, world: WorldSnapshot) {

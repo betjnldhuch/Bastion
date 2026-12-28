@@ -2301,7 +2301,8 @@ struct RoadPath {
     }
     private let course, timedCourse: [Pose]
     private static let prediction = 0.75
-    private let curvature, arc, lead, pivotOffset: Double
+    private let curvature, arc, lead, pivotOffset, turnAngle: Double
+    private let brakingTurn: Bool
 
     init?(_ car: NearbyVehicle, pedal: Double, sampleInterval: TimeInterval = 0.18,
           steer: Double = 0, speed: Double? = nil, movingTraffic: Bool = true,
@@ -2339,13 +2340,32 @@ struct RoadPath {
         // sum by adding half of a 20 ms reference step times the change
         // in direction. No offset along a straight or at rest.
         lead = arc == 0 ? 0 : velocity * 0.01
+        brakingTurn = braking && velocity > 7.5 && arc > 0
         let center = SIMD2(car.x, car.y) + direction * pivotOffset
         var poses = [Pose(center: center, right: right, direction: direction, travel: 0)]
+        var turned = 0.0
         if arc > 0 {
             let count = Int(ceil(arc / 0.4))
             poses.reserveCapacity(count + 2)
             for i in 1...count {
                 let s = arc * Double(i) / Double(count)
+                if brakingTurn {
+                    // Above 7.5 m/s Peace caps the yaw rate per second.
+                    // As v drops by 14 m/s², the turn tightens per metre.
+                    let a = poses[i - 1]
+                    let ds = s - a.travel
+                    let speed = sqrt(max(0, velocity * velocity - 14 * (a.travel + s)))
+                    let delta = input * min(8, 60 / max(7.5, speed)) * Double.pi / 180 * ds
+                    let angle = max(-0.46 - turned, min(0.46 - turned, delta))
+                    turned += angle
+                    let c = cos(angle), t = sin(angle)
+                    let next = a.direction * c + a.right * t
+                    let displacement = (a.direction + next) * (ds * 0.5)
+                    let shift = (next - a.direction) * (speed * 0.01 + pivotOffset)
+                    poses.append(Pose(center: a.center + displacement + shift,
+                                      right: a.right * c - a.direction * t, direction: next, travel: s))
+                    continue
+                }
                 let c = cos(k * s), t = sin(k * s)
                 // The offset between the pivot and the box rotates with the vehicle.
                 let forward = t / k + (lead + pivotOffset) * (c - 1)
@@ -2355,6 +2375,7 @@ struct RoadPath {
                                   direction: direction * c + right * t, travel: s))
             }
         }
+        turnAngle = brakingTurn ? abs(turned) : abs(curvature) * arc
         let last = poses[poses.count - 1]
         poses.append(Pose(center: last.center + last.direction * (horizon - last.travel),
                           right: last.right, direction: last.direction, travel: horizon))
@@ -2427,10 +2448,11 @@ struct RoadPath {
         let offset = center - path[0].center
         let along = dot(offset, direction)
         let side = abs(dot(offset, right))
-        let radius = half.x + half.y + size.x + size.y + abs(lead + pivotOffset) * abs(curvature) * arc
+        let reachOffset = brakingTurn ? max(abs(lead + pivotOffset), abs(pivotOffset)) : abs(lead + pivotOffset)
+        let radius = half.x + half.y + size.x + size.y + reachOffset * turnAngle
         let reach = radius + speed * Self.prediction
         guard along > -reach, along < horizon + reach,
-              side < reach + horizon * min(1, abs(curvature) * arc) else { return nil }
+              side < reach + horizon * min(1, turnAngle) else { return nil }
         let forward = across.map { SIMD2(-$0.y, $0.x) }
         let distanceSquared = dot(offset, offset)
         func extent(_ axis: SIMD2<Double>) -> Double {
@@ -2532,6 +2554,7 @@ struct RoadPath {
 
     func covers(_ path: RoadPath) -> Bool {
         reverse == path.reverse && horizon >= path.horizon && curvature == path.curvature && arc == path.arc
+            && brakingTurn == path.brakingTurn
             && lead == path.lead && half == path.half && pivotOffset == path.pivotOffset
             && car.id == path.car.id && car.model == path.car.model && car.x == path.car.x
             && car.y == path.car.y && car.z == path.car.z && car.angle == path.car.angle
@@ -3332,6 +3355,17 @@ struct CameraRollSamples {
     private(set) var undefinedCount = 0
     private(set) var skinFrames = 0
     private(set) var firstSkinFailure: Int?
+    private(set) var turnFrames = 0
+    private(set) var turnError: Float = 0
+
+    mutating func recordTurn(error: Float) {
+        turnError = error.isFinite ? max(turnError, error) : .infinity
+        // The fixture only sends multiples of four degrees. Count actual
+        // interpolated frames, not repeated samples of packet endpoints.
+        if yawDegrees > -12 && yawDegrees < 28 && abs(yawDegrees.remainder(dividingBy: 4)) > 0.05 {
+            turnFrames += 1
+        }
+    }
 
     // In the station fixture all three actors are standing. The model's
     // original +Z axis must be world +Y even during a heading transition.
@@ -3368,6 +3402,25 @@ struct CameraRollSamples {
 #endif
 
 #if canImport(SceneKit)
+extension FollowCameraOffset {
+    // The local vehicle pivots at the scene origin. In follow mode inherit
+    // its actual animated yaw, including any interrupted turn. Manual orbit
+    // and walking are in world space. Collision queries stay in world space.
+    func placeCamera(_ camera: SCNNode, root: SCNNode, vehicle: SCNNode?, yaw: Float) {
+        let parent = vehicle ?? root
+        let local: Float = vehicle == nil ? yaw : 0
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        if camera.parent !== parent {
+            camera.removeFromParentNode()
+            parent.addChildNode(camera)
+        }
+        let point = SCNVector3(x: .init(back * sin(local)), y: .init(focusHeight + up), z: .init(back * cos(local)))
+        LevelCameraFrame(yaw: local, arm: self).place(camera, at: point)
+        SCNTransaction.commit()
+    }
+}
+
 extension LevelCameraFrame {
     func place(_ camera: SCNNode, at position: SCNVector3) {
         // Interpolating two yaw/pitch orientations can introduce transient roll.
@@ -3409,6 +3462,17 @@ struct FollowZoom: Equatable {
 struct CameraOrbit: Equatable {
     let heading: Double
     let elevation: Double
+
+    static func defaultElevation(driving: Bool) -> Double { driving ? 20 : 16 }
+
+    static func start(heading: Double, driving: Bool, presentedRight: SIMD4<Float>?) -> Self {
+        var initial = heading
+        if driving, let axis = presentedRight, axis.x.isFinite, axis.z.isFinite,
+           hypot(axis.x, axis.z) > 0.0001 {
+            initial = atan2(-Double(axis.z), Double(axis.x)) * 180 / .pi
+        }
+        return Self(heading: initial, elevation: defaultElevation(driving: driving))
+    }
 
     init(heading: Double, elevation: Double = 16) {
         self.heading = heading.isFinite ? heading.truncatingRemainder(dividingBy: 360) : 0

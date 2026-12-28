@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 #if canImport(SceneKit)
 import SceneKit
+import simd
 #endif
 @testable import BastionCore
 
@@ -229,6 +230,42 @@ final class InteractionTests: XCTestCase {
             XCTAssertNotNil(turn.gap(to: pedestrian(-1.3, -1)))
             XCTAssertNil(turn.gap(to: pedestrian(0, -3)))
             XCTAssertNil(turn.gap(to: pedestrian(-2, -1)))
+        }
+    }
+
+    func testDecelerationTightensFastTurnBeforeEngagingReverse() throws {
+        let taxi = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1.288477, -2.93751),
+                                              maximum: SIMD2(1.288477, 2.564047)))
+        for side in [-1.0, 1.0] {
+            for full in [false, true] {
+                let speed = full ? 11.0 : 12.0
+                let body = full ? taxi : nil
+                let own = roadCar(7, 0, 0)
+                let peer = NearbyPlayer(id: 8, name: "Side", markerVisible: true, rgb: nil,
+                                        x: side * 2.1, y: full ? 3.0 : 4.4, z: 0,
+                                        heading: nil, skin: 1, vehicleID: nil, seat: nil)
+                var meter = RoadSpeed()
+                meter.observe(roadCar(7, 0, -0.2 * speed), at: 0)
+                meter.observe(own, at: 0.2)
+                let steer = RoadPath.steering(side, speed: speed)
+                let turning = try XCTUnwrap(RoadPath(own, pedal: 1, steer: steer, speed: speed,
+                                                     footprint: body, braking: true))
+                let cruising = try XCTUnwrap(RoadPath(own, pedal: 1, steer: steer, speed: speed, footprint: body))
+                XCTAssertFalse(cruising.covers(turning))
+                XCTAssertNil(cruising.gap(to: peer))
+                let gap = try XCTUnwrap(turning.gap(to: peer))
+                // First contact in a 20 ms integration of Peace driveTick.
+                XCTAssertEqual(gap, full ? 2.449 : 3.155, accuracy: 0.10)
+                for pedal in [0.0, -1.0] {
+                    let input = meter.constrained(own, steer: side, pedal: pedal, movingTraffic: true,
+                                                  footprint: body) { $0.gap(to: peer) }
+                    XCTAssertEqual(input.steer, 0)
+                    XCTAssertEqual(input.pedal, pedal)
+                    let away = meter.constrained(own, steer: -side, pedal: pedal, movingTraffic: false,
+                                                 footprint: body) { $0.gap(to: peer) }
+                    XCTAssertEqual(away.steer, -steer, accuracy: 1e-6)
+                }
+            }
         }
     }
 
@@ -1455,7 +1492,44 @@ final class InteractionTests: XCTestCase {
         XCTAssertTrue(WorldStream().companions.isEmpty)
     }
 
+    func testFirstDriverPanStartsFromPresentedTurnAndPreservesPitch() {
+        let axis = SIMD4<Float>(1, 0, 0, 0)
+        let pan = CameraOrbit.start(heading: 5, driving: true, presentedRight: axis).dragged(right: 50, down: 0)
+        XCTAssertEqual(pan.heading, -14, accuracy: 0.0001)
+        XCTAssertEqual(pan.elevation, 20)
+        XCTAssertEqual(CameraOrbit.start(heading: 355, driving: true, presentedRight: .zero),
+                       CameraOrbit(heading: 355, elevation: 20))
+        XCTAssertEqual(CameraOrbit.start(heading: 5, driving: false, presentedRight: axis),
+                       CameraOrbit(heading: 5, elevation: 16))
+    }
+
     #if canImport(SceneKit)
+    func testDriverCameraTracksVehicleThroughNorthAndDetachesForPanAndExit() {
+        let root = SCNNode(), car = SCNNode(), camera = SCNNode()
+        root.addChildNode(car)
+        let arm = FollowCameraOffset(back: 9.86, up: 3.59)
+        arm.placeCamera(camera, root: root, vehicle: car, yaw: 0)
+        for heading: Double in [355, 357, 359, 0, 1, 3, 5, 0, 355] {
+            PlayerOrientation.turn(car, to: Float(heading * .pi / 180))
+            let pose = camera.simdWorldTransform
+            XCTAssertTrue(camera.parent === car)
+            XCTAssertEqual(simd_length(pose.columns.0 - car.simdWorldTransform.columns.0), 0, accuracy: 0.0001)
+            XCTAssertEqual(pose.columns.0.y, 0, accuracy: 0.0001)
+            XCTAssertEqual(hypot(pose.columns.3.x, pose.columns.3.z), arm.back, accuracy: 0.0001)
+            XCTAssertEqual(pose.columns.3.y, arm.focusHeight + arm.up, accuracy: 0.0001)
+        }
+        arm.placeCamera(camera, root: root, vehicle: nil, yaw: .pi / 2)
+        PlayerOrientation.turn(car, to: .pi)
+        XCTAssertTrue(camera.parent === root)
+        XCTAssertEqual(camera.simdWorldPosition.x, arm.back, accuracy: 0.0001)
+        arm.placeCamera(camera, root: root, vehicle: car, yaw: .pi)
+        XCTAssertEqual(camera.simdWorldPosition.z, -arm.back, accuracy: 0.0001)
+        car.removeFromParentNode()
+        arm.placeCamera(camera, root: root, vehicle: nil, yaw: 0)
+        XCTAssertTrue(camera.parent === root)
+        XCTAssertEqual(camera.simdWorldPosition.z, arm.back, accuracy: 0.0001)
+    }
+
     func testObserverCarKeepsRiderAtOriginThroughRegionChangeAndReturnsToWorld() {
         let root = SCNNode(), world = SCNNode(), rider = SCNNode()
         root.addChildNode(world)

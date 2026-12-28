@@ -55,7 +55,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     }
 
-    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false, holdBus: Bool = false, crossing: Bool = false, lostCar: Bool = false) -> XCUIApplication {
+    private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false, holdBus: Bool = false, crossing: Bool = false, lostCar: Bool = false, turn: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchEnvironment["BASTION_UI_CATALOG"] = "bundled"
@@ -63,7 +63,8 @@ final class LauncherUITests: XCTestCase {
         let run = UUID().uuidString
         app.launchEnvironment["BASTION_UI_RUN"] = run
         if buses { app.launchEnvironment["BASTION_UI_BUS"] = run }
-        if crossing || lostCar { app.launchEnvironment["BASTION_UI_CROSSING"] = run }
+        if crossing || lostCar || turn { app.launchEnvironment["BASTION_UI_CROSSING"] = run }
+        if turn { app.launchEnvironment["BASTION_UI_TURN"] = run }
         if lostCar { app.launchEnvironment["BASTION_UI_LOST_CAR"] = run }
         if holdBus { app.launchEnvironment["BASTION_UI_HOLD_BUS"] = run }
         if checkSkins { app.launchEnvironment["BASTION_SKIN_CHECK"] = run }
@@ -1303,6 +1304,40 @@ final class LauncherUITests: XCTestCase {
                      {"id":25,"model":420,"x":1755.4,"y":-1852.9,"z":13.58,"angle":90,"occupied":true}],
          "messages":[],"nearby":[]}
         """#
+    }
+
+    func testDriverFollowsReverseTurnThroughNorthAndResetsAfterSwipe() {
+        let world = crossingWorld.replacingOccurrences(of: #""angle":0"#, with: #""angle":348"#)
+        let app = openLauncherWithNickname(world: world, turn: true)
+        let enter = app.buttons["enterOnline"]
+        guard waitForTap(enter) else { return XCTFail("Не открыт лаунчер") }
+        enter.tap()
+        let brake = app.descendants(matching: .any)["drive.brake"]
+        let scene = app.descendants(matching: .any)["onlineWorld3D"]
+        guard waitForTap(brake), scene.waitForExistence(timeout: 10) else { return XCTFail("Нет тормоза или сцены") }
+        brake.press(forDuration: 5)
+        let stopped = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND label == %@", "Поворот завершён"),
+            object: app.staticTexts["lastMessage"])
+        XCTAssertEqual(XCTWaiter.wait(for: [stopped], timeout: 12), .completed)
+        func check(_ prefix: String) -> Bool {
+            let expectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value BEGINSWITH %@", prefix), object: scene)
+            let result = XCTWaiter.wait(for: [expectation], timeout: 10)
+            print("Bastion turn \(scene.value as? String ?? "нет измерений")")
+            return result == .completed
+        }
+        guard check("turn aligned") else {
+            capture("driver-turn-failure")
+            return XCTFail("Камера не совпала с машиной во время поворота через север")
+        }
+        capture("driver-turn")
+        let start = scene.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: scene.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        let reset = app.buttons["resetFollowCamera"]
+        guard waitForTap(reset), check("turn-manual") else { return XCTFail("Не включился ручной обзор") }
+        reset.tap()
+        XCTAssertTrue(check("turn aligned"))
     }
 
     func testDriverReleasesThrottleWhenVehicleLeavesStream() {
