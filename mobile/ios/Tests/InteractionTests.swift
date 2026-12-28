@@ -286,7 +286,56 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    func testPinchReversesImmediatelyAtBothCameraLimits() throws {
+        let zoom = FollowZoom()
+        for (limit, reverse, expected) in [(2.5, 2.0, 1.4), (0.4, 0.5, 0.75)] {
+            var pinch = FollowZoom.Pinch()
+            pinch.update(limit, from: zoom)
+            let atLimit = try XCTUnwrap(pinch.preview)
+            XCTAssertEqual(atLimit, zoom.pinched(limit))
+            pinch.update(.nan, from: zoom)
+            XCTAssertEqual(pinch.ended(reverse, from: zoom).factor, expected, accuracy: 1e-6)
+            pinch.update(reverse, from: zoom)
+            let result = pinch.ended(reverse, from: zoom)
+            XCTAssertEqual(result.factor, expected, accuracy: 1e-6)
+            for driving in [true, false] {
+                XCTAssertNotEqual(result.radius(driving: driving), atLimit.radius(driving: driving))
+            }
+            // GestureState is discarded if the pinch is interrupted.
+            pinch = FollowZoom.Pinch()
+            XCTAssertNil(pinch.preview)
+            XCTAssertEqual(pinch.ended(1.1, from: zoom), zoom.pinched(1.1))
+        }
+    }
+
     #if canImport(SceneKit)
+    func testFirstStrideAfterVehicleExitClearsOnlySeatBend() {
+        let body = SCNNode()
+        body.simdPosition = SIMD3(1, 0, 0)
+        body.opacity = 0.5
+        var rigs = [SCNMorpher]()
+        for _ in 0..<2 {
+            let geometry = SCNBox(width: 0.4, height: 0.3, length: 1.8, chamferRadius: 0)
+            let part = SCNNode(geometry: geometry)
+            part.name = "stride"
+            let rig = SCNMorpher()
+            rig.targets = Array(repeating: geometry as SCNGeometry, count: 17)
+            part.morpher = rig
+            body.addChildNode(part)
+            rig.setWeight(0.20, forTargetAt: 3)
+            rigs.append(rig)
+        }
+        PlayerRig.bend(body, weight: 0.74)
+        for rig in rigs { XCTAssertEqual(rig.weight(forTargetAt: 16), 0.74, accuracy: 0.001) }
+        PlayerRig.finishSeatPose(body)
+        XCTAssertEqual(body.simdPosition, SIMD3<Float>.zero)
+        XCTAssertEqual(body.opacity, 1)
+        for rig in rigs {
+            XCTAssertEqual(rig.weight(forTargetAt: 16), 0, accuracy: 0.001)
+            XCTAssertEqual(rig.weight(forTargetAt: 3), 0.20, accuracy: 0.001)
+        }
+    }
+
     func testRampDoesNotMaskWallForBumperOrWalk() throws {
         let scene = SCNScene()
         let region = SCNNode()
@@ -389,9 +438,12 @@ final class InteractionTests: XCTestCase {
         sill.simdPosition = SIMD3(0, 2.15, 0.18)
         func lifted() -> SIMD2<Float> {
             SCNTransaction.flush()
-            return MapWall.namePlacement(fit, in: region, at: region.simdConvertPosition(SIMD3(0, 0, 0.16), to: nil),
-                                         eye: region.simdConvertPosition(SIMD3(0, -1.2, 0.42), to: nil),
-                                         right: SIMD3(0, 0, -1))
+            let base = region.simdConvertPosition(SIMD3(0, 0, 0.16), to: nil)
+            let eye = region.simdConvertPosition(SIMD3(0, -1.2, 0.42), to: nil)
+            let right = SIMD3<Float>(0, 0, -1)
+            let result = MapWall.namePlacement(fit, in: region, at: base, eye: eye, right: right, floors: MapFloors(region))
+            XCTAssertEqual(result, MapWall.namePlacement(fit, in: region, at: base, eye: eye, right: right))
+            return result
         }
         XCTAssertEqual(lifted(), SIMD2<Float>(0, 0.30))
         let occluder = face(-0.5)
@@ -466,6 +518,23 @@ final class InteractionTests: XCTestCase {
                 XCTAssertLessThanOrEqual(probes, 10)
             }
         }
+    }
+
+    func testSightLinesVisitBoundaryPlacementsOnceAndRejectOversizedQueries() {
+        var cells = FloorCells()
+        cells.add(0, low: SIMD3(-9, -9, 0), high: SIMD3(9, 8, 1))
+        cells.add(1, low: SIMD3(8, 8, 0), high: SIMD3(10, 10, 1))
+        cells.add(2, low: SIMD3(-500, -500, 0), high: SIMD3(500, 500, 1))
+        cells.add(3, low: SIMD3(16, 16, 0), high: SIMD3(18, 18, 1))
+        var visited = [Int]()
+        let low = SIMD3<Float>(-1, -1, 0)
+        let high = SIMD3<Float>(8, 8, 1)
+        XCTAssertEqual(cells.blocked(low: low, high: high) { visited.append($0); return false }, false)
+        XCTAssertEqual(visited.sorted(), [0, 1, 2])
+        XCTAssertEqual(cells.blocked(low: low, high: high) { $0 == 1 }, true)
+        XCTAssertEqual(cells.blocked(low: low, high: low) { $0 == 2 }, true)
+        XCTAssertNil(cells.blocked(low: low, high: SIMD3(200, 200, 1)) { _ in XCTFail(); return false })
+        XCTAssertNil(cells.blocked(low: low, high: SIMD3(.nan, 0, 1)) { _ in XCTFail(); return false })
     }
 
     func testFloorCellsKeepOrderAndBoundaryHitsWithoutScanningWholeMap() {
@@ -712,6 +781,27 @@ final class InteractionTests: XCTestCase {
         _ = packet(0.40, north: 14, height: 0, reset: true)
         let released = packet(0.43, north: 14, height: 0.1)
         XCTAssertNil(released.remainingTravel)
+    }
+
+    func testConvoyKeepsSpacingThroughLateReplyWithoutRepeats() {
+        var clock = SceneCadence()
+        var peer = ActorMotion()
+        var previous: SIMD3<Double>?
+        for time in [0.0, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 1.08, 1.18, 1.28] {
+            let point = SIMD3(0, time * 20, 0)
+            let motion = clock.motion(from: previous, to: point, at: time, riding: true, reset: time == 0)
+            peer.observe(position: SceneMotion.position(x: 0, y: point.y + 9, z: 0),
+                         time: time, scene: motion, vehicle: true)
+            XCTAssertEqual(motion.mapDuration, peer.duration, accuracy: 1e-6)
+            if time == 1.08 {
+                // Nineteen hundredths into this 5.6 m translation the old
+                // smoothed clock shortened a nine-metre interval to 7.21 m.
+                let gap = 9 + 5.6 * 0.19 * (1 / peer.duration - 1 / motion.mapDuration)
+                XCTAssertEqual(gap, 9, accuracy: 1e-5)
+                XCTAssertEqual(motion.mapDuration, 0.28, accuracy: 1e-6)
+            }
+            previous = point
+        }
     }
 
     func testConvoyKeepsSpacingWhenFreshPacketsFollowTwoRepeats() {
@@ -1324,6 +1414,35 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(window.remaining(at: 4), 0)
     }
 
+    func testFrameWaitCountsOnlySceneWorkBeforeUpdateAcrossDraws() throws {
+        var meter = MotionFrames()
+        meter.observe(point: .zero, vehicle: 2, at: 0)
+        meter.beginScene(at: 0.01)
+        meter.rendered(at: 0.03)
+        meter.endScene(at: 0.04)
+        meter.beginScene(at: 0.07)
+        meter.willUpdate(at: 0.10)
+        meter.willRender(at: 0.11)
+        meter.rendered(at: 0.12)
+        meter.endScene(at: 0.13)
+        meter.observe(point: SIMD3(1, 0, 0), vehicle: 2, at: 0.15)
+        XCTAssertEqual(try XCTUnwrap(meter.riding.peak.applyingScene), 0.04, accuracy: 1e-6)
+        meter.willUpdate(at: 0.27)
+        meter.willRender(at: 0.28)
+        meter.rendered(at: 0.29)
+        meter.observe(point: SIMD3(2, 0, 0), vehicle: 2, at: 0.30)
+        XCTAssertEqual(try XCTUnwrap(meter.riding.peak.applyingScene), 0.01, accuracy: 1e-6)
+        meter.beginScene(at: 0.31)
+        meter.pause()
+        meter.observe(point: .zero, vehicle: nil, at: 1)
+        meter.rendered(at: 1.01)
+        meter.willUpdate(at: 1.12)
+        meter.willRender(at: 1.13)
+        meter.rendered(at: 1.14)
+        meter.observe(point: SIMD3(1, 0, 0), vehicle: nil, at: 1.15)
+        XCTAssertEqual(try XCTUnwrap(meter.walking.peak.applyingScene), 0)
+    }
+
     func testFrameWaitOverlapsOnlyScheduledMotionWithoutDoubleCounting() throws {
         var meter = MotionFrames()
         meter.observe(point: .zero, vehicle: 7, at: 1)
@@ -1386,6 +1505,35 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(meter.walking.longest, 0.09, accuracy: 0.00001)
         XCTAssertNil(meter.walking.peak.beforeRender)
         XCTAssertNil(meter.walking.peak.rendering)
+    }
+
+    func testQuickServerTickPreservesSpeedSteeringAndBrakingUntilNextSample() throws {
+        for sign: Double in [-1, 1] {
+            var baseline = RoadSpeed()
+            baseline.observe(roadCar(7, 0, 0), at: 0)
+            baseline.observe(roadCar(7, 0, 5 * sign), at: 0.25)
+            for tick in [roadCar(7, 0, 5.4 * sign), roadCar(7, 0, 5 * sign, z: 0.02)] {
+                var speed = baseline
+                speed.observe(tick, at: 0.27)
+                XCTAssertEqual(speed.sampleInterval, baseline.sampleInterval)
+                XCTAssertEqual(try XCTUnwrap(speed.rollingSpeed), sign * 20, accuracy: 1e-6)
+                var sweeps = 0
+                let input = speed.constrained(tick, steer: 1, pedal: 0, movingTraffic: false, footprint: nil) { path in
+                    sweeps += 1
+                    XCTAssertEqual(path.car.y, tick.y)
+                    return nil
+                }
+                XCTAssertEqual(sweeps, 1)
+                XCTAssertEqual(input.steer, 0.65, accuracy: 1e-6)
+                speed.observe(roadCar(7, 0, 7 * sign), at: 0.35)
+                XCTAssertEqual(try XCTUnwrap(speed.rollingSpeed), sign * 20, accuracy: 1e-6)
+            }
+            for jump in [roadCar(7, 0, 15 * sign), roadCar(7, 0, 5 * sign, z: 5)] {
+                var speed = baseline
+                speed.observe(jump, at: 0.27)
+                XCTAssertNil(speed.rollingSpeed)
+            }
+        }
     }
 
     func testRapidDriveAcknowledgementDoesNotResetBrakingOrInventSpeed() throws {
@@ -2100,10 +2248,7 @@ final class InteractionTests: XCTestCase {
         XCTAssertEqual(elapsed, 0.30, accuracy: 1e-6)
         XCTAssertFalse(SceneMotion.jumped(from: .zero, to: next, vehicle: true, elapsed: elapsed))
         XCTAssertTrue(SceneMotion.jumped(from: .zero, to: next * 2, vehicle: true, elapsed: elapsed))
-        let ride = clock.rideInterval(at: 0.30)
-        clock.observe(0.30, reset: false, moved: true)
-        let scene = SceneMotion(originMoved: true, reset: false, interval: clock.interval,
-                                riding: true, rideInterval: ride)
+        let scene = clock.motion(from: .zero, to: SIMD3(14, 0, 0), at: 0.30, riding: true, reset: false)
         car.observe(position: next, time: 0.30, scene: scene, vehicle: true, localCar: true)
         XCTAssertEqual(scene.mapDuration, 0.28, accuracy: 1e-6)
         XCTAssertEqual(car.duration, scene.mapDuration)

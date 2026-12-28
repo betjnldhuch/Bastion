@@ -552,6 +552,7 @@ final class LauncherUITests: XCTestCase {
             XCTAssertTrue(visible.allSatisfy { $0 <= 1.05 }, finish)
         }
         XCTAssertTrue(finish.contains("floors=ok 24/24"), finish)
+        XCTAssertTrue(finish.contains("sight=ok 24/24"), finish)
         print("Bastion road test", route, finish, line.label)
         capture(route + "-stop")
         if crowd && !boundary {
@@ -1459,6 +1460,7 @@ final class LauncherUITests: XCTestCase {
         XCTAssertFalse(report.label.contains("Ivan_Petrov"))
         XCTAssertTrue(row?.contains("До начала кадра") == true && row?.contains("обновление сцены") == true, report.label)
         XCTAssertTrue(row?.contains("на интерполяции") == true && row?.contains("Средний интервал позиций") == true, report.label)
+        XCTAssertTrue(row?.contains("применение изменений сцены") == true, report.label)
         XCTAssertTrue(row?.contains("Интервалы кадров свыше 100 мс") == true, report.label)
         print("Bastion simulator render sample", captureName, row ?? "missing")
     }

@@ -668,7 +668,7 @@ struct RoleplayView: View {
     @State private var dragStart: CameraOrbit?
     @GestureState private var cameraGestureActive = false
     @State private var pinchTookOver = false
-    @GestureState private var pinchScale: CGFloat = 1
+    @GestureState private var pinch = FollowZoom.Pinch()
     @State private var zoom = FollowZoom()
     @AppStorage("ios.followCamera") private var followCamera = true
     @AppStorage("ios.controls") private var controlSize = 1
@@ -1488,7 +1488,7 @@ struct RoleplayView: View {
     }
 
     private var canPanCamera: Bool {
-        followCamera && inGame && !loadingRegion && phase == .active && !pinchTookOver && pinchScale == 1
+        followCamera && inGame && !loadingRegion && phase == .active && !pinchTookOver && pinch.preview == nil
     }
 
     private func cameraPan(_ viewID: UUID) -> some Gesture {
@@ -1513,15 +1513,18 @@ struct RoleplayView: View {
             }
     }
 
-    private func cameraPinch(_ viewID: UUID) -> some Gesture {
+    private func cameraPinch(_ viewID: UUID, vehicle: Int?) -> some Gesture {
         MagnificationGesture()
-            .updating($pinchScale) { scale, current, _ in
-                if session.viewID == viewID { current = scale }
+            .updating($pinch) { scale, current, _ in
+                guard session.viewID == viewID, vehicle == session.state?.vehicleControl?.vehicleID,
+                      followCamera, inGame, !loadingRegion, phase == .active else { return }
+                current.update(Double(scale), from: zoom)
             }
             .onChanged { _ in if session.viewID == viewID { pinchTookOver = true } }
             .onEnded { scale in
-                guard session.viewID == viewID, followCamera, inGame, phase == .active else { return }
-                zoom = zoom.pinched(Double(scale))
+                guard session.viewID == viewID, vehicle == session.state?.vehicleControl?.vehicleID,
+                      followCamera, inGame, !loadingRegion, phase == .active else { return }
+                zoom = pinch.ended(Double(scale), from: zoom)
             }
     }
 
@@ -1545,10 +1548,10 @@ struct RoleplayView: View {
                                 aspect: Float(frame.size.width / max(1, frame.size.height)),
                                 freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 facing: followCamera && world.vehicleControl?.vehicleID == nil ? walkingIntent?.facingDegrees : nil,
-                                orbit: orbit, zoom: zoom.pinched(Double(pinchScale)), cameraGestureActive: cameraGestureActive,
+                                orbit: orbit, zoom: pinch.preview ?? zoom, cameraGestureActive: cameraGestureActive,
                                 region: localMap.visibleRegion(for: session.stream.regionKey), floors: localMap.floors, models: localMap.models)
                 .contentShape(Rectangle())
-                .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID))
+                .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID, vehicle: world.vehicleControl?.vehicleID))
                     .updating($cameraGestureActive) { _, active, _ in active = true },
                     including: followCamera ? .all : .subviews)
                 .id(session.viewID)
@@ -3376,6 +3379,14 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
         counter.observe(point: SceneMotion.position(x: observer.x, y: observer.y, z: observer.z),
                         vehicle: world.vehicleControl?.vehicleID, at: stream.sampledAt,
                         observedAt: CACurrentMediaTime())
+        counter.beginScene(at: CACurrentMediaTime())
+    }
+
+    @MainActor func endScene(_ view: SCNView) {
+        let now = CACurrentMediaTime()
+        lock.lock()
+        if owner == ObjectIdentifier(view) { counter.endScene(at: now) }
+        lock.unlock()
     }
 
     func animate(_ view: SCNView, duration: TimeInterval) {
@@ -3437,6 +3448,9 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
                 }
                 if let moving = sample.peak.interpolating {
                     line += String(format: ". Из ожидания на интерполяции %.1f мс", moving * 1000)
+                }
+                if let applying = sample.peak.applyingScene {
+                    line += String(format: ". Из ожидания на применение изменений сцены %.1f мс", applying * 1000)
                 }
                 if sample.intervals > 0 {
                     line += String(format: ". Средний интервал позиций %.0f мс", sample.seconds * 1000 / Double(sample.intervals))
@@ -3549,15 +3563,15 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         }
         #endif
         if visible { rendering.apply(to: uiView) }
-        WorldFrameMeter.shared.observe(uiView, active: measuring, world: world, stream: stream)
+        WorldFrameMeter.shared.observe(uiView, active: visible && measuring, world: world, stream: stream)
         if !measuring { (uiView as? MotionSceneView)?.track(nil, active: false) }
         guard visible else { return }
         context.coordinator.update(world, support: freeCamera, stream: stream, aspect: aspect,
                                    gestureHeading: gestureHeading, facing: facing, orbit: orbit, zoom: zoom,
-                                   cameraGestureActive: cameraGestureActive, region: region, floors: floors, models: models)
-        if measuring, let motion = context.coordinator.frameMotion {
-            (uiView as? MotionSceneView)?.track(motion, active: true)
+                                   cameraGestureActive: cameraGestureActive, region: region, floors: floors, models: models) { motion in
+            if measuring { (uiView as? MotionSceneView)?.track(motion, active: true) }
         }
+        if measuring { WorldFrameMeter.shared.endScene(uiView) }
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["BASTION_UI_TURN"] != nil {
             uiView.isAccessibilityElement = true
@@ -3596,7 +3610,6 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let cameraGestureActive: Bool
         }
         private var previousInput: ViewInput?
-        private(set) var frameMotion: SceneMotion?
         private var poseGroups: [ObjectIdentifier: [Int: [SCNMorpher]]] = [:]
         let scene = SCNScene()
         let camera = SCNNode()
@@ -3730,6 +3743,45 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                           ok ? "ok" : "failed", matches, found, selected, total, examined, median(fast), median(full))
         }
 
+        // Same start and end for indexed and full queries, alternating the
+        // order. Half cross the pavement, the rest look along the street
+        // or towards the facade.
+        // Run only before the ride so this cannot affect measured FPS.
+        private func compareSightLines(_ floors: MapFloors) -> String {
+            var matches = 0, blocked = 0
+            var indexed = [Double](), full = [Double]()
+            let options: [String: Any] = [
+                SCNHitTestOption.backFaceCulling.rawValue: false,
+                SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
+            ]
+            for i in 0..<24 {
+                let x = Float(1738.15) + Float(i / 2) * 1.65
+                let ground = i.isMultiple(of: 2)
+                let from = SCNVector3(ground ? x : x - 7, -1859, 15.58)
+                let to = SCNVector3(x, i % 4 == 1 ? -1865 : -1859, ground ? 11.08 : 14.25)
+                func measure(_ fast: Bool) -> Bool {
+                    let start = CACurrentMediaTime()
+                    let value = fast ? floors.blocked(from: from, to: to)
+                        : !floors.region.hitTestWithSegment(from: from, to: to, options: options).isEmpty
+                    let micros = (CACurrentMediaTime() - start) * 1e6
+                    if fast { indexed.append(micros) } else { full.append(micros) }
+                    return value
+                }
+                let first = (i / 2).isMultiple(of: 2)
+                let a = measure(first)
+                let b = measure(!first)
+                if a == b { matches += 1 }
+                if a { blocked += 1 }
+            }
+            func median(_ values: [Double]) -> Double {
+                let samples = values.sorted()
+                return (samples[11] + samples[12]) * 0.5
+            }
+            let ok = matches == 24 && blocked > 0 && blocked < 24
+            return String(format: "sight=%@ %d/24, blocked=%d, sight-us=%.1f/%.1f",
+                          ok ? "ok" : "failed", matches, blocked, median(indexed), median(full))
+        }
+
         func roadReport(_ stream: WorldStream, world: WorldSnapshot, view: SCNView) -> String {
             guard let placedModels, let driver = stream.currentCar,
                   let car = cars[driver.id], stream.cars.count == 2 else { return "waiting for road" }
@@ -3786,7 +3838,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             guard !plate.isHidden, (1.7...2.1).contains(plate.simdPosition.y) else {
                 return "missing ambulance roof label"
             }
-            if floorCheck == nil, let surfaces { floorCheck = compareFloors(surfaces) }
+            if floorCheck == nil, let surfaces {
+                floorCheck = compareFloors(surfaces) + ", " + compareSightLines(surfaces)
+            }
             let walkers = stream.peers.filter { $0.player.vehicleID == nil }
             let supported = walkers.filter { peerGround.sampled($0.key) }.count
             let shifts = walkers.compactMap { peer -> String? in
@@ -3941,8 +3995,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
 
         func update(_ world: WorldSnapshot, support: FreeCameraView, stream: WorldStream, aspect: Float,
                     gestureHeading: Double?, facing: Double?, orbit: CameraOrbit?, zoom: FollowZoom,
-                    cameraGestureActive: Bool, region: BastionMapRegion?, floors: MapFloors?, models: [StreamedModel: SCNNode]) {
-            frameMotion = nil
+                    cameraGestureActive: Bool, region: BastionMapRegion?, floors: MapFloors?, models: [StreamedModel: SCNNode],
+                    onMotion: (SceneMotion) -> Void) {
             guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return }
             let observer = stream.observer(in: world)
             let newSnapshot = cadence.last != stream.sampledAt
@@ -4018,7 +4072,8 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let refresh = newContent || teleported
             let motion = cadence.motion(from: previousPosition, to: observer, at: stream.sampledAt,
                                         riding: riding, reset: teleported || (regionChanged && !swapping))
-            if motion.reset || motion.originMoved { frameMotion = motion }
+            // Wake the renderer before any camera, name or vehicle queries.
+            if motion.reset || motion.originMoved { onMotion(motion) }
             let moved = motion.originMoved
             previousWorld = world.virtualWorld
             previousInterior = world.interior
@@ -4107,7 +4162,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                             #endif
                             let right = camera.simdWorldTransform.columns.0
                             placement = MapWall.namePlacement(fit, in: geometry, at: base, eye: camera.simdWorldPosition,
-                                                              right: SIMD3(right.x, 0, right.z))
+                                                              right: SIMD3(right.x, 0, right.z), floors: surfaces)
                         }
                         let offset = placement.x == 0 ? SIMD3<Float>.zero : node.simdConvertVector(SIMD3<Float>(placement.x, 0, 0), from: camera)
                         let position = SIMD3<Float>(offset.x, tagHeight + placement.y, offset.z)
@@ -4256,18 +4311,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let step = boarding[key, default: BoardingState()].update(
                 x: x, y: y, z: z, vehicle: vehicle, visible: inside, reset: reset)
             let changed = boarding[key]?.anchorChanged == true
-            let actionKey = "seatTransition"
+            let actionKey = PlayerRig.seatAction
             let active = body.action(forKey: actionKey) != nil
             if !changed && step == nil && active && inside == (vehicle != nil) { return false }
             if active { body.removeAction(forKey: actionKey) }
             let hidden = inside && step == nil
             if body.isHidden != hidden { body.isHidden = hidden }
             guard let step else {
-                if active {
-                    body.position = SCNVector3Zero
-                    body.opacity = 1
-                    PlayerRig.bend(body, weight: 0)
-                }
+                if active { PlayerRig.finishSeatPose(body) }
                 return changed
             }
 
@@ -4293,9 +4344,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             body.runAction(.sequence([pose, .run { target in
                 target.isHidden = step.entering
-                target.position = SCNVector3Zero
-                target.opacity = 1
-                PlayerRig.bend(target, weight: 0)
+                PlayerRig.finishSeatPose(target)
             }]), forKey: actionKey)
             return true
         }
@@ -4305,10 +4354,9 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             let key = ObjectIdentifier(node)
             guard let change = strides[key, default: WalkingPhase()].update(
                 x: x, y: y, reset: reset, inVehicle: inVehicle, elevation: elevation, travelTime: travelTime, now: now) else { return }
-            if !inVehicle, body.action(forKey: "seatTransition") != nil {
-                body.removeAction(forKey: "seatTransition")
-                body.position = SCNVector3Zero
-                body.opacity = 1
+            if !inVehicle, body.action(forKey: PlayerRig.seatAction) != nil {
+                body.removeAction(forKey: PlayerRig.seatAction)
+                PlayerRig.finishSeatPose(body)
             }
             let gait: WalkingPhase?
             if case .step = change { gait = strides[key] } else { gait = nil }

@@ -747,14 +747,14 @@ private struct TravelCarry {
     private var direction = SIMD2<Float>.zero
     private var shortRun = false
 
-    mutating func take(_ delta: SIMD2<Float>, remaining: TimeInterval) -> TimeInterval {
+    mutating func duration(_ delta: SIMD2<Float>, elapsed: TimeInterval, remaining: TimeInterval) -> TimeInterval {
         let aligned = direction.x * delta.x + direction.y * delta.y > 0
         let outstanding = aligned ? max(0, remaining) : 0
         // Lose the old delay when the stream switches to faster updates.
         let carry = outstanding * (shortRun ? 0.50 : 0.90)
         shortRun = outstanding > 0.01
         direction = delta
-        return carry
+        return min(0.32, max(0.08, elapsed + carry))
     }
 }
 
@@ -776,7 +776,7 @@ struct SceneCadence {
         let moved = previous != current
         let horizontal = previous?.x != current.x || previous?.y != current.y
         let travel = travelTime(at: time)
-        var ride = riding && horizontal ? rideInterval(at: time) : nil
+        var ride: TimeInterval?
         var remaining: TimeInterval?
         if !reset, moved, !horizontal, let horizontalEnd, time >= (last ?? time), horizontalEnd > time {
             remaining = horizontalEnd - time
@@ -787,8 +787,10 @@ struct SceneCadence {
         } else if horizontal, let previous {
             if travel >= 0.035 {
                 let delta = SIMD2(Float(current.x - previous.x), Float(current.y - previous.y))
-                let carry = rideCarry.take(delta, remaining: (horizontalEnd ?? time) - time)
-                if carry > 0 { ride = max(ride ?? interval, travel + carry) }
+                // A late position can arrive without any duplicate before it.
+                // Use the same elapsed time as the adjacent car, including
+                // when the previous translation has already finished.
+                ride = rideCarry.duration(delta, elapsed: travel, remaining: (horizontalEnd ?? time) - time)
             } else {
                 rideCarry = TravelCarry()
             }
@@ -804,15 +806,6 @@ struct SceneCadence {
     // A repeat must not make a normal displacement look like a jump.
     func travelTime(at time: TimeInterval) -> TimeInterval {
         time - (lastMove ?? last ?? time)
-    }
-
-    func rideInterval(at time: TimeInterval) -> TimeInterval? {
-        let travel = travelTime(at: time)
-        guard let lastMove, let last, lastMove < last,
-              (0.035...0.55).contains(travel) else { return nil }
-        // Only compensate for a missing movement sample. A long idle
-        // period should not make the first parking manoeuvre sluggish.
-        return max(interval, min(0.28, travel))
     }
 
     mutating func observe(_ time: TimeInterval, reset: Bool, moved: Bool = true) {
@@ -899,6 +892,7 @@ struct MotionFrames {
         var beforeRender: TimeInterval?
         var beforeUpdate: TimeInterval?
         var interpolating: TimeInterval?
+        var applyingScene: TimeInterval?
         var updating: TimeInterval? {
             guard let beforeRender, let beforeUpdate else { return nil }
             return beforeRender - beforeUpdate
@@ -945,6 +939,28 @@ struct MotionFrames {
     private var covered: TimeInterval = 0
     private var waitCoverage: TimeInterval?
 
+    // Measure the portion of the wait that *overlaps* application of scene
+    // changes on the main thread. This can overlap interpolation as well.
+    // A render can begin and even finish before the scene update returns.
+    private var applyingSince: TimeInterval?
+    private var applied: TimeInterval = 0
+    private var waitApplying: TimeInterval?
+
+    private func liveApplication(until now: TimeInterval) -> TimeInterval {
+        guard let lastDraw, let applyingSince else { return 0 }
+        return max(0, now - max(applyingSince, lastDraw))
+    }
+
+    mutating func beginScene(at time: TimeInterval) {
+        guard previous != nil, time.isFinite, applyingSince == nil else { return }
+        applyingSince = time
+    }
+
+    mutating func endScene(at time: TimeInterval) {
+        if time.isFinite { applied += liveApplication(until: time) }
+        applyingSince = nil
+    }
+
     private func overlap(until end: TimeInterval) -> TimeInterval {
         guard let lastDraw, let animation else { return 0 }
         return max(0, min(animation.upperBound, end) - max(animation.lowerBound, lastDraw))
@@ -959,6 +975,7 @@ struct MotionFrames {
     mutating func willUpdate(at time: TimeInterval) {
         updateStart = previous != nil && time.isFinite ? time : nil
         waitCoverage = updateStart.map { covered + overlap(until: $0) }
+        waitApplying = updateStart.map { applied + liveApplication(until: $0) }
         renderStart = nil
     }
 
@@ -967,7 +984,14 @@ struct MotionFrames {
     }
 
     mutating func rendered(at time: TimeInterval? = nil) {
-        defer { renderStart = nil; updateStart = nil; waitCoverage = nil; covered = 0 }
+        defer {
+            renderStart = nil
+            updateStart = nil
+            waitCoverage = nil
+            covered = 0
+            waitApplying = nil
+            applied = 0
+        }
         guard previous != nil else { return }
         pending += 1
         guard let time, time.isFinite else { return }
@@ -984,6 +1008,7 @@ struct MotionFrames {
                 if let updateStart, (lastDraw...renderStart).contains(updateStart) {
                     peak.beforeUpdate = updateStart - lastDraw
                     peak.interpolating = waitCoverage.map { min($0, updateStart - lastDraw) }
+                    peak.applyingScene = waitApplying.map { min($0, updateStart - lastDraw) }
                 }
             }
         }
@@ -1006,6 +1031,9 @@ struct MotionFrames {
         animation = nil
         covered = 0
         waitCoverage = nil
+        applyingSince = nil
+        applied = 0
+        waitApplying = nil
     }
 
     // The sample identifies duplicates, but the counters span actual
@@ -1092,8 +1120,7 @@ struct ActorMotion {
             // changes. Finish the active stride at its original time.
             duration = moveEnd > time ? moveEnd - time : (scene.interval ?? 0.20)
         } else if moved && (0.035...0.55).contains(elapsed) {
-            let carry = travelCarry.take(delta, remaining: moveEnd - time)
-            duration = min(0.32, max(0.08, elapsed + carry))
+            duration = travelCarry.duration(delta, elapsed: elapsed, remaining: moveEnd - time)
             moveEnd = time + duration
         } else {
             duration = scene.interval ?? 0.20
@@ -2165,11 +2192,13 @@ struct RoadSpeed {
 
     mutating func observe(_ car: NearbyVehicle?, at now: TimeInterval) {
         guard let car, car.isValid, now.isFinite else { self = Self(); return }
-        // A release acknowledgement can repeat the last server tick almost
-        // immediately. Keep both the braking horizon and the speed baseline.
+        // A quick release reply may include the next 20 ms server tick.
+        // Merge a plausible displacement into the next speed sample. Steering
+        // and collision tests still use the latest car from the live stream.
         if let old = previous, let time, (0..<0.035).contains(now - time),
            old.id == car.id, old.model == car.model,
-           old.x == car.x, old.y == car.y, old.z == car.z { return }
+           abs(old.z - car.z) < 4,
+           hypot(car.x - old.x, car.y - old.y) <= 55 * (now - time) + 0.01 { return }
         let originTime = positionTime
         positionTime = now
         defer { previous = car; time = now }
@@ -2853,6 +2882,26 @@ struct FloorCells {
             cursor += 1
         }
     }
+
+    // A sight line only needs a yes/no answer, unlike floor and bumper
+    // probes. Visit a placement once even when it spans several cells.
+    // Return nil for a query outside the small local neighbourhood.
+    func blocked(low: SIMD3<Float>, high: SIMD3<Float>, by hit: (Int) -> Bool) -> Bool? {
+        guard let a = Key(low.x, low.y), let b = Key(high.x, high.y),
+              a.x <= b.x, a.y <= b.y, (b.x - a.x + 1) * (b.y - a.y + 1) <= 16 else { return nil }
+        if shared.contains(where: hit) { return true }
+        if a == b { return cells[a]?.contains(where: hit) ?? false }
+        var seen = Set<Int>()
+        for y in a.y...b.y {
+            for x in a.x...b.x {
+                guard let ids = cells[Key(column: x, row: y)] else { continue }
+                for id in ids where seen.insert(id).inserted {
+                    if hit(id) { return true }
+                }
+            }
+        }
+        return false
+    }
 }
 
 #if canImport(SceneKit)
@@ -2923,6 +2972,25 @@ final class MapFloors {
         cells = grid
     }
 
+    // Coordinates here are in the region frame, just like floor queries.
+    // The boxes only reject distant objects. SceneKit checks actual triangles.
+    func blocked(from start: SCNVector3, to end: SCNVector3) -> Bool {
+        let a = SIMD3(Float(start.x), Float(start.y), Float(start.z))
+        let b = SIMD3(Float(end.x), Float(end.y), Float(end.z))
+        let low = simd_min(a, b), high = simd_max(a, b)
+        if region.geometry == nil, !entries.isEmpty,
+           let result = cells.blocked(low: low, high: high, by: { id in
+               let item = entries[id]
+               guard high.x >= item.low.x, low.x <= item.high.x,
+                     high.y >= item.low.y, low.y <= item.high.y,
+                     high.z >= item.low.z, low.z <= item.high.z else { return false }
+               let node = item.node
+               return MapWall.blocked(in: node, from: node.convertPosition(start, from: region),
+                                     to: node.convertPosition(end, from: region))
+           }) { return result }
+        return MapWall.blocked(in: region, from: start, to: end)
+    }
+
     func probe(x: Double, y: Double, center: Double, reach: Double, indexed: Bool = true) -> Result {
         let px = Float(x), py = Float(y)
         let top = Float(center + reach), bottom = Float(center - reach)
@@ -2960,6 +3028,15 @@ final class MapFloors {
 // Query in the static region's own Z-up coordinates. The parent may be
 // rotating or interpolating relative to a moving driver.
 enum MapWall {
+    private static let anyHit: [String: Any] = [
+        SCNHitTestOption.backFaceCulling.rawValue: false,
+        SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.any.rawValue
+    ]
+
+    static func blocked(in region: SCNNode, from start: SCNVector3, to end: SCNVector3) -> Bool {
+        !region.hitTestWithSegment(from: start, to: end, options: anyHit).isEmpty
+    }
+
     private static let closest: [String: Any] = [
         SCNHitTestOption.backFaceCulling.rawValue: false,
         SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue
@@ -2972,7 +3049,7 @@ enum MapWall {
     // Billboard coordinates in metres. Only consider a raised baseline if
     // the camera can see the actor and both revised lower corners.
     static func namePlacement(_ fit: NameplateFit, in region: SCNNode, at base: SIMD3<Float>,
-                              eye: SIMD3<Float>, right: SIMD3<Float>) -> SIMD2<Float> {
+                              eye: SIMD3<Float>, right: SIMD3<Float>, floors: MapFloors? = nil) -> SIMD2<Float> {
         guard fit.shift == 0, fit.half <= 1.16 else { return SIMD2(fit.shift, 0) }
         func local(_ point: SIMD3<Float>) -> SCNVector3 {
             let p = region.simdConvertPosition(point, from: nil)
@@ -2981,7 +3058,9 @@ enum MapWall {
         let camera = local(eye)
         let center = base + SIMD3<Float>(0, 0.09, 0)
         func unobstructed(_ point: SIMD3<Float>) -> Bool {
-            region.hitTestWithSegment(from: camera, to: local(point), options: closest).isEmpty
+            let target = local(point)
+            if let floors, floors.region === region { return !floors.blocked(from: camera, to: target) }
+            return !blocked(in: region, from: camera, to: target)
         }
         let side = right * fit.half
         func corners(_ at: SIMD3<Float>) -> Bool {
@@ -3561,6 +3640,25 @@ extension LevelCameraFrame {
 struct FollowZoom: Equatable {
     private(set) var factor: Double = 1
 
+    // MagnificationGesture reports an absolute scale. Consume only each
+    // increment so reversing at a limit moves the camera immediately.
+    struct Pinch {
+        private(set) var preview: FollowZoom?
+        private var previous: Double = 1
+
+        mutating func update(_ scale: Double, from zoom: FollowZoom) {
+            guard scale.isFinite, scale > 0 else { return }
+            preview = (preview ?? zoom).pinched(scale / previous)
+            previous = scale
+        }
+
+        func ended(_ scale: Double, from zoom: FollowZoom) -> FollowZoom {
+            var final = self
+            final.update(scale, from: zoom)
+            return final.preview ?? zoom
+        }
+    }
+
     func pinched(_ scale: Double) -> Self {
         guard scale.isFinite, scale > 0 else { return self }
         var result = self
@@ -3606,6 +3704,19 @@ struct CameraOrbit: Equatable {
 
 #if canImport(SceneKit)
 enum PlayerRig {
+    static let seatAction = "seatTransition"
+
+    // A stride can interrupt the exit before its completion block runs.
+    // Target 16 is not part of the locomotion mask and must be cleared here.
+    static func finishSeatPose(_ body: SCNNode) {
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        body.position = SCNVector3Zero
+        body.opacity = 1
+        bend(body, weight: 0)
+        SCNTransaction.commit()
+    }
+
     static func parts(in node: SCNNode) -> [SCNNode] {
         node.childNodes(passingTest: { child, _ in
             child.name == "stride" && child.morpher != nil
