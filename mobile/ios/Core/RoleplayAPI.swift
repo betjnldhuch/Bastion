@@ -3700,7 +3700,36 @@ struct FollowZoom: Equatable {
     }
 }
 
+// Hold the input context from the first touch. SwiftUI can replace the
+// gesture callbacks with new ones while the same fingers remain down.
+struct CameraTouch: Equatable {
+    let view: UUID
+    let cycle: UUID
+    let vehicle: Int?
+
+    func accepts(view: UUID, controls: ControlCycle, vehicle: Int?) -> Bool {
+        self.view == view && controls.accepts(cycle) && self.vehicle == vehicle
+    }
+}
+
 struct CameraOrbit: Equatable {
+    // The gesture reports total translation since touch-down. Consume only
+    // the new portion so clamped travel never builds up at either pole.
+    struct Pan {
+        private(set) var orbit: CameraOrbit
+        private var previous = SIMD2<Double>.zero
+
+        init(_ start: CameraOrbit) { orbit = start }
+
+        mutating func update(right: Double, down: Double) {
+            guard right.isFinite, down.isFinite else { return }
+            let current = SIMD2(right, down)
+            let delta = current - previous
+            previous = current
+            orbit = orbit.dragged(right: delta.x, down: delta.y)
+        }
+    }
+
     let heading: Double
     let elevation: Double
 

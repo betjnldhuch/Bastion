@@ -286,6 +286,34 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    func testCameraDragReversesAtLimitsAndRejectsLateTouch() {
+        for driving in [true, false] {
+            let start = CameraOrbit.start(heading: 0, driving: driving, presentedRight: nil)
+            var pan = CameraOrbit.Pan(start)
+            pan.update(right: 100, down: -150)
+            XCTAssertEqual(pan.orbit.elevation, 2)
+            pan.update(right: 110, down: -130)
+            XCTAssertEqual(pan.orbit.heading, -30.8, accuracy: 1e-6)
+            XCTAssertEqual(pan.orbit.elevation, 5.6, accuracy: 1e-6)
+            pan.update(right: 110, down: 300)
+            XCTAssertEqual(pan.orbit.elevation, 65)
+            pan.update(right: 80, down: 280)
+            pan.update(right: 80, down: 280) // same final sample in onEnded
+            XCTAssertEqual(pan.orbit.elevation, 61.4, accuracy: 1e-6)
+            XCTAssertEqual(pan.orbit.heading, -22.4, accuracy: 1e-6)
+        }
+        let view = UUID()
+        var controls = ControlCycle()
+        let touch = CameraTouch(view: view, cycle: controls.id, vehicle: 12)
+        XCTAssertTrue(touch.accepts(view: view, controls: controls, vehicle: 12))
+        XCTAssertFalse(touch.accepts(view: view, controls: controls, vehicle: nil))
+        XCTAssertFalse(touch.accepts(view: UUID(), controls: controls, vehicle: 12))
+        controls.invalidate()
+        XCTAssertFalse(touch.accepts(view: view, controls: controls, vehicle: 12))
+        controls.finishReset()
+        XCTAssertFalse(touch.accepts(view: view, controls: controls, vehicle: 12))
+    }
+
     func testPinchReversesImmediatelyAtBothCameraLimits() throws {
         let zoom = FollowZoom()
         for (limit, reverse, expected) in [(2.5, 2.0, 1.4), (0.4, 0.5, 0.75)] {

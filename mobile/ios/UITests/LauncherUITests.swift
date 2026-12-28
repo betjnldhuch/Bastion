@@ -407,18 +407,21 @@ final class LauncherUITests: XCTestCase {
         checkStationDrive(app)
         checkStationDrive(app, crowd: true)
         checkStationDrive(app, crowd: true, boundary: true)
+        checkStationDrive(app, convoy: true)
     }
 
     private var coldStationAssets: String?
 
-    private func checkStationDrive(_ app: XCUIApplication, crowd: Bool = false, boundary: Bool = false) {
-        let route = boundary ? "boundary" : (crowd ? "crowd" : "road")
+    private func checkStationDrive(_ app: XCUIApplication, crowd: Bool = false, boundary: Bool = false,
+                                   convoy: Bool = false) {
+        let route = convoy ? "convoy" : (boundary ? "boundary" : (crowd ? "crowd" : "road"))
         // Keep this installation and profile. Use the normal renderer and
         // frame meter instead of the continuous camera test delegate.
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "BASTION_SKIN_CHECK")
         let profile = app.launchEnvironment["BASTION_UI_RUN"]
         app.launchEnvironment["BASTION_UI_STATION_DRIVE"] = profile
+        app.launchEnvironment["BASTION_UI_CONVOY"] = convoy ? profile : nil
         app.launchEnvironment["BASTION_UI_WORLD"] = #"""
         {"nick":"Ivan_Petrov","skin":99,"heading":270,"x":1736,"y":-1859,"z":13.58,
          "spawned":true,"virtualWorld":0,"interior":0,"sequence":5,"canKey":true,"messages":[],
@@ -493,8 +496,9 @@ final class LauncherUITests: XCTestCase {
         capture(route + "-start")
         gas.press(forDuration: 5.0)
         let line = app.staticTexts["lastMessage"]
+        let message = convoy ? "Колонна остановилась" : "Проезд проверен"
         let released = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND label BEGINSWITH %@", "Проезд проверен"), object: line)
+            predicate: NSPredicate(format: "exists == true AND label BEGINSWITH %@", message), object: line)
         guard XCTWaiter.wait(for: [released], timeout: 12) == .completed else {
             capture(route + "-stop-failure")
             return XCTFail(line.exists ? line.label : "Нет подтверждения поездки")
@@ -518,7 +522,19 @@ final class LauncherUITests: XCTestCase {
         let travel = finish.components(separatedBy: "map-travel=").last?.split(separator: ",").first
         let metres = Double(travel.map(String.init) ?? "") ?? 0
         XCTAssertGreaterThan(metres, 7, finish)
-        XCTAssertLessThan(metres, 13.54, finish)
+        if convoy {
+            func number(_ key: String) throws -> Double {
+                let field = try XCTUnwrap(finish.components(separatedBy: key + "=").dropFirst().first)
+                return try XCTUnwrap(Double(String(field.prefix { $0 != "," })), finish)
+            }
+            XCTAssertGreaterThan(metres, 12, finish)
+            XCTAssertLessThanOrEqual(metres, 24.01, finish)
+            XCTAssertGreaterThanOrEqual(try number("late-steps"), 2, finish)
+            XCTAssertGreaterThan(try number("convoy-frames"), 20, finish)
+            XCTAssertLessThan(try number("convoy-error"), 0.20, finish)
+        } else {
+            XCTAssertLessThan(metres, 13.54, finish)
+        }
         XCTAssertTrue(finish.contains("aligned=true,"), finish)
         XCTAssertTrue(finish.contains("car-first=\(boundary),"), finish)
         XCTAssertNotEqual(start, finish)

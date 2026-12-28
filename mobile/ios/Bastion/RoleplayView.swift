@@ -136,6 +136,26 @@ final class RoleplaySession: ObservableObject {
               let start = json["x"] as? Double, let parked = cars[1]["x"] as? Double,
               command.action == "step", command.sequence == state.sequence + 1,
               command.dx == 0, (0.0...1.0).contains(command.dy) else { return nil }
+        if env["BASTION_UI_CONVOY"] == run {
+            // Same displacement in both confirmed positions. A long reply
+            // follows two ordinary ones. Occupants trail their car by a tick.
+            let advance = command.sequence.isMultiple(of: 3) ? 2.8 : 1.2
+            let next = command.dy > 0 ? min(vehicle.x + advance, start + 24) : vehicle.x
+            let separation = parked - start
+            cars[0]["x"] = next
+            cars[1]["x"] = next + separation
+            peers[0]["x"] = vehicle.x
+            // Keep the walker within the 14 m ground probe radius at both ends.
+            peers[1]["x"] = start + 10 + (next - start) * 0.20
+            peers[2]["x"] = vehicle.x + separation
+            json["x"] = vehicle.x
+            json["vehicles"] = cars
+            json["nearby"] = peers
+            json["sequence"] = command.sequence
+            if command.dy == 0 { json["messages"] = ["Колонна остановилась"] }
+            guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+            return try? JSONDecoder().decode(WorldSnapshot.self, from: data)
+        }
         var x = vehicle.x
         // Integrate the previous input for the actual time between
         // commands, instead of assuming exactly twelve ticks per packet.
@@ -476,8 +496,10 @@ final class RoleplaySession: ObservableObject {
                 request = reply
             } else if name == "drive", let drive = body as? DriveRequest,
                       let reply = trafficReply(drive) ?? stationDriveReply(drive) {
+                let slow = drive.sequence.isMultiple(of: 3) &&
+                    ProcessInfo.processInfo.environment["BASTION_UI_CONVOY"] != nil
                 request = {
-                    try await Task.sleep(nanoseconds: 150_000_000)
+                    try await Task.sleep(nanoseconds: slow ? 350_000_000 : 150_000_000)
                     return reply
                 }
             } else {
@@ -665,8 +687,9 @@ struct RoleplayView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var orbit: CameraOrbit?
     @State private var freeCamera = FreeCameraView()
-    @State private var dragStart: CameraOrbit?
-    @GestureState private var cameraGestureActive = false
+    @State private var dragStart: CameraOrbit.Pan?
+    @GestureState private var cameraTouch: CameraTouch? = nil
+    private var cameraGestureActive: Bool { cameraTouch != nil }
     @State private var pinchTookOver = false
     @GestureState private var pinch = FollowZoom.Pinch()
     @State private var zoom = FollowZoom()
@@ -1491,38 +1514,44 @@ struct RoleplayView: View {
         followCamera && inGame && !loadingRegion && phase == .active && !pinchTookOver && pinch.preview == nil
     }
 
-    private func cameraPan(_ viewID: UUID) -> some Gesture {
+    private func acceptsCameraTouch(_ source: CameraTouch) -> Bool {
+        (cameraTouch == nil || cameraTouch == source) &&
+            source.accepts(view: session.viewID, controls: session.controls,
+                           vehicle: session.state?.vehicleControl?.vehicleID)
+    }
+
+    private func cameraPan(_ source: CameraTouch) -> some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
-                guard session.viewID == viewID, canPanCamera else { return }
+                guard acceptsCameraTouch(source), canPanCamera else { return }
                 let car = session.stream.currentCar
-                let initial = dragStart ?? orbit ?? CameraOrbit.start(
+                var pan = dragStart ?? CameraOrbit.Pan(orbit ?? CameraOrbit.start(
                     heading: gestureHeading ?? car?.angle ?? session.state?.heading ?? 0,
                     driving: car != nil,
-                    presentedRight: car == nil ? nil : freeCamera.view?.pointOfView?.presentation.simdWorldTransform.columns.0)
-                dragStart = initial
-                orbit = initial.dragged(right: Double(value.translation.width), down: Double(value.translation.height))
+                    presentedRight: car == nil ? nil : freeCamera.view?.pointOfView?.presentation.simdWorldTransform.columns.0))
+                pan.update(right: Double(value.translation.width), down: Double(value.translation.height))
+                dragStart = pan
+                orbit = pan.orbit
             }
             .onEnded { value in
-                guard session.viewID == viewID else { return }
+                guard acceptsCameraTouch(source) else { return }
                 defer { dragStart = nil }
-                // A fast swipe can finish beyond its last onChanged sample.
-                // Its translation is absolute from the start, not an extra delta.
-                guard let initial = dragStart, canPanCamera else { return }
-                orbit = initial.dragged(right: Double(value.translation.width), down: Double(value.translation.height))
+                guard var pan = dragStart, canPanCamera else { return }
+                pan.update(right: Double(value.translation.width), down: Double(value.translation.height))
+                orbit = pan.orbit
             }
     }
 
-    private func cameraPinch(_ viewID: UUID, vehicle: Int?) -> some Gesture {
+    private func cameraPinch(_ source: CameraTouch) -> some Gesture {
         MagnificationGesture()
             .updating($pinch) { scale, current, _ in
-                guard session.viewID == viewID, vehicle == session.state?.vehicleControl?.vehicleID,
+                guard acceptsCameraTouch(source),
                       followCamera, inGame, !loadingRegion, phase == .active else { return }
                 current.update(Double(scale), from: zoom)
             }
-            .onChanged { _ in if session.viewID == viewID { pinchTookOver = true } }
+            .onChanged { _ in if acceptsCameraTouch(source) { pinchTookOver = true } }
             .onEnded { scale in
-                guard session.viewID == viewID, vehicle == session.state?.vehicleControl?.vehicleID,
+                guard acceptsCameraTouch(source),
                       followCamera, inGame, !loadingRegion, phase == .active else { return }
                 zoom = pinch.ended(Double(scale), from: zoom)
             }
@@ -1543,16 +1572,18 @@ struct RoleplayView: View {
 
     private func viewport(_ world: WorldSnapshot) -> some View {
         GeometryReader { frame in
+            let source = CameraTouch(view: session.viewID, cycle: session.controls.id, vehicle: world.vehicleControl?.vehicleID)
+            let currentZoom = acceptsCameraTouch(source) ? (pinch.preview ?? zoom) : zoom
             OnlineWorldViewport(world: world, stream: session.stream, visible: inGame,
                                 measuring: inGame && !loadingRegion && phase == .active,
                                 aspect: Float(frame.size.width / max(1, frame.size.height)),
                                 freeCamera: freeCamera, followCamera: followCamera, gestureHeading: gestureHeading,
                                 facing: followCamera && world.vehicleControl?.vehicleID == nil ? walkingIntent?.facingDegrees : nil,
-                                orbit: orbit, zoom: pinch.preview ?? zoom, cameraGestureActive: cameraGestureActive,
+                                orbit: orbit, zoom: currentZoom, cameraGestureActive: cameraGestureActive,
                                 region: localMap.visibleRegion(for: session.stream.regionKey), floors: localMap.floors, models: localMap.models)
                 .contentShape(Rectangle())
-                .gesture(cameraPan(session.viewID).simultaneously(with: cameraPinch(session.viewID, vehicle: world.vehicleControl?.vehicleID))
-                    .updating($cameraGestureActive) { _, active, _ in active = true },
+                .gesture(cameraPan(source).simultaneously(with: cameraPinch(source))
+                    .updating($cameraTouch) { _, first, _ in if first == nil { first = source } },
                     including: followCamera ? .all : .subviews)
                 .id(session.viewID)
                 .id(followCamera)
@@ -3273,6 +3304,9 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
     private weak var trackedWorld: SCNNode?
     private weak var trackedCar: SCNNode?
     private weak var trackedRider: SCNNode?
+    private weak var trackedLead: SCNNode?
+    private var peakConvoyError: Float = 0
+    private var convoyFrames = 0
     private var lastWorldX: Float?
     private var startWorldX: Float?
     private var routeDistance: Float = 0
@@ -3282,7 +3316,7 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
 
     // Sample the transforms actually presented between packets, not only
     // the final SceneKit properties written by the snapshot handler.
-    func watchRide(in view: SCNView, world: SCNNode, car: SCNNode, rider: SCNNode) -> String {
+    func watchRide(in view: SCNView, world: SCNNode, car: SCNNode, rider: SCNNode, lead: SCNNode?) -> String {
         lock.lock()
         defer { lock.unlock() }
         guard owner == ObjectIdentifier(view) else { return "missing meter" }
@@ -3294,8 +3328,10 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
         trackedWorld = world
         trackedCar = car
         trackedRider = rider
+        trackedLead = lead
+        let convoy = lead == nil ? "" : ", convoy-frames=\(convoyFrames), convoy-error=\(peakConvoyError)"
         let aligned = peakCarOffset <= 0.02 && peakRiderOffset <= 0.02
-        return "moving-frames=\(travelFrames), map-travel=\(routeDistance), car-offset=\(peakCarOffset), rider-offset=\(peakRiderOffset), aligned=\(aligned)"
+        return "moving-frames=\(travelFrames), map-travel=\(routeDistance), car-offset=\(peakCarOffset), rider-offset=\(peakRiderOffset), aligned=\(aligned)" + convoy
     }
 
     private func sampleRide(_ id: ObjectIdentifier) {
@@ -3304,14 +3340,22 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
             lock.unlock()
             return
         }
+        let lead = trackedLead
         lock.unlock()
         // Never hold the diagnostics lock while entering SceneKit.
         let x = world.presentation.simdPosition.x
         let position = car.presentation.simdWorldPosition
         let passenger = rider.presentation.simdWorldPosition
+        let ahead = lead?.presentation.simdWorldPosition
         lock.lock()
         defer { lock.unlock() }
         guard owner == id, trackedWorld === world, trackedCar === car, trackedRider === rider else { return }
+        // Include frames where only the car ahead moves, even after release.
+        if let ahead, trackedLead === lead {
+            let error = simd_length(ahead - position - SIMD3<Float>(20, 0, 0))
+            peakConvoyError = error.isFinite ? max(error, peakConvoyError) : .infinity
+            convoyFrames += 1
+        }
         defer { self.lastWorldX = x }
         if startWorldX == nil { startWorldX = x }
         guard let startWorldX, let lastWorldX, abs(lastWorldX - x) > 0.001 else { return }
@@ -3351,6 +3395,9 @@ final class WorldFrameMeter: NSObject, SCNSceneRendererDelegate, @unchecked Send
         trackedWorld = nil
         trackedCar = nil
         trackedRider = nil
+        trackedLead = nil
+        peakConvoyError = 0
+        convoyFrames = 0
         startWorldX = nil
         lastWorldX = nil
         routeDistance = 0
@@ -3702,6 +3749,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         // imported materials once per body without forcing extra draws.
         private var texturedBodies = Set<ObjectIdentifier>()
         private var roadSwaps = 0
+        private var lateSteps = 0
         private var labelChecks = 0
         private var roadAssets = ""
         private var lostPassenger = false
@@ -3830,7 +3878,14 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if world.x < 1728, driver.x >= 1728, stream.regionKey?.x == 27 {
                 crossedBeforePlayer = true
             }
-            let alignment = WorldFrameMeter.shared.watchRide(in: view, world: worldOrigin, car: car.node, rider: node)
+            let convoy = ProcessInfo.processInfo.environment["BASTION_UI_CONVOY"] != nil
+            if convoy {
+                guard let lead = carMotion[25], abs(lead.position.x - expected.x - 20) < 0.01,
+                      let peer = others[medic.key], peer.parent === ambulance.node,
+                      peer.simdPosition == .zero else { return "convoy packet misaligned" }
+            }
+            let alignment = WorldFrameMeter.shared.watchRide(in: view, world: worldOrigin, car: car.node,
+                                                            rider: node, lead: convoy ? ambulance.node : nil)
             if manual {
                 if previousInput?.cameraGestureActive == true { return labelChecks == 0 ? "panning" : "unexpected wall query" }
                 return "manual view settled, checks=\(labelChecks), sequence=\(world.sequence)"
@@ -3850,7 +3905,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }.joined(separator: "/")
             return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d, swaps=%d, %@",
                           driver.x, plate.simdPosition.y, supported, walkers.count, roadSwaps, floorCheck ?? "no floors")
-                + ", \(alignment), car-first=\(crossedBeforePlayer), grid=off, tags=\(shifts), " + WorldFrameMeter.shared.regionFrames + roadAssets
+                + ", \(alignment), late-steps=\(lateSteps), car-first=\(crossedBeforePlayer), grid=off, tags=\(shifts), " + WorldFrameMeter.shared.regionFrames + roadAssets
         }
 
         // Read the actual imported mesh after cloning, joints, axis conversion
@@ -4074,12 +4129,22 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                                         riding: riding, reset: teleported || (regionChanged && !swapping))
             // Wake the renderer before any camera, name or vehicle queries.
             if motion.reset || motion.originMoved { onMotion(motion) }
+            #if DEBUG && targetEnvironment(simulator)
+            if let step = motion.vehicleStep, step.elapsed > 0.28 { lateSteps += 1 }
+            #endif
             let moved = motion.originMoved
             previousWorld = world.virtualWorld
             previousInterior = world.interior
             previousDriver = world.vehicleControl?.vehicleID
             previousPosition = observer
             previousAnchor = stream.currentCar?.id
+            // Publish map and vehicle changes together. In a convoy the
+            // two equal translations must start on the same display frame.
+            let batchVehicles = refresh && !stream.cars.isEmpty
+            if batchVehicles {
+                SCNTransaction.begin()
+                SCNTransaction.animationDuration = 0
+            }
             SCNTransaction.begin()
             SCNTransaction.animationTimingFunction = linearMotion
             SCNTransaction.animationDuration = motion.mapDuration
@@ -4099,12 +4164,13 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if facing != nil { SCNTransaction.animationDuration = 0.075 }
             PlayerOrientation.turn(own, to: PlayerOrientation.radians(facing) ?? ownYaw)
             SCNTransaction.commit()
-            if (moved || motion.reset), let view = support.view {
-                WorldFrameMeter.shared.animate(view, duration: motion.mapDuration)
-            }
             // Resolve the vehicle first, including removal and model changes
             // at a fixed position, before choosing the camera's parent.
             if refresh { updateVehicles(world, stream: stream, models: models, motion: motion) }
+            if batchVehicles { SCNTransaction.commit() }
+            if (moved || motion.reset), let view = support.view {
+                WorldFrameMeter.shared.animate(view, duration: motion.mapDuration)
+            }
             let driving = stream.currentCar != nil
             var cameraChanged = finishedGesture
             if followCamera {
