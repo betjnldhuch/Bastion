@@ -422,6 +422,29 @@ final class InteractionTests: XCTestCase {
                                         visible: { true }, clear: { _ in true }), 0)
     }
 
+    func testOutsideBumperCatchesShortWallDuringTightTurnInBothGears() throws {
+        for pedal in [1.0, -1.0] {
+            for side in [1.0, -1.0] {
+                let turn = try XCTUnwrap(RoadPath(roadCar(1, 0, 0), pedal: pedal, steer: side, speed: 5))
+                func wall(endingAt x: Double) -> Double? {
+                    turn.wallGap { a, b in
+                        guard a.y != b.y else { return nil }
+                        let t = (3.25 * pedal - a.y) / (b.y - a.y)
+                        let lateral = (a.x + t * (b.x - a.x)) * side
+                        return (-1.20 ... x).contains(lateral) ? t : nil
+                    }
+                }
+                // At 3.25 m the 98% corner sweeps x = -0.429 m. The former
+                // single chord crossed at -0.149 m and missed the end.
+                XCTAssertEqual(try XCTUnwrap(wall(endingAt: -0.30)), 1.234, accuracy: 0.06)
+                XCTAssertNil(wall(endingAt: -0.55))
+                var rays = 0
+                XCTAssertNil(turn.wallGap { _, _ in rays += 1; return nil })
+                XCTAssertLessThanOrEqual(rays, 10)
+            }
+        }
+    }
+
     func testTurningTailFindsShortSideWallInBothGears() throws {
         for pedal in [1.0, -1.0] {
             for side in [1.0, -1.0] {
@@ -689,6 +712,42 @@ final class InteractionTests: XCTestCase {
         _ = packet(0.40, north: 14, height: 0, reset: true)
         let released = packet(0.43, north: 14, height: 0.1)
         XCTAssertNil(released.remainingTravel)
+    }
+
+    func testConvoyKeepsSpacingWhenFreshPacketsFollowTwoRepeats() {
+        var clock = SceneCadence()
+        var local = ActorMotion(), peer = ActorMotion()
+        var previous: SIMD3<Double>?
+        func packet(_ time: Double, _ y: Double, reset: Bool = false) -> Double {
+            let point = SIMD3(0, y, 0)
+            let scene = clock.motion(from: previous, to: point, at: time, riding: true, reset: reset)
+            local.observe(position: SceneMotion.position(x: 0, y: y, z: 0), time: time,
+                          scene: scene, vehicle: true, localCar: true)
+            peer.observe(position: SceneMotion.position(x: 0, y: y + 9, z: 0), time: time,
+                         scene: scene, vehicle: true)
+            previous = point
+            XCTAssertEqual(local.duration, scene.mapDuration, accuracy: 1e-6)
+            return scene.mapDuration
+        }
+        _ = packet(0, 0, reset: true)
+        _ = packet(0.10, 0)
+        _ = packet(0.20, 0)
+        let first = packet(0.30, 6)
+        let localStart = 6 * 0.10 / first
+        let peerStart = 6 * 0.10 / peer.duration
+        let next = packet(0.40, 8)
+        XCTAssertEqual(next, 0.262, accuracy: 1e-6)
+        let localTravel = localStart + (8 - localStart) * 0.10 / next
+        let peerTravel = peerStart + (8 - peerStart) * 0.10 / peer.duration
+        XCTAssertEqual(localTravel, peerTravel, accuracy: 0.25)
+        for tick in 5...10 { _ = packet(Double(tick) / 10, Double(tick * 2)) }
+        XCTAssertLessThan(local.duration, 0.11)
+        _ = packet(1.1, 20)
+        _ = packet(1.2, 20)
+        _ = packet(1.3, 26)
+        XCTAssertLessThan(packet(1.4, 25), 0.12) // reverse
+        XCTAssertEqual(packet(1.5, 80, reset: true), 0)
+        XCTAssertLessThan(packet(1.6, 82), 0.20)
     }
 
     func testEarlyRemotePacketSharesRemainingTravelTimeWithStride() {
@@ -1137,6 +1196,27 @@ final class InteractionTests: XCTestCase {
         traffic.observe(c, stream: WorldStream(c), at: 0.35)
         let car = try XCTUnwrap(c.vehicles?.last)
         XCTAssertEqual(traffic.velocity(of: car, at: 0.36).x, -10, accuracy: 0.001)
+    }
+
+    func testDuplicateDuringActiveTravelKeepsLongFrameUntilConfirmedMovement() {
+        var meter = MotionFrames()
+        meter.observe(point: .zero, vehicle: 7, at: 0)
+        let point = SIMD3<Float>(2, 0, 0)
+        meter.observe(point: point, vehicle: 7, at: 0.10)
+        meter.animate(at: 0.10, duration: 0.175)
+        meter.rendered(at: 0.115)
+        meter.observe(point: point, vehicle: 7, at: 0.20)
+        meter.rendered(at: 0.240)
+        XCTAssertEqual(meter.riding.gaps, 0)
+        var stopped = meter
+        stopped.observe(point: point, vehicle: 7, at: 0.30)
+        stopped.observe(point: point * 2, vehicle: 7, at: 0.40)
+        XCTAssertEqual(stopped.riding.gaps, 0)
+        meter.observe(point: point * 2, vehicle: 7, at: 0.30)
+        XCTAssertEqual(meter.riding.gaps, 1)
+        XCTAssertEqual(meter.riding.longGaps, 1)
+        XCTAssertEqual(meter.riding.longest, 0.125, accuracy: 1e-6)
+        XCTAssertEqual(meter.riding.seconds, 0.30, accuracy: 1e-6)
     }
 
     func testLongFrameCountsDiscardIdleIntervalsAndSeparateSeats() {

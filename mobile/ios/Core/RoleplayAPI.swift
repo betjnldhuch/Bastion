@@ -740,6 +740,24 @@ struct LocalWorldPoint: Equatable {
     }
 }
 
+// A target received before the last animation finishes includes some of
+// the previous displacement. Use the same rule for passing cars and the
+// observer, without guessing a position beyond the confirmed packet.
+private struct TravelCarry {
+    private var direction = SIMD2<Float>.zero
+    private var shortRun = false
+
+    mutating func take(_ delta: SIMD2<Float>, remaining: TimeInterval) -> TimeInterval {
+        let aligned = direction.x * delta.x + direction.y * delta.y > 0
+        let outstanding = aligned ? max(0, remaining) : 0
+        // Lose the old delay when the stream switches to faster updates.
+        let carry = outstanding * (shortRun ? 0.50 : 0.90)
+        shortRun = outstanding > 0.01
+        direction = delta
+        return carry
+    }
+}
+
 // World geometry and stationary objects must move together when the local
 // origin shifts. Only remote motion against a fixed origin uses the longer blend.
 // Only accepted snapshots advance this clock. A camera frame or a new
@@ -749,6 +767,7 @@ struct SceneCadence {
     private(set) var interval: TimeInterval = 0.25
     private var lastMove: TimeInterval?
     private var horizontalEnd: TimeInterval?
+    private var rideCarry = TravelCarry()
 
     // Snapshot coordinates are Z-up. A height correction must not restart
     // the horizontal travel or change the next packet's jump threshold.
@@ -756,12 +775,24 @@ struct SceneCadence {
                          at time: TimeInterval, riding: Bool, reset: Bool) -> SceneMotion {
         let moved = previous != current
         let horizontal = previous?.x != current.x || previous?.y != current.y
-        let ride = riding && horizontal ? rideInterval(at: time) : nil
+        let travel = travelTime(at: time)
+        var ride = riding && horizontal ? rideInterval(at: time) : nil
         var remaining: TimeInterval?
         if !reset, moved, !horizontal, let horizontalEnd, time >= (last ?? time), horizontalEnd > time {
             remaining = horizontalEnd - time
         }
         observe(time, reset: reset, moved: horizontal)
+        if reset || !riding || !time.isFinite || travel < 0 || travel > 0.55 {
+            rideCarry = TravelCarry()
+        } else if horizontal, let previous {
+            if travel >= 0.035 {
+                let delta = SIMD2(Float(current.x - previous.x), Float(current.y - previous.y))
+                let carry = rideCarry.take(delta, remaining: (horizontalEnd ?? time) - time)
+                if carry > 0 { ride = max(ride ?? interval, travel + carry) }
+            } else {
+                rideCarry = TravelCarry()
+            }
+        }
         let scene = SceneMotion(originMoved: moved, reset: reset, interval: interval,
                                 riding: riding, rideInterval: ride, remainingTravel: remaining)
         if reset { horizontalEnd = nil }
@@ -985,6 +1016,13 @@ struct MotionFrames {
         guard now.isFinite, sample.isFinite, point.x.isFinite, point.y.isFinite, point.z.isFinite
             else { pause(); return }
         if previous?.sample == sample { return }
+        // A repeated target during interpolation is not a stop. Keep the
+        // pending frames until the next movement confirms the interval.
+        if let last = previous, last.vehicle == vehicle, sample > last.sample,
+           point == last.point, now >= last.started, animation?.contains(now) == true {
+            previous?.sample = sample
+            return
+        }
         defer {
             pending = 0
             pendingGaps = 0
@@ -1023,8 +1061,7 @@ struct ActorMotion {
     private var lastHeading: Float?
     // Heading-only updates must not discard an unfinished translation.
     private var moveEnd: TimeInterval = 0
-    private var lastTravel = SIMD2<Float>.zero
-    private var shortRun = false
+    private var travelCarry = TravelCarry()
 
     // Even on an unchanged pose, refresh the interpolation clock used
     // by passengers. Only the SceneKit transform transaction can be skipped.
@@ -1049,30 +1086,20 @@ struct ActorMotion {
             // Keep the turn and the surrounding map on the same clock.
             duration = reset ? 0 : scene.mapDuration
             moveEnd = time
-            lastTravel = .zero
-            shortRun = false
+            travelCarry = TravelCarry()
         } else if moved && !horizontal {
             // SceneKit replaces the entire position animation when only Y
             // changes. Finish the active stride at its original time.
             duration = moveEnd > time ? moveEnd - time : (scene.interval ?? 0.20)
         } else if moved && (0.035...0.55).contains(elapsed) {
-            // When two packets arrive close together, the new target includes
-            // the unfinished part of the previous stride. Preserve that time
-            // along the direction of travel, without extrapolating position.
-            let aligned = lastTravel.x * delta.x + lastTravel.y * delta.y > 0
-            let remaining = aligned ? max(0, moveEnd - time) : 0
-            // A sustained switch to faster updates should lose the old delay.
-            let carry = remaining * (shortRun ? 0.50 : 0.90)
+            let carry = travelCarry.take(delta, remaining: moveEnd - time)
             duration = min(0.32, max(0.08, elapsed + carry))
-            shortRun = remaining > 0.01
-            lastTravel = delta
             moveEnd = time + duration
         } else {
             duration = scene.interval ?? 0.20
             if moved {
                 moveEnd = time
-                lastTravel = .zero
-                shortRun = false
+                travelCarry = TravelCarry()
             }
         }
         return needsPose
@@ -2633,7 +2660,20 @@ struct RoadPath {
         while start < course.count - 1 {
             let end = start == bend ? bend + 1 : (start == 0 && arc > 3.5 ? bend / 2 : bend)
             for offset in [0.0, -0.98, 0.98] {
-                probe(course[start], course[end], side: half.x * offset)
+                let side = half.x * offset
+                // A single chord cuts inside the outer bumper by over 25 cm
+                // at full lock. Isolate the initial padded section and split
+                // the rest. Short bends have two spare rays in the ten-ray
+                // budget. Skip nearly straight arcs (sagitta below ~5 cm).
+                if start == 0, end == bend, bend >= 4, offset * curvature < 0,
+                   arc * turnAngle > 0.40 {
+                    let middle = (bend + 1) / 2
+                    probe(course[0], course[1], side: side)
+                    probe(course[1], course[middle], side: side)
+                    probe(course[middle], course[end], side: side)
+                } else {
+                    probe(course[start], course[end], side: side)
+                }
                 if best == 0 { return 0 }
             }
             if let best, best <= course[end].travel { break }
