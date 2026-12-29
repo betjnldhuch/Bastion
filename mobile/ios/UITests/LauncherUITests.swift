@@ -55,6 +55,32 @@ final class LauncherUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     }
 
+    private func acceptNickname(_ app: XCUIApplication, landscape: Bool, typed: String, expected: String) {
+        let nickname = app.textFields["nickname"]
+        let correction = app.buttons["nickname.correct"]
+        let offered = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND label == %@", "Исправить на " + expected),
+            object: correction)
+        guard XCTWaiter.wait(for: [offered], timeout: 12) == .completed,
+              settled(correction, in: app, landscape: landscape),
+              nickname.value as? String == typed else {
+            capture("nickname-incomplete")
+            return XCTFail("Не предложено исправление для полного имени \(typed)")
+        }
+        // One tap must both commit the suggested value and dismiss the
+        // keyboard. Recheck after focus changes, before a possible relaunch.
+        correction.tap()
+        let applied = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND value == %@", expected), object: nickname)
+        let closed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+        guard XCTWaiter.wait(for: [applied, closed], timeout: 12) == .completed,
+              !correction.exists, nickname.value as? String == expected else {
+            capture("nickname-correction-failure")
+            return XCTFail("После одного нажатия не сохранился ник \(expected)")
+        }
+    }
+
     private func openLauncherWithNickname(world: String? = nil, landscape: Bool = false, checkSkins: Bool = false, recall: Bool = false, buses: Bool = false, holdBus: Bool = false, crossing: Bool = false, lostCar: Bool = false, turn: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let app = XCUIApplication()
@@ -85,19 +111,7 @@ final class LauncherUITests: XCTestCase {
             }
             dismissKeyboardTip(app)
             nickname.typeText("ivan petrov")
-            // The input service may publish a prefix before the last keystrokes.
-            // Never tap the correction for a partial nickname.
-            let typed = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value == %@", "ivan petrov"), object: nickname)
-            guard XCTWaiter.wait(for: [typed], timeout: 8) == .completed else {
-                capture("nickname-incomplete")
-                XCTFail("Не завершён ввод ника: " + (nickname.value as? String ?? ""))
-                return app
-            }
-            let correction = app.buttons["nickname.correct"]
-            XCTAssertTrue(correction.waitForExistence(timeout: 6))
-            XCTAssertTrue(correction.isHittable)
-            correction.tap()
+            acceptNickname(app, landscape: landscape, typed: "ivan petrov", expected: "Ivan_Petrov")
         }
         XCTAssertEqual(nickname.value as? String, "Ivan_Petrov")
         return app
@@ -1165,10 +1179,7 @@ final class LauncherUITests: XCTestCase {
         capture("nickname-required")
         let nick = app.textFields["nickname"]
         nick.typeText("ivan petrov")
-        let fix = app.buttons["nickname.correct"]
-        guard fix.waitForExistence(timeout: 5) else { return XCTFail("Не предложено исправление") }
-        XCTAssertEqual(nick.value as? String, "ivan petrov")
-        fix.tap()
+        acceptNickname(app, landscape: true, typed: "ivan petrov", expected: "Ivan_Petrov")
         XCTAssertTrue(manual.waitForExistence(timeout: 6))
         XCTAssertEqual(nick.value as? String, "Ivan_Petrov")
         XCTAssertFalse(hint.exists)
@@ -1177,6 +1188,33 @@ final class LauncherUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(nick.waitForExistence(timeout: 12))
         XCTAssertEqual(nick.value as? String, "Ivan_Petrov")
+    }
+
+    func testNicknameCorrectionSurvivesRotationAndAnotherEdit() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = openLauncherWithNickname()
+        let field = app.textFields["nickname"]
+        field.tap()
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 10) else {
+            return XCTFail("После исправления клавиатура не открылась повторно")
+        }
+        // Append at the end even if the tap placed the caret inside the name.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+        field.typeText("A")
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Ivan_PetrovA"), object: field)
+        guard XCTWaiter.wait(for: [changed], timeout: 8) == .completed else {
+            return XCTFail("После исправления поле не принимает ввод")
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        acceptNickname(app, landscape: true, typed: "Ivan_PetrovA", expected: "Ivan_Petrova")
+        capture("nickname-confirmed")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(settled(field, in: app, landscape: true, timeout: 35))
+        XCTAssertEqual(field.value as? String, "Ivan_Petrova")
+        XCTAssertFalse(app.buttons["nickname.correct"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["onlineWorld3D"].exists)
     }
 
     func testMovedPeaceRemainsSelectedAfterRelaunch() {

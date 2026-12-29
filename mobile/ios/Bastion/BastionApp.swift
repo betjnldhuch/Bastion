@@ -620,6 +620,7 @@ private struct LauncherFooter: View {
     let prepare: () -> Bool
     @FocusState private var editingNick: Bool
     @State private var requestedNickname = false
+    @State private var nicknameRevision = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmingInstall = false
     private struct Offer: Equatable {
@@ -685,19 +686,33 @@ private struct LauncherFooter: View {
     }
     private var editingOnly: Bool { compact && editingNick }
 
+    // Closing a focused TextField can deliver one last edit. An accepted
+    // correction starts a new field, so the old keyboard cannot overwrite it.
+    private var nicknameInput: Binding<String> {
+        let revision = nicknameRevision
+        return Binding(get: { nickname }, set: { value in
+            guard revision == nicknameRevision else { return }
+            nickname = value
+        })
+    }
+
     @ViewBuilder private var nicknameHelp: some View {
         switch Catalog.nicknameFeedback(name) {
         case .suggestion(let corrected):
             Button {
-                nickname = corrected
+                // A suggestion for a prefix must not replace later typing.
+                guard Catalog.nicknameFeedback(name) == .suggestion(corrected) else { return }
+                nicknameRevision += 1
                 editingNick = false
+                nickname = corrected
             } label: {
                 Label("Исправить на \(corrected)", systemImage: "pencil")
                     .font(.footnote.weight(.semibold))
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(Brand.orange)
+            .accessibilityLabel(Text("Исправить на \(corrected)"))
             .accessibilityIdentifier("nickname.correct")
         case .hint(let message):
             Text(message).font(.caption)
@@ -826,7 +841,8 @@ private struct LauncherFooter: View {
                             .accessibilityIdentifier("launcher.downloadGameCache")
                         }
                     }
-                    TextField("Имя_Фамилия", text: $nickname)
+                    TextField("Имя_Фамилия", text: nicknameInput)
+                        .id(nicknameRevision)
                         .accessibilityLabel("Твой ник")
                         .accessibilityIdentifier("nickname")
                         .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
