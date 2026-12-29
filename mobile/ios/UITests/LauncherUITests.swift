@@ -88,6 +88,12 @@ final class LauncherUITests: XCTestCase {
         if let world { app.launchEnvironment["BASTION_UI_WORLD"] = world }
         let run = UUID().uuidString
         app.launchEnvironment["BASTION_UI_RUN"] = run
+        // Vehicle input tests start with a saved name. Correcting a name
+        // can leave XCTest waiting for keyboard animations on every tap.
+        // Keep real keyboard entry in the dedicated edit and upgrade tests.
+        if crossing || lostCar || turn || buses {
+            app.launchArguments += ["-nickname", "Ivan_Petrov"]
+        }
         if buses { app.launchEnvironment["BASTION_UI_BUS"] = run }
         if crossing || lostCar || turn { app.launchEnvironment["BASTION_UI_CROSSING"] = run }
         if turn { app.launchEnvironment["BASTION_UI_TURN"] = run }

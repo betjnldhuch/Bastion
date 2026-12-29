@@ -334,6 +334,66 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    func testHeldGasChecksTighterTurnBeforeReachingReducedSpeed() throws {
+        let body = try XCTUnwrap(RoadFootprint(minimum: SIMD2(-1.288477, -2.93751),
+                                              maximum: SIMD2(1.288477, 2.564047)))
+        let own = roadCar(7, 0, 0)
+        var meter = RoadSpeed()
+        meter.observe(roadCar(7, 0, -2.2), at: 0)
+        meter.observe(own, at: 0.2)
+        for side in [-1.0, 1.0] {
+            func walker(_ id: Int, _ x: Double, _ y: Double) -> NearbyPlayer {
+                NearbyPlayer(id: id, name: "Side", markerVisible: true, rgb: nil,
+                             x: side * x, y: y, z: 0, heading: nil, skin: 1, vehicleID: nil, seat: nil)
+            }
+            let near = walker(8, 2.1, 3)
+            let far = walker(9, 3, 10)
+            let steer = RoadPath.steering(side, speed: 11)
+            let cruise = try XCTUnwrap(RoadPath(own, pedal: 1, steer: steer, speed: 11, footprint: body))
+            let brake = try XCTUnwrap(RoadPath(own, pedal: 1, steer: steer, speed: 11,
+                                              footprint: body, braking: true))
+            let gap = try XCTUnwrap(cruise.gap(to: far))
+            XCTAssertGreaterThan(gap, brake.horizon)
+            XCTAssertNil(cruise.gap(to: near))
+            let reduced = cruise.limitedPedal(1, gap: gap)
+            XCTAssertEqual(reduced * 20, 5.03, accuracy: 0.15)
+            let reach = cruise.tighteningDistance(speed: 11, pedal: reduced)
+            XCTAssertEqual(reach, 3.1692, accuracy: 0.001)
+            XCTAssertLessThan(try XCTUnwrap(brake.gap(to: near)), reach)
+            XCTAssertEqual(cruise.tighteningDistance(speed: 11, pedal: 0.5), 21.0 / 28, accuracy: 0.001)
+            XCTAssertEqual(cruise.tighteningDistance(speed: 11, pedal: 1), 0)
+            XCTAssertEqual(cruise.tighteningDistance(speed: 7.5, pedal: 0.1), 0)
+
+            for moving in [false, true] {
+                var passes = 0
+                let avoid = meter.constrained(own, steer: side, pedal: 1, movingTraffic: moving,
+                                             footprint: body) { path in
+                    passes += 1
+                    return [path.gap(to: near), path.gap(to: far)].compactMap { $0 }.min()
+                }
+                XCTAssertEqual(passes, 3)
+                XCTAssertEqual(avoid.steer, 0)
+                XCTAssertEqual(avoid.pedal, 0)
+            }
+            let clear = meter.constrained(own, steer: side, pedal: 1, movingTraffic: false,
+                                          footprint: body) { $0.gap(to: far) }
+            XCTAssertEqual(clear.steer, steer)
+            XCTAssertEqual(clear.pedal, reduced, accuracy: 0.001)
+            // A blocked straight path must never be selected as an escape.
+            let boxed = meter.constrained(own, steer: side, pedal: 1, movingTraffic: false,
+                                          footprint: body) { path in
+                path.horizon > brake.horizon ? gap : 2.45
+            }
+            XCTAssertEqual(boxed.steer, steer)
+            XCTAssertEqual(boxed.pedal, 0)
+            var passes = 0
+            let straight = meter.constrained(own, steer: 0, pedal: 1, movingTraffic: false,
+                                             footprint: body) { _ in passes += 1; return gap }
+            XCTAssertEqual(passes, 1)
+            XCTAssertEqual(straight.pedal, reduced, accuracy: 0.001)
+        }
+    }
+
     func testFastTurnUsesHeadingBeforeServerTranslation() throws {
         for side in [-1.0, 1.0] {
             let car = roadCar(1, 0, 0)
@@ -1755,8 +1815,11 @@ final class InteractionTests: XCTestCase {
                 XCTAssertGreaterThan(abs(late.pedal), 0)
                 passes = 0
                 let far = meter.constrained(own, steer: side, pedal: pedal, movingTraffic: false,
-                                            footprint: nil) { _ in passes += 1; return 5 }
-                XCTAssertEqual(passes, 1)
+                                            footprint: nil) { path in
+                    passes += 1
+                    return path.horizon >= 5 ? 5 : nil
+                }
+                XCTAssertEqual(passes, speed > 7.5 ? 2 : 1)
                 XCTAssertEqual(far.steer, steer)
             }
         }

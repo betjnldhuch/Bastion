@@ -2272,19 +2272,19 @@ struct RoadSpeed {
         var speed = metresPerSecond
         // Peace keeps turning in the current gear until the car stops.
         // Confirm both paths with braking timing, including moving obstacles.
-        func clearEscape(_ signed: Double) -> Bool {
+        func brakingSteer(_ signed: Double, through reach: Double = .infinity) -> Double? {
             let gear = signed < 0 ? -1.0 : 1.0
             guard steer != 0,
                   let turn = RoadPath(car, pedal: gear, steer: steer, speed: abs(signed),
                                       movingTraffic: movingTraffic, footprint: footprint, braking: true),
-                  contact(turn) != nil,
+                  let hit = contact(turn), hit <= reach,
                   let straight = RoadPath(car, pedal: gear, speed: abs(signed),
                                           movingTraffic: movingTraffic, footprint: footprint, braking: true)
-            else { return false }
-            return contact(straight) == nil
+            else { return nil }
+            return contact(straight) == nil ? 0 : steer
         }
         if let signed = rollingSpeed, signed * pedal <= 0 {
-            if clearEscape(signed) { steer = 0 }
+            if let safe = brakingSteer(signed) { steer = safe }
             // A request in the opposite direction starts from rest.
             speed = 0
         }
@@ -2292,13 +2292,17 @@ struct RoadSpeed {
                                   steer: steer, speed: speed, movingTraffic: movingTraffic,
                                   footprint: footprint) else { return (steer, 0) }
         guard let gap = contact(path) else { return (steer, pedal) }
-        // Limiting a held pedal cannot prevent a turn into a nearby
-        // obstacle if even maximum deceleration leaves the arc occupied.
-        if let signed = rollingSpeed, signed * pedal > 0,
-           gap <= signed * signed / 28, clearEscape(signed) {
-            return (0, 0)
+        let limited = path.limitedPedal(pedal, gap: gap)
+        if let signed = rollingSpeed, signed * pedal > 0, steer != 0 {
+            // A distant obstruction can force deceleration, bending the
+            // bumper into a second obstacle missed by the cruising arc.
+            let immediate = gap <= signed * signed / 28
+            let reach = immediate ? Double.infinity : path.tighteningDistance(speed: signed, pedal: limited)
+            if reach > 0, let safe = brakingSteer(signed, through: reach) {
+                return (safe, 0)
+            }
         }
-        return (steer, path.limitedPedal(pedal, gap: gap))
+        return (steer, limited)
     }
 }
 
@@ -2780,6 +2784,17 @@ struct RoadPath {
             contact = path.wallGap(extraStraight: extra, hit: hit)
             return contact.flatMap { $0 <= path.horizon ? $0 : nil }
         }
+    }
+
+    // At or below 7.5 m/s the turning angle per metre is already constant.
+    // Only rely on the braking arc until the command expires or its new
+    // target speed is reached. Reverse never exceeds 5 m/s.
+    func tighteningDistance(speed: Double, pedal: Double) -> Double {
+        let initial = min(20, speed)
+        let target = max(0, pedal * 20)
+        guard arc > 0, !reverse, initial > 7.5, target < initial else { return 0 }
+        let duration = min(Self.inputTimeout, (initial - target) / 14)
+        return duration * (initial - 7 * duration)
     }
 
     func limitedPedal(_ pedal: Double, gap: Double) -> Double {
