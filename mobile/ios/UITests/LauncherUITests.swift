@@ -132,6 +132,16 @@ final class LauncherUITests: XCTestCase {
         """#
     }
 
+    // Both identifiers are also used before the saved cache is indexed
+    // (manual entry and install). Wait for the restored action itself.
+    // A cold simulator can take over 10 s for a single accessibility query.
+    private func restoredAction(_ button: XCUIElement, label: String, timeout: TimeInterval = 120) -> Bool {
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND label == %@", label), object: button)
+        guard XCTWaiter.wait(for: [ready], timeout: timeout) == .completed else { return false }
+        return waitForTap(button, timeout: 45) && button.label == label
+    }
+
     func testBasePeaceUpgradesInPlaceAndKeepsProfile() {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = openLauncherWithNickname(world: stationSnapshot, checkSkins: true)
@@ -140,22 +150,25 @@ final class LauncherUITests: XCTestCase {
         let server = selected.identifier
         let play = app.buttons["enterOnline"]
         let update = app.buttons["launcher.downloadGameCache"]
-        let playable = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND label == %@", "ИГРАТЬ"), object: play)
+        let textures = "Полные текстуры · 440 МБ"
         app.terminate()
         app.launchEnvironment["BASTION_UI_LEGACY_PEACE"] = app.launchEnvironment["BASTION_UI_RUN"]
         app.launch()
-        guard XCTWaiter.wait(for: [playable], timeout: 600) == .completed else {
+        guard restoredAction(play, label: "ИГРАТЬ", timeout: 600),
+              restoredAction(update, label: textures) else {
             capture("legacy-install-failure")
-            return XCTFail("Не установлена базовая карта")
+            return XCTFail("Нет игры с предложением текстур после установки базовой карты")
         }
-        XCTAssertTrue(update.waitForExistence(timeout: 10))
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "BASTION_UI_LEGACY_PEACE")
         app.launch()
-        guard play.waitForExistence(timeout: 120), waitForTap(update) else {
+        guard restoredAction(play, label: "ИГРАТЬ") else {
             capture("legacy-restore-failure")
-            return XCTFail("Не восстановлена карта с предложением обновить текстуры")
+            return XCTFail("После перезапуска с базовой картой недоступна кнопка игры")
+        }
+        guard restoredAction(update, label: textures) else {
+            capture("legacy-offer-failure")
+            return XCTFail("На восстановленной карте не предложены полные текстуры")
         }
         XCTAssertEqual(play.label, "ИГРАТЬ")
         let controls = ["launcher.downloadGameCache", "nickname", "enterOnline"]
@@ -173,7 +186,7 @@ final class LauncherUITests: XCTestCase {
             }
             XCTAssertTrue(update.isHittable)
             XCTAssertTrue(play.isHittable)
-            XCTAssertEqual(update.label, "Полные текстуры · 440 МБ")
+            XCTAssertEqual(update.label, textures)
             XCTAssertEqual(app.buttons.matching(identifier: "launcher.downloadGameCache").count, 1)
             if orientation == .landscapeLeft { capture("legacy-wide-update") }
         }
@@ -201,7 +214,10 @@ final class LauncherUITests: XCTestCase {
         XCTAssertEqual(result, .completed, scene.value as? String ?? "Нет кадра с моделями")
         app.terminate()
         app.launch()
-        guard play.waitForExistence(timeout: 120) else { return XCTFail("Нет входа после перезапуска") }
+        guard restoredAction(play, label: "ИГРАТЬ") else {
+            capture("legacy-upgraded-restore-failure")
+            return XCTFail("Нет входа после перезапуска с полными текстурами")
+        }
         XCTAssertEqual(play.label, "ИГРАТЬ")
         XCTAssertFalse(update.exists)
         XCTAssertTrue(app.buttons[server].isSelected)
@@ -410,7 +426,7 @@ final class LauncherUITests: XCTestCase {
         guard savedNick.waitForExistence(timeout: 20) else { return XCTFail("Не открыт лаунчер после перезапуска") }
         XCTAssertEqual(savedNick.value as? String, "Ivan_Petrov")
         let replay = app.buttons["enterOnline"]
-        guard replay.waitForExistence(timeout: 120) else {
+        guard restoredAction(replay, label: "ИГРАТЬ") else {
             capture("cache-relaunch-failure")
             return XCTFail("После перезапуска кэш Peace не восстановлен")
         }
