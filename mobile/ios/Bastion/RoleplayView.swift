@@ -3907,9 +3907,17 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             }
             let alignment = WorldFrameMeter.shared.watchRide(in: view, world: worldOrigin, car: car.node,
                                                             rider: node, lead: convoy ? ambulance.node : nil)
+            if manual && previousInput?.cameraGestureActive == true {
+                return labelChecks == 0 ? "panning" : "unexpected wall query"
+            }
+            let walkers = stream.peers.filter { $0.player.vehicleID == nil }
+            let shifts = walkers.compactMap { peer -> String? in
+                guard let name = plates[peer.key]?.node, !name.isHidden else { return nil }
+                let offset = simd_length(name.simdPosition - SIMD3<Float>(0, 1.05, 0))
+                return String(format: "%d=%.2f", peer.player.id ?? -1, offset)
+            }.joined(separator: "/")
             if manual {
-                if previousInput?.cameraGestureActive == true { return labelChecks == 0 ? "panning" : "unexpected wall query" }
-                return "manual view settled, checks=\(labelChecks), sequence=\(world.sequence)"
+                return "manual view settled, checks=\(labelChecks), sequence=\(world.sequence), tags=\(shifts),"
             }
             guard !plate.isHidden, (1.7...2.1).contains(plate.simdPosition.y) else {
                 return "missing ambulance roof label"
@@ -3917,13 +3925,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             if floorCheck == nil, let surfaces {
                 floorCheck = compareFloors(surfaces) + ", " + compareSightLines(surfaces)
             }
-            let walkers = stream.peers.filter { $0.player.vehicleID == nil }
             let supported = walkers.filter { peerGround.sampled($0.key) }.count
-            let shifts = walkers.compactMap { peer -> String? in
-                guard let name = plates[peer.key]?.node, !name.isHidden else { return nil }
-                let offset = simd_length(name.simdPosition - SIMD3<Float>(0, 1.05, 0))
-                return String(format: "%d=%.2f", peer.player.id ?? -1, offset)
-            }.joined(separator: "/")
             return String(format: "road: 2 textured cars, rider aligned, pedestrian, x=%.2f, roof tag=%.2f, probed=%d/%d, swaps=%d, %@",
                           driver.x, plate.simdPosition.y, supported, walkers.count, roadSwaps, floorCheck ?? "no floors")
                 + ", \(alignment), late-steps=\(lateSteps), car-first=\(crossedBeforePlayer), grid=off, tags=\(shifts), " + WorldFrameMeter.shared.regionFrames + roadAssets

@@ -3120,8 +3120,15 @@ enum MapWall {
         let clipped = !corners(base)
         if clipped {
             guard unobstructed(base - SIMD3<Float>(0, 0.45, 0)) else { return .zero }
-            let raised = base + SIMD3<Float>(0, 0.30, 0)
-            if corners(raised) && unobstructed(raised) { return SIMD2(0, 0.30) }
+            // From an oblique angle the station sill can still cover the
+            // right edge at 30 cm. Prefer the lowest clear baseline, and
+            // never move a hidden player's label above the obstruction.
+            func fits(at height: Float) -> Bool {
+                let raised = base + SIMD3<Float>(0, height, 0)
+                return corners(raised) && unobstructed(raised)
+            }
+            if fits(at: 0.30) { return SIMD2(0, 0.30) }
+            if fits(at: 0.55) { return SIMD2(0, 0.55) }
         }
         let shift = fit.avoidingWall { reach in
             let side = right * reach

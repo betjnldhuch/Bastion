@@ -604,6 +604,18 @@ final class InteractionTests: XCTestCase {
         occluder.removeFromParentNode()
         sill.removeFromParentNode()
         XCTAssertEqual(lifted(), .zero)
+
+        // The top edge of this taller lip is at z=0.48. The ray from
+        // z=0.42 to the raised right corner is blocked at +0.30 but
+        // clears the edge at +0.55. A hidden head still forbids both.
+        let lip = face(0.15)
+        lip.simdPosition.z = -1.52
+        XCTAssertEqual(lifted(), SIMD2<Float>(0, 0.55))
+        let screen = face(-0.5)
+        XCTAssertEqual(lifted(), .zero)
+        screen.removeFromParentNode()
+        lip.removeFromParentNode()
+        XCTAssertEqual(lifted(), .zero)
     }
     #endif
 

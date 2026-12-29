@@ -604,15 +604,17 @@ final class LauncherUITests: XCTestCase {
         }
         XCTAssertTrue(finish.contains(crowd ? "probed=4/4" : "probed=1/1"), finish)
         XCTAssertTrue(finish.contains("grid=off"), finish)
-        if crowd {
-            let tags = finish.components(separatedBy: "tags=").last?.split(separator: ",").first
+        func checkVisibleNames(_ status: String) {
+            let tags = status.components(separatedBy: "tags=").last?.split(separator: ",").first
             let visible = tags?.split(separator: "/").compactMap { entry -> Double? in
                 guard let value = entry.split(separator: "=").last else { return nil }
                 return Double(value)
             } ?? []
-            XCTAssertEqual(visible.count, 4, finish)
-            XCTAssertTrue(visible.allSatisfy { $0 <= 1.05 }, finish)
+            XCTAssertEqual(visible.count, 4, status)
+            XCTAssertTrue(visible.allSatisfy { (0...1.05).contains($0) }, status)
+            XCTAssertTrue(tags?.split(separator: "/").contains(where: { $0.hasPrefix("4=") }) == true, status)
         }
+        if crowd { checkVisibleNames(finish) }
         XCTAssertTrue(finish.contains("floors=ok 24/24"), finish)
         XCTAssertTrue(finish.contains("sight=ok 24/24"), finish)
         print("Bastion road test", route, finish, line.label)
@@ -631,8 +633,10 @@ final class LauncherUITests: XCTestCase {
                 capture("crowd-pan-failure")
                 return XCTFail(scene.value as? String ?? "После свайпа не проверены подписи")
             }
-            print("Bastion crowd pan", scene.value as? String ?? "missing")
+            let panned = scene.value as? String ?? "missing"
+            print("Bastion crowd pan", panned)
             capture("crowd-pan")
+            checkVisibleNames(panned)
             reset.tap()
             let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", prefix), object: scene)
             XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 12), .completed)
