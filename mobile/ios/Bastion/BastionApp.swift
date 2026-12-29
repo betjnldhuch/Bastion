@@ -811,8 +811,31 @@ private struct LauncherFooter: View {
         }
     }
 
+    private func cacheUpdate(_ candidate: Offer) -> some View {
+        let title = candidate.package.updateLabel(received: map.downloadedBytes(candidate.package),
+                                                  hasTextures: map.assets?.readyWithTextures == true)
+        return Button { confirm(candidate) } label: {
+            Label(title, systemImage: "arrow.down.circle.fill")
+                .font(.footnote.weight(.semibold))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, wide ? 0 : 12)
+                .frame(maxWidth: wide ? nil : .infinity, minHeight: 44, alignment: .leading)
+                .background(Brand.orange.opacity(wide ? 0 : 0.10), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(Brand.orange)
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityIdentifier("launcher.downloadGameCache")
+    }
+
     private var actions: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // In portrait, the nickname and Play already share one row.
+            // Leave room for the full download size or resume progress.
+            if !wide, !editingOnly, let candidate = offer, candidate.updating {
+                cacheUpdate(candidate)
+            }
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: wide ? 18 : 10))
             layout {
                 VStack(alignment: .leading, spacing: 1) {
@@ -827,18 +850,9 @@ private struct LauncherFooter: View {
                             Spacer()
                             cacheSize(package)
                             manualEntry
-                        } else if !editingOnly, let candidate = offer, candidate.updating {
+                        } else if wide, !editingOnly, let candidate = offer, candidate.updating {
                             Spacer(minLength: 4)
-                            Button { confirm(candidate) } label: {
-                                Label(candidate.package.updateLabel(received: map.downloadedBytes(candidate.package),
-                                      hasTextures: map.assets?.readyWithTextures == true),
-                                      systemImage: "arrow.down.circle.fill")
-                                    .font(.footnote.weight(.semibold))
-                                    .lineLimit(1).minimumScaleFactor(0.75)
-                                    .frame(minHeight: 34).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain).foregroundStyle(Brand.orange)
-                            .accessibilityIdentifier("launcher.downloadGameCache")
+                            cacheUpdate(candidate)
                         }
                     }
                     TextField("Имя_Фамилия", text: nicknameInput)

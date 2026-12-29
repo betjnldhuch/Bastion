@@ -127,6 +127,7 @@ final class LauncherUITests: XCTestCase {
     }
 
     func testBasePeaceUpgradesInPlaceAndKeepsProfile() {
+        defer { XCUIDevice.shared.orientation = .portrait }
         let app = openLauncherWithNickname(world: stationSnapshot, checkSkins: true)
         let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "server.")).firstMatch
         XCTAssertTrue(selected.isSelected)
@@ -151,7 +152,25 @@ final class LauncherUITests: XCTestCase {
             return XCTFail("Не восстановлена карта с предложением обновить текстуры")
         }
         XCTAssertEqual(play.label, "ИГРАТЬ")
-        XCTAssertTrue(update.label.contains("Полные текстуры"))
+        let controls = ["launcher.downloadGameCache", "nickname", "enterOnline"]
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            guard let frames = settledFrames(app, controls, orientation) else { return }
+            let screen = frames[0], offer = frames[1], nickname = frames[2], enter = frames[3]
+            XCTAssertTrue(screen.insetBy(dx: -1, dy: -1).contains(offer))
+            XCTAssertGreaterThanOrEqual(offer.height, 43)
+            XCTAssertFalse(offer.intersects(nickname))
+            XCTAssertFalse(offer.intersects(enter))
+            if orientation == .portrait {
+                XCTAssertGreaterThanOrEqual(offer.width, min(1120, screen.width - 32) - 1)
+                XCTAssertLessThanOrEqual(offer.maxY, min(nickname.minY, enter.minY))
+            }
+            XCTAssertTrue(update.isHittable)
+            XCTAssertTrue(play.isHittable)
+            XCTAssertEqual(update.label, "Полные текстуры · 440 МБ")
+            XCTAssertEqual(app.buttons.matching(identifier: "launcher.downloadGameCache").count, 1)
+            if orientation == .landscapeLeft { capture("legacy-wide-update") }
+        }
         XCTAssertTrue(app.buttons[server].isSelected)
         XCTAssertEqual(app.textFields["nickname"].value as? String, "Ivan_Petrov")
         capture("legacy-before-update")
