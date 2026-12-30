@@ -301,7 +301,12 @@ class IOSNetwork final : public Impl::Network, public INetworkComponent, public 
                 auto* v=candidates[i].second;
                 const auto at=v->getPosition();
                 const auto health=v->getHealth();
+                const auto paint=v->getColour();
+                auto colourIndex=[](int value) {
+                    return value>=0 && value<=255 ? Json(value) : Json(nullptr);
+                };
                 vehicles.push_back({{"id",v->getID()},{"model",v->getModel()},
+                    {"color1",colourIndex(paint.first)},{"color2",colourIndex(paint.second)},
                     {"x",at.x},{"y",at.y},{"z",at.z},{"angle",v->getZAngle()},
                     {"occupied",v->isOccupied()},{"health",std::isfinite(health)?Json(health):Json(nullptr)}});
             }

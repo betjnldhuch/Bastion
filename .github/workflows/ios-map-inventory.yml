@@ -17,6 +17,21 @@ permissions:
   contents: read
 
 jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            mobile/ios/WorldAssets
+            tools/ios-map
+      - name: Test offline cache installation with synthetic ZIP files
+        run: |
+          clang++ -std=c++17 -Wall -Wextra -Werror tools/ios-map/cache_probe.cpp -lz -o "$RUNNER_TEMP/cache_probe"
+          python3 tools/ios-map/cache_tests.py "$RUNNER_TEMP/cache_probe"
+
   inventory:
     runs-on: windows-2022
     timeout-minutes: 30
