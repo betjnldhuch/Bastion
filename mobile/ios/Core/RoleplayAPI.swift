@@ -783,12 +783,14 @@ struct SceneCadence {
             remaining = horizontalEnd - time
         }
         observe(time, reset: reset, moved: horizontal)
-        if reset || !riding || !time.isFinite || travel < 0 || travel > 0.55 {
+        if reset || !riding || !time.isFinite || travel <= 0 || travel > 0.55 {
             rideCarry = TravelCarry()
         } else if horizontal, let previous {
+            // Even a very short reply can replace both position animations.
+            // Match their clocks independently of the minimum speed sample.
+            let delta = SIMD2(Float(current.x - previous.x), Float(current.y - previous.y))
+            step = .init(displacement: SIMD2(delta.x, -delta.y), elapsed: travel)
             if travel >= 0.035 {
-                let delta = SIMD2(Float(current.x - previous.x), Float(current.y - previous.y))
-                step = .init(displacement: SIMD2(delta.x, -delta.y), elapsed: travel)
                 // A late position can arrive without any duplicate before it.
                 // Use the same elapsed time as the adjacent car, including
                 // when the previous translation has already finished.
@@ -1137,14 +1139,18 @@ struct ActorMotion {
             // SceneKit replaces the entire position animation when only Y
             // changes. Finish the active stride at its original time.
             duration = moveEnd > time ? moveEnd - time : (scene.interval ?? 0.20)
-        } else if moved && (0.035...0.55).contains(elapsed) {
-            duration = travelCarry.duration(delta, elapsed: elapsed, remaining: moveEnd - time)
+        } else if moved && elapsed > 0 && elapsed <= 0.55 {
+            let matched = vehicle && scene.vehicleStep?.matches(delta, over: elapsed) == true
+            if elapsed >= 0.035 {
+                duration = travelCarry.duration(delta, elapsed: elapsed, remaining: moveEnd - time)
+            } else {
+                travelCarry = TravelCarry()
+                duration = scene.interval ?? 0.20
+            }
             // Preserve independent world positions and headings. Equal motion
             // must not stretch a convoy just because only the camera caps at 280 ms.
-            if vehicle, scene.vehicleStep?.matches(delta, over: elapsed) == true {
-                duration = scene.mapDuration
-            }
-            moveEnd = time + duration
+            if matched { duration = scene.mapDuration }
+            moveEnd = elapsed >= 0.035 || matched ? time + duration : time
         } else {
             duration = scene.interval ?? 0.20
             if moved {
@@ -1193,6 +1199,37 @@ struct GameCheckpoint: Decodable {
     func distance(from world: WorldSnapshot) -> Double? {
         guard radius.isFinite, radius > 0 else { return nil }
         return waypoint.distance(from: world)
+    }
+}
+
+// The parent already moves with the observer. Recheck visibility on every
+// snapshot, but do not rebuild identical torus geometry while driving.
+struct SceneMarkers: Equatable {
+    struct Ring: Equatable {
+        let position: SIMD3<Float>
+        let radius, thickness: Double
+
+        init?(_ checkpoint: GameCheckpoint?, in world: WorldSnapshot) {
+            guard let checkpoint, checkpoint.radius.isFinite, checkpoint.radius > 0,
+                  checkpoint.radius <= 2 * LocalWorldPoint.visibleRadius,
+                  LocalWorldPoint(waypoint: checkpoint.waypoint, relativeTo: world) != nil else { return nil }
+            position = SceneMotion.position(x: checkpoint.x, y: checkpoint.y, z: checkpoint.z)
+            radius = checkpoint.radius
+            thickness = min(checkpoint.inside ? 0.18 : 0.09, checkpoint.radius / 3)
+        }
+    }
+
+    var gps: SIMD3<Float>?
+    var checkpoint, race: Ring?
+
+    init() {}
+
+    init(_ world: WorldSnapshot) {
+        if let point = world.visibleGPS, LocalWorldPoint(waypoint: point, relativeTo: world) != nil {
+            gps = SceneMotion.position(x: point.x, y: point.y, z: point.z + 0.6)
+        }
+        checkpoint = Ring(world.checkpoint, in: world)
+        race = Ring(world.raceCheckpoint, in: world)
     }
 }
 
@@ -2318,6 +2355,10 @@ struct RoadTraffic {
         var point: SIMD2<Double>
         var height: Double
         var changed: TimeInterval
+        // Keep the latest distinct point for turns and duplicates, but measure
+        // speed over at least 40 ms even if several packets arrive in a burst.
+        var baseline: SIMD2<Double>
+        var started: TimeInterval
         var velocity = SIMD2<Double>.zero
         var expires: TimeInterval = 0
 
@@ -2326,6 +2367,8 @@ struct RoadTraffic {
             self.point = point
             self.height = height
             changed = time
+            baseline = point
+            started = time
             guard let previous, abs(previous.height - height) < 1.5 else { return }
             let elapsed = time - previous.changed
             guard elapsed >= 0 && elapsed <= 0.55 else { return }
@@ -2344,15 +2387,41 @@ struct RoadTraffic {
                 }
                 return
             }
-            guard elapsed >= 0.04, distance <= maxSpeed * elapsed else { return }
-            velocity = delta / elapsed
-            expires = time + min(0.35, max(0.16, elapsed * 1.4))
+            guard elapsed > 0, distance <= maxSpeed * elapsed + 1e-8 else { return }
+            let minimum = 0.04 - 1e-9
+            let span: TimeInterval
+            if elapsed < minimum {
+                func aligned(with direction: SIMD2<Double>) -> Bool {
+                    if direction == .zero { return true }
+                    let along = delta.x * direction.x + delta.y * direction.y
+                    let across = delta.x * direction.y - delta.y * direction.x
+                    return along > 0 && abs(across) <= along
+                }
+                guard aligned(with: previous.velocity),
+                      aligned(with: previous.point - previous.baseline) else { return }
+                span = time - previous.started
+                if span < minimum {
+                    baseline = previous.baseline
+                    started = previous.started
+                    if time <= previous.expires {
+                        velocity = previous.velocity
+                        expires = previous.expires
+                    }
+                    return
+                }
+                velocity = (point - previous.baseline) / span
+            } else {
+                span = elapsed
+                velocity = delta / elapsed
+            }
+            expires = time + min(0.35, max(0.16, span * 1.4))
         }
     }
 
     private var context: MovementContext?
     private var driverModel: Int?
     private var tracks: [Key: Track] = [:]
+    private var fresh: [Key: Track] = [:]
     private var motionUntil: TimeInterval?
     var hasMotion: Bool { motionUntil != nil }
 
@@ -2364,18 +2433,17 @@ struct RoadTraffic {
     }
 
     mutating func observe(_ world: WorldSnapshot?, stream: WorldStream, at time: TimeInterval) {
-        guard let world, let own = stream.currentCar, time.isFinite,
-              MovementContext(world).mode == .buttons else {
+        guard let own = stream.currentCar, time.isFinite,
+              let current = world.map(MovementContext.init), current.mode == .buttons, let world else {
             if context != nil { self = Self() }
             return
         }
-        let current = MovementContext(world)
         if current != context || driverModel != own.model {
             tracks.removeAll(keepingCapacity: true)
             context = current
             driverModel = own.model
         }
-        var fresh = [Key: Track](minimumCapacity: stream.cars.count + stream.peers.count)
+        // Reuse storage sized by actual drivers and walkers, not parked cars.
         motionUntil = nil
         for car in stream.cars where car.id != own.id && car.occupied == true {
             let key = Key.car(car.id, car.model)
@@ -2393,7 +2461,8 @@ struct RoadTraffic {
             fresh[key] = sample
             if sample.velocity != .zero { motionUntil = max(motionUntil ?? sample.expires, sample.expires) }
         }
-        tracks = fresh
+        swap(&tracks, &fresh)
+        fresh.removeAll(keepingCapacity: true)
     }
 
     private func velocity(_ key: Key, at time: TimeInterval) -> SIMD2<Double> {

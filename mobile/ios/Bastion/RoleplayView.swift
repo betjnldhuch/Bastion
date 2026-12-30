@@ -3690,6 +3690,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
         private let gpsMarker = SCNNode(geometry: SCNCone(topRadius: 0.42, bottomRadius: 0, height: 1.2))
         private let checkpointRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.09))
         private let raceRing = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.14))
+        private var markers = SceneMarkers()
         private var others: [String: SCNNode] = [:]
         // Text layout is immutable until the server changes a name.
         // Camera gestures need only the width measured at creation.
@@ -4065,7 +4066,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 carMotion[car.id] = track
                 visual.place(root: scene.rootNode, world: worldOrigin, local: local, track: track, heading: heading)
             }
-            for id in Array(cars.keys) where !streamedIDs.contains(id) {
+            for id in cars.keys.filter({ !streamedIDs.contains($0) }) {
                 carMotion.removeValue(forKey: id)
                 cars.removeValue(forKey: id)?.node.removeFromParentNode()
             }
@@ -4090,19 +4091,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                 models.contains { renderedModels[$0.key] !== $0.value }
             guard newContent || previousInput != inputs else { return }
             previousInput = inputs
-            if newSnapshot {
-                SCNTransaction.begin()
-                SCNTransaction.disableActions = true
-                if let gps = world.visibleGPS, LocalWorldPoint(waypoint: gps, relativeTo: world) != nil {
-                    gpsMarker.simdPosition = SceneMotion.position(x: gps.x, y: gps.y, z: gps.z + 0.6)
-                    gpsMarker.isHidden = false
-                } else {
-                    gpsMarker.isHidden = true
-                }
-                updateRing(checkpointRing, world.checkpoint, world: world)
-                updateRing(raceRing, world.raceCheckpoint, world: world)
-                SCNTransaction.commit()
-            }
+            if newSnapshot { updateMarkers(SceneMarkers(world)) }
             if regionChanged {
                 #if DEBUG && targetEnvironment(simulator)
                 if swapping { roadSwaps += 1 }
@@ -4380,7 +4369,7 @@ private struct OnlineWorldViewport: UIViewRepresentable {
                     }
                 }
             }
-            for name in Array(others.keys) where !stream.peerKeys.contains(name) {
+            for name in others.keys.filter({ !stream.peerKeys.contains($0) }) {
                 plates.removeValue(forKey: name)?.node.removeFromParentNode()
                 if let node = others.removeValue(forKey: name) {
                     playerSources.removeValue(forKey: ObjectIdentifier(node))
@@ -4533,18 +4522,30 @@ private struct OnlineWorldViewport: UIViewRepresentable {
             return body
         }
 
-        private func updateRing(_ node: SCNNode, _ checkpoint: GameCheckpoint?, world: WorldSnapshot) {
-            guard let checkpoint, checkpoint.radius.isFinite, checkpoint.radius > 0,
-                  checkpoint.radius <= 2 * LocalWorldPoint.visibleRadius,
-                  LocalWorldPoint(waypoint: checkpoint.waypoint, relativeTo: world) != nil,
-                  let ring = node.geometry as? SCNTorus else {
+        private func updateMarkers(_ next: SceneMarkers) {
+            guard next != markers else { return }
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
+            if next.gps != markers.gps {
+                if let position = next.gps { gpsMarker.simdPosition = position }
+                gpsMarker.isHidden = next.gps == nil
+            }
+            updateRing(checkpointRing, from: markers.checkpoint, to: next.checkpoint)
+            updateRing(raceRing, from: markers.race, to: next.race)
+            markers = next
+            SCNTransaction.commit()
+        }
+
+        private func updateRing(_ node: SCNNode, from old: SceneMarkers.Ring?, to next: SceneMarkers.Ring?) {
+            guard old != next else { return }
+            guard let next, let ring = node.geometry as? SCNTorus else {
                 node.isHidden = true
                 return
             }
-            ring.ringRadius = CGFloat(checkpoint.radius)
-            ring.pipeRadius = min(checkpoint.inside ? 0.18 : 0.09, ring.ringRadius / 3)
-            node.simdPosition = SceneMotion.position(x: checkpoint.x, y: checkpoint.y, z: checkpoint.z)
-            node.isHidden = false
+            if old?.radius != next.radius { ring.ringRadius = CGFloat(next.radius) }
+            if old?.thickness != next.thickness { ring.pipeRadius = CGFloat(next.thickness) }
+            if old?.position != next.position { node.simdPosition = next.position }
+            if old == nil { node.isHidden = false }
         }
 
         private func addBox(width: CGFloat, height: CGFloat, length: CGFloat,

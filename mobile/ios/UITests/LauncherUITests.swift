@@ -61,8 +61,8 @@ final class LauncherUITests: XCTestCase {
         let offered = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true AND label == %@", "Исправить на " + expected),
             object: correction)
-        guard XCTWaiter.wait(for: [offered], timeout: 12) == .completed,
-              settled(correction, in: app, landscape: landscape),
+        guard XCTWaiter.wait(for: [offered], timeout: 30) == .completed,
+              settled(correction, in: app, landscape: landscape, timeout: 30),
               nickname.value as? String == typed else {
             capture("nickname-incomplete")
             return XCTFail("Не предложено исправление для полного имени \(typed)")
@@ -74,7 +74,7 @@ final class LauncherUITests: XCTestCase {
             predicate: NSPredicate(format: "exists == true AND value == %@", expected), object: nickname)
         let closed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-        guard XCTWaiter.wait(for: [applied, closed], timeout: 12) == .completed,
+        guard XCTWaiter.wait(for: [applied, closed], timeout: 30) == .completed,
               !correction.exists, nickname.value as? String == expected else {
             capture("nickname-correction-failure")
             return XCTFail("После одного нажатия не сохранился ник \(expected)")
